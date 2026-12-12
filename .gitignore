@@ -1,0 +1,16 @@
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Logs/temp
+*.log
+*.tmp
+
+# Visual Studio / .NET 
+.vs/
+bin/Debug/
+bin/Release/
+obj/
+*.user
+*.suo

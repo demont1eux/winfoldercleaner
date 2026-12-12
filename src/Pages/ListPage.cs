@@ -1,0 +1,121 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace WinFolderCleanerApp
+{
+    // Base de todas as abas: título, filtros, busca, lista, painel de detalhes e botões de ação
+    public class ListPage : Control
+    {
+        public Label Title = new Label(), Sub = new Label();
+        public FlowLayoutPanel Chips = new FlowLayoutPanel();
+        public SearchBox Search = new SearchBox("Buscar...");
+        public RowList List = new RowList();
+        public DetailView Detail = new DetailView();
+        public List<FlatBtn> Btns = new List<FlatBtn>(), Head = new List<FlatBtn>();
+        public Control Extra, Bottom; public int ExtraH, BottomH;
+
+        public ListPage(string title, string sub)
+        {
+            BackColor = Theme.Bg; DoubleBuffered = true;
+            Title.Text = title; Title.Font = Theme.F(17f, FontStyle.Bold); Title.ForeColor = Theme.Text; Title.BackColor = Theme.Bg; Title.AutoSize = false;
+            Sub.Text = sub; Sub.Font = Theme.F(9.5f, FontStyle.Regular); Sub.ForeColor = Theme.Muted; Sub.BackColor = Theme.Bg; Sub.AutoSize = false;
+            Chips.BackColor = Theme.Bg; Chips.WrapContents = true; Chips.AutoScroll = false; Chips.Padding = new Padding(0); Chips.Margin = new Padding(0);
+            Controls.Add(Title); Controls.Add(Sub); Controls.Add(Chips); Controls.Add(Search); Controls.Add(List); Controls.Add(Detail);
+            List.SelectionChanged += delegate { OnSelected(); };
+            Search.Changed += delegate { OnSearch(); };
+        }
+        protected virtual void OnSelected() { ShowDetail(); }
+        protected virtual void OnSearch() { }
+        public void ShowDetail() { Row r = List.Selected; Detail.Show(r != null && r.DetailFn != null ? r.DetailFn() : null); }
+
+        public void AddBtn(FlatBtn b, bool wide) { b.Tag = wide ? "wide" : null; Btns.Add(b); Controls.Add(b); }
+        public void AddHead(FlatBtn b) { Head.Add(b); Controls.Add(b); }
+        public void ClearChips() { foreach (Control c in Chips.Controls.Cast<Control>().ToList()) { Chips.Controls.Remove(c); c.Dispose(); } }
+        public FlatBtn Chip(string text, bool active, EventHandler click)
+        {
+            FlatBtn c = new FlatBtn(text, 3); c.Font = Theme.F(8.8f, FontStyle.Regular); c.Height = Theme.Px(30); c.Width = c.Measure();
+            c.Margin = new Padding(0, 0, Theme.Px(6), Theme.Px(6)); c.Active = active; c.Click += click; Chips.Controls.Add(c); return c;
+        }
+        public void ChipLabel(string text)
+        {
+            Label l = new Label(); l.Text = text; l.ForeColor = Theme.Muted; l.BackColor = Theme.Bg; l.Font = Theme.F(8.8f, FontStyle.Regular);
+            int lw = Theme.Px(68);
+            try { using (Graphics g = CreateGraphics()) lw = (int)Math.Ceiling(g.MeasureString(text, l.Font).Width) + Theme.Px(10); } catch { }
+            l.AutoSize = false; l.Width = lw; l.Height = Theme.Px(30); l.TextAlign = ContentAlignment.MiddleLeft; l.Margin = new Padding(Theme.Px(2), 0, Theme.Px(6), Theme.Px(6)); Chips.Controls.Add(l);
+        }
+
+        public void DoLayout()
+        {
+            int pad = Theme.Px(20), w = Width, h = Height;
+            if (w < 100 || h < 100) return;
+            if (Extra != null && Extra.Parent != this) Controls.Add(Extra);
+            if (Bottom != null && Bottom.Parent != this) Controls.Add(Bottom);
+            int x = w - pad;
+            for (int i = Head.Count - 1; i >= 0; i--)
+            {
+                FlatBtn b = Head[i];
+                if (!b.Visible) continue;
+                int bw = Math.Max(b.Text == "" ? Theme.Px(40) : Theme.Px(90), b.Measure());
+                x -= bw; b.SetBounds(x, Theme.Px(10), bw, Theme.Px(34)); x -= Theme.Px(8);
+            }
+            Title.SetBounds(pad, Theme.Px(8), Math.Max(100, x - pad), Theme.Px(34));
+            Sub.SetBounds(pad, Theme.Px(44), w - pad * 2, Theme.Px(20));
+
+            int cy = Theme.Px(70), sw = Theme.Px(230);
+            int chipsW = Math.Max(120, w - pad * 2 - sw - Theme.Px(12));
+            Search.SetBounds(w - pad - sw, cy, sw, Theme.Px(32));
+            // calcula quebra de linha exata dos chips
+            int cx = 0, cyRow = 0, rowH = Theme.Px(36);
+            foreach (Control c in Chips.Controls)
+            {
+                int cw = c.Width + c.Margin.Left + c.Margin.Right;
+                if (cx > 0 && cx + cw > chipsW) { cx = 0; cyRow += rowH; }
+                cx += cw;
+            }
+            int chipsH = Chips.Controls.Count > 0 ? cyRow + rowH : Theme.Px(34);
+            Chips.SetBounds(pad, cy, chipsW, chipsH);
+            Chips.PerformLayout();
+
+            int top = cy + chipsH + Theme.Px(6);
+            if (Extra != null) { Extra.SetBounds(pad, top, w - pad * 2, ExtraH); top += ExtraH + Theme.Px(10); }
+            int bottomH = 0;
+            if (Bottom != null) { bottomH = BottomH + Theme.Px(10); Bottom.SetBounds(pad, h - Theme.Px(14) - BottomH, w - pad * 2, BottomH); }
+            int bodyH = Math.Max(100, h - top - Theme.Px(14) - bottomH);
+            int dw = w > Theme.Px(1040) ? Theme.Px(390) : Theme.Px(340);
+            int rx = w - pad - dw;
+
+            List<Rectangle> pos = new List<Rectangle>(); List<FlatBtn> vis = Btns.Where(b => b.Visible).ToList();
+            int bh = Theme.Px(35), gap = Theme.Px(6), half = (dw - gap) / 2, rowN = 0, col = 0;
+            foreach (FlatBtn b in vis)
+            {
+                bool wide = (b.Tag as string) == "wide";
+                if (wide) { if (col != 0) { rowN++; col = 0; } pos.Add(new Rectangle(0, rowN, dw, 0)); rowN++; }
+                else { pos.Add(new Rectangle(col * (half + gap), rowN, half, 0)); col++; if (col == 2) { col = 0; rowN++; } }
+            }
+            if (col != 0) rowN++;
+            int total = rowN * (bh + gap);
+            int by = top + bodyH - total + gap;
+            for (int i = 0; i < vis.Count; i++) vis[i].SetBounds(rx + pos[i].X, by + pos[i].Y * (bh + gap), pos[i].Width, bh);
+            Detail.SetBounds(rx, top, dw, Math.Max(50, bodyH - total - gap));
+            List.SetBounds(pad, top, Math.Max(220, rx - pad - Theme.Px(12)), Math.Max(50, bodyH));
+        }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); DoLayout(); }
+
+        public static void Info(IWin32Window o, string msg) { MessageBox.Show(o, msg, "WinFolderCleaner", MessageBoxButtons.OK, MessageBoxIcon.Information); }
+        public static void OpenInExplorer(string path)
+        {
+            try
+            {
+                if (Ctx.IsWindows) Process.Start("explorer.exe", (Directory.Exists(path) ? "" : "/select,") + "\"" + path + "\"");
+                else Process.Start("xdg-open", "\"" + (Directory.Exists(path) ? path : Path.GetDirectoryName(path)) + "\"");
+            }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "WinFolderCleaner"); }
+        }
+    }
+}

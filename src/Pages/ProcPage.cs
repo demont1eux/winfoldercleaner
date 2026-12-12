@@ -1,0 +1,177 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace WinFolderCleanerApp
+{
+    // ===================================================================== PROCESSOS
+    public class ProcPage : ListPage
+    {
+        List<ProcInfo> procs = new List<ProcInfo>();
+        int filter, sort; FlatBtn btnKill, btnOpen;
+        HashSet<string> startupNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+        bool refreshing;
+
+        public ProcPage() : base("Processos", "Separe processos essenciais do Windows dos apps em segundo plano que podem ser fechados")
+        {
+            List.ColTitle = "PROCESSO"; List.ColM1 = "CPU"; List.ColM2 = "ABERTO HÁ"; List.ColSize = "MEMÓRIA"; List.ColPill = "TIPO";
+            btnKill = new FlatBtn("Encerrar processo", 2, Ico.Close); btnKill.Click += delegate { Kill(); };
+            btnOpen = new FlatBtn("Abrir local", 0, Ico.External); btnOpen.Click += delegate { ProcInfo p = Sel2(); if (p != null && p.Path != "" && File.Exists(p.Path)) OpenInExplorer(p.Path); };
+            AddBtn(btnKill, true); AddBtn(btnOpen, true);
+            FlatBtn re = new FlatBtn("", 0, Ico.Refresh); re.Tip = "Atualizar"; re.Click += delegate { RefreshAsync(); };
+            AddHead(re);
+            timer.Interval = 4000; timer.Tick += delegate { if (Visible) RefreshAsync(); };
+            List.EmptyText = "Nenhum processo encontrado.";
+        }
+        protected override void OnSearch() { Rebuild(); }
+
+        public void Begin()
+        {
+            RefreshAsync();
+            if (!timer.Enabled) timer.Start();
+        }
+
+        public void RefreshAsync()
+        {
+            if (refreshing) return;
+            refreshing = true;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    if (startupNames.Count == 0)
+                    {
+                        HashSet<string> sn = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (StartupItem s in SysInfo.Startup()) sn.Add(Path.GetFileNameWithoutExtension(s.Exe ?? ""));
+                        startupNames = sn;
+                    }
+                }
+                catch { }
+                List<ProcInfo> raw = SysInfo.Processes(true);
+                List<ProcInfo> grouped = raw.GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase).Select(g =>
+                {
+                    ProcInfo f = new ProcInfo(); f.Name = g.Key; f.Pid = g.First().Pid; f.Count = g.Count(); f.Mem = g.Sum(x => x.Mem); f.Cpu = g.Sum(x => x.Cpu);
+                    f.Path = g.Select(x => x.Path).FirstOrDefault(x => !string.IsNullOrEmpty(x)) ?? "";
+                    f.HasWindow = g.Any(x => x.HasWindow);
+                    f.Category = g.Select(x => x.Category).FirstOrDefault(x => x != "software") ?? g.First().Category;
+                    f.Essential = g.Any(x => x.Essential);
+                    DateTime? st = null; foreach (ProcInfo x in g) if (x.Start.HasValue && (!st.HasValue || x.Start.Value < st.Value)) st = x.Start; f.Start = st;
+                    return f;
+                }).ToList();
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        procs = grouped; refreshing = false;
+                        Rebuild();
+                    });
+                }
+                catch { refreshing = false; }
+            });
+        }
+
+        public void Rebuild()
+        {
+            int canClose = procs.Count(p => !p.HasWindow && !p.Essential && p.Category != "driver");
+            int win = procs.Count(p => p.HasWindow);
+            int drv = procs.Count(p => p.Category == "driver");
+            int ess = procs.Count(p => p.Essential || p.Category == "windows");
+            long mem = procs.Sum(p => p.Mem);
+            Sub.Text = procs.Count + " processos  ·  " + canClose + " em segundo plano (podem fechar)  ·  " + Fmt.Size(mem) + " RAM";
+
+            ClearChips();
+            Chip("Todos (" + procs.Count + ")", filter == 0, delegate { filter = 0; Rebuild(); });
+            Chip("Podem fechar (" + canClose + ")", filter == 1, delegate { filter = 1; Rebuild(); });
+            Chip("Com janela (" + win + ")", filter == 2, delegate { filter = 2; Rebuild(); });
+            Chip("Drivers (" + drv + ")", filter == 3, delegate { filter = 3; Rebuild(); });
+            Chip("Windows (" + ess + ")", filter == 4, delegate { filter = 4; Rebuild(); });
+            ChipLabel("Ordenar:");
+            Chip("Memória", sort == 0, delegate { sort = 0; Rebuild(); });
+            Chip("CPU", sort == 1, delegate { sort = 1; Rebuild(); });
+            Chip("Mais antigos", sort == 2, delegate { sort = 2; Rebuild(); });
+            DoLayout();
+
+            string q = Search.Text.Trim().ToLowerInvariant();
+            IEnumerable<ProcInfo> v = procs;
+            if (filter == 1) v = v.Where(p => !p.HasWindow && !p.Essential && p.Category != "driver");
+            else if (filter == 2) v = v.Where(p => p.HasWindow);
+            else if (filter == 3) v = v.Where(p => p.Category == "driver");
+            else if (filter == 4) v = v.Where(p => p.Essential || p.Category == "windows");
+            if (q != "") v = v.Where(p => (p.Name + " " + p.Path).ToLowerInvariant().Contains(q));
+
+            if (sort == 1) v = v.OrderByDescending(p => p.Cpu).ThenByDescending(p => p.Mem);
+            else if (sort == 2) v = v.OrderBy(p => p.Start ?? DateTime.MinValue).ThenByDescending(p => p.Mem);
+            else v = v.OrderByDescending(p => p.Mem);
+
+            long max = Math.Max(1, procs.Count == 0 ? 1 : procs.Max(p => p.Mem));
+            List<Row> rows = new List<Row>();
+            foreach (ProcInfo p0 in v.Take(300))
+            {
+                ProcInfo p = p0;
+                Row r = new Row(); r.Title = p.Name + (p.Count > 1 ? "  ×" + p.Count : ""); r.Icon = 3; r.IconPath = p.Path; r.Tag = p.Name;
+                r.Sub = p.Path != "" ? p.Path : (p.Essential ? "processo protegido do Windows" : "caminho protegido pelo sistema");
+                r.M1 = p.Cpu >= 0.1 ? p.Cpu.ToString("0.0") + "%" : "0%"; r.M1Sub = "CPU"; r.M1Color = p.Cpu >= 10 ? Theme.Amber : Theme.Muted;
+                r.M2 = p.Start.HasValue ? Fmt.Dur(DateTime.Now - p.Start.Value) : (p.Essential ? "desde o boot" : "protegido");
+                r.M2Sub = p.Start.HasValue ? p.Start.Value.ToString("HH:mm") : ""; r.M2Color = Theme.Muted;
+                r.SizeText = Fmt.Size(p.Mem); r.Bar = Math.Sqrt((double)p.Mem / max); r.BarColor = p.Mem > 1L << 30 ? Theme.Amber : Theme.Accent;
+
+                if (p.Essential) { r.Pill = "Essencial"; r.PillColor = Theme.Muted; }
+                else if (p.Category == "driver") { r.Pill = "Driver"; r.PillColor = Theme.Purple; }
+                else if (p.Category == "game") { r.Pill = "Jogo"; r.PillColor = Theme.Green; }
+                else if (p.HasWindow) { r.Pill = "Com janela"; r.PillColor = Theme.Blue; }
+                else { r.Pill = "Pode fechar"; r.PillColor = Theme.Amber; }
+                r.StripeColor = r.PillColor;
+                r.DetailFn = delegate { return Build(p); };
+                rows.Add(r);
+            }
+            List.SetItems(rows, true);
+            ShowDetail(); UpdateBtns();
+        }
+
+        Detail Build(ProcInfo p)
+        {
+            Detail d = new Detail(); d.Title = p.Name;
+            if (p.Essential) { d.Pill = "Essencial do Windows"; d.PillColor = Theme.Muted; }
+            else if (p.Category == "driver") { d.Pill = "Driver / Hardware"; d.PillColor = Theme.Purple; }
+            else if (p.Category == "game") { d.Pill = "Jogo / Launcher"; d.PillColor = Theme.Green; }
+            else if (p.HasWindow) { d.Pill = "App aberto com janela"; d.PillColor = Theme.Blue; }
+            else { d.Pill = "Segundo plano · Pode fechar"; d.PillColor = Theme.Amber; }
+
+            d.AdviceHead = "O QUE É";
+            string kd = SysInfo.DescribeExe(p.Name);
+            if (kd != "") d.Advice = kd;
+            else if (p.Essential) d.Advice = "Processo essencial do Windows. Encerrar pode causar tela azul ou travamento; o botão fica bloqueado por segurança.";
+            else if (p.Category == "driver") d.Advice = "Serviço de driver (vídeo, áudio ou periférico). Só encerre se estiver com problema; ele pode reiniciar sozinho.";
+            else if (p.HasWindow) d.Advice = "App aberto com janela. Se não estiver usando, feche pela janela para liberar memória.";
+            else d.Advice = "Roda em segundo plano sem janela (atualizador, launcher ou serviço). Se não estiver usando, pode encerrar para liberar RAM. Para não abrir mais ao ligar o PC, desative na aba Inicialização.";
+
+            string who = "";
+            try { if (p.Path != "" && File.Exists(p.Path)) { FileVersionInfo vi = FileVersionInfo.GetVersionInfo(p.Path); who = (vi.ProductName ?? "") + (string.IsNullOrWhiteSpace(vi.CompanyName) ? "" : "  ·  " + vi.CompanyName); } } catch { }
+            d.Add("FABRICANTE / PRODUTO", who.Trim());
+            d.Add("ABERTO EM", p.Start.HasValue ? p.Start.Value.ToString("dd/MM/yyyy HH:mm:ss") + " (" + Fmt.Dur(DateTime.Now - p.Start.Value) + ")" : "Protegido pelo sistema (iniciado com o Windows ou requer administrador)");
+            d.Add("INICIA COM O WINDOWS?", startupNames.Contains(p.Name) ? "Sim: está na aba Inicialização." : "Não está na lista de inicialização.");
+            d.Add("USO AGORA", "Memória: " + Fmt.Size(p.Mem) + "\nCPU: " + p.Cpu.ToString("0.0") + "%" + (p.Count > 1 ? "\nInstâncias: " + p.Count : ""));
+            d.Path = p.Path;
+            return d;
+        }
+        void UpdateBtns() { ProcInfo p = Sel2(); btnKill.Enabled = p != null && !p.Essential; btnOpen.Enabled = p != null && p.Path != ""; }
+        ProcInfo Sel2() { string n = List.Selected != null ? List.Selected.Tag as string : null; return n == null ? null : procs.FirstOrDefault(x => x.Name == n); }
+        protected override void OnSelected() { ShowDetail(); UpdateBtns(); }
+
+        void Kill()
+        {
+            ProcInfo p = Sel2(); if (p == null || p.Essential) return;
+            if (MessageBox.Show(this, "Encerrar \"" + p.Name + "\"" + (p.Count > 1 ? " (" + p.Count + " instâncias)" : "") + "?\n\nO que não foi salvo nele será perdido.", "Encerrar processo", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            int fail = 0;
+            foreach (Process x in Process.GetProcessesByName(p.Name)) { try { x.Kill(); } catch { fail++; } }
+            if (fail > 0) MessageBox.Show(this, "Alguns processos não puderam ser encerrados (acesso negado). Tente abrindo o WinFolderCleaner como administrador.", "WinFolderCleaner");
+            Thread.Sleep(200); RefreshAsync();
+        }
+    }
+}

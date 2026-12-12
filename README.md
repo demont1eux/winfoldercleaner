@@ -1,0 +1,78 @@
+﻿# WinFolderCleaner
+
+Ferramenta Windows portátil para **analisar e limpar pastas com segurança**.
+Mostra o que está ocupando espaço no disco, explica o que cada pasta é (e se dá para apagar), e move para a Lixeira só o que você marcar.
+
+![Screenshot do WinFolderCleaner](docs/screenshot.png)
+
+## O que o programa faz
+
+| Aba | Para que serve |
+|---|---|
+| **Pastas** | Auditoria do `%APPDATA%` / `%LOCALAPPDATA%`: maiores pastas, qual app é dono de cada uma, tamanho de cache limpável e último uso. |
+| **Scanner** | Analisa **qualquer pasta** do PC e classifica cada item em *Pode apagar*, *Revisar*, *Em uso* ou *Não mexa*. Filtros por tempo parado (+30 dias, +90 dias, +1 ano). |
+| **Limpeza** | Alvos conhecidos: Lixeira, Temp, cache de shaders (NVIDIA/AMD/DirectX), Recent, CrashDumps. |
+| **Inicialização** | Programas que iniciam com o Windows. |
+| **GPU** | Apps usando a GPU e uso de VRAM. |
+| **Processos** | Processos em segundo plano. |
+| **Meu PC** | Resumo de hardware e sistema. |
+
+Mais recursos:
+
+- Base de conhecimento de apps (Steam, Modrinth, Minecraft, Riot, OBS, emuladores etc.) que separa **cache** de **dados importantes** (saves, perfis, instâncias). Você pode "ensinar" apps novos.
+- Lista de **itens protegidos**: pastas que o programa nunca apaga.
+- Exporta o resultado para CSV.
+- Antes de apagar, tenta fechar processos que estejam usando os arquivos; exclusão vai para a **Lixeira**.
+
+> ⚠️ **Atenção:** limpar pastas pode remover dados de aplicativos. Revise a seleção antes de confirmar e, na dúvida, use a Lixeira.
+
+## Como usar
+
+1. Baixe o `WinFolderCleaner.exe` na [versão mais recente](https://github.com/demont1eux/winfoldercleaner/releases/latest).
+2. Execute no Windows (não precisa instalar).
+3. Veja o que mais ocupa espaço na aba **Pastas** e use **Scanner** para qualquer outra pasta.
+4. Marque o que quer remover e confirme.
+
+Parâmetros opcionais: `WinFolderCleaner.exe "C:\Pasta"` (já escaneia essa pasta) e `--tab N` (abre na aba N, de 0 a 6).
+
+## Requisitos
+
+- Windows 10/11 (x64)
+- .NET Framework 4.x (já vem no Windows 10/11)
+
+## Compilar a partir do código
+
+No Windows, basta rodar o `scripts\build.ps1` (usa o `csc.exe` que já vem com o Windows):
+
+```powershell
+.\scripts\build.ps1
+```
+
+O executável sai em `bin\WinFolderCleaner.exe`.
+
+## Estrutura do projeto
+
+```
+src/
+  App/      ponto de entrada (Program, MainForm, informações de versão)
+  Core/     lógica: scanner, base de apps (Kb), limpeza, itens protegidos, dados do sistema
+  Pages/    as abas (Pastas, Scanner, Limpeza, Inicialização, GPU, Processos, Meu PC)
+  UI/       tema, ícones, controles e diálogos
+assets/     ícone do programa
+docs/       captura de tela
+scripts/    build.ps1 (compilar) e publish-github.ps1 (publicar)
+bin/        WinFolderCleaner.exe compilado
+```
+
+## Migrando do AppData Audit
+
+O programa antigo se chamava **AppData Audit**. Na primeira execução, suas listas (protegidos, apps ensinados e pastas recentes) são copiadas automaticamente de `%APPDATA%\AppDataAudit` para `%APPDATA%\WinFolderCleaner`. A pasta antiga não é apagada.
+
+## Autores
+
+- [Demont1eux](https://github.com/demont1eux)
+- [Claude](https://claude.ai)
+
+## Licença
+
+MIT. Veja [LICENSE](LICENSE).
