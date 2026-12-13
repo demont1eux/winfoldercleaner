@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -230,7 +230,7 @@ namespace WinFolderCleanerApp
                                         string name = s.GetValue("DisplayName") as string;
                                         if (string.IsNullOrWhiteSpace(name)) continue;
                                         InstalledApp a = new InstalledApp(); a.Name = name.Trim();
-                                        a.Location = (s.GetValue("InstallLocation") as string ?? "").Trim().Trim('"');
+                                        a.Location = (s.GetValue("InstallLocation") as string ?? "").Trim().Trim(new[] { '"' });
                                         a.Publisher = s.GetValue("Publisher") as string ?? "";
                                         a.Norm = Ctx.Norm(a.Name); res.Add(a);
                                     }
@@ -311,9 +311,9 @@ namespace WinFolderCleanerApp
         {
             if (string.IsNullOrWhiteSpace(cmd)) return "";
             cmd = Environment.ExpandEnvironmentVariables(cmd.Trim());
-            if (cmd.StartsWith("\"")) { int q = cmd.IndexOf('"', 1); return q > 0 ? cmd.Substring(1, q - 1) : cmd.Trim('"'); }
+            if (cmd.StartsWith("\"")) { int q = cmd.IndexOf('"', 1); return q > 0 ? cmd.Substring(1, q - 1) : cmd.Trim(new[] { '"' }); }
             int i = cmd.ToLowerInvariant().IndexOf(".exe");
-            return i > 0 ? cmd.Substring(0, i + 4) : cmd.Split(' ')[0];
+            return i > 0 ? cmd.Substring(0, i + 4) : cmd.Split(new[] { ' ' })[0];
         }
 
         static bool IsEnabled(RegistryKey root, string approved, string name)
@@ -435,7 +435,7 @@ namespace WinFolderCleanerApp
         public static int ParsePref(string v)
         {
             if (v == null) return -1;
-            foreach (string part in v.Split(';')) if (part.StartsWith("GpuPreference=")) { int n; if (int.TryParse(part.Substring(14), out n)) return n; }
+            foreach (string part in v.Split(new[] { ';' })) if (part.StartsWith("GpuPreference=")) { int n; if (int.TryParse(part.Substring(14), out n)) return n; }
             return -1;
         }
 
@@ -447,7 +447,7 @@ namespace WinFolderCleanerApp
                 {
                     if (pref < 0) { k.DeleteValue(exe, false); return null; }
                     string old = k.GetValue(exe) as string ?? "";
-                    List<string> keep = old.Split(';').Where(x => x.Length > 0 && !x.StartsWith("GpuPreference=")).ToList();
+                    List<string> keep = old.Split(new[] { ';' }).Where(x => x.Length > 0 && !x.StartsWith("GpuPreference=")).ToList();
                     keep.Insert(0, "GpuPreference=" + pref);
                     k.SetValue(exe, string.Join(";", keep.ToArray()) + ";", RegistryValueKind.String);
                 }
@@ -513,7 +513,7 @@ namespace WinFolderCleanerApp
         }
 
         // ----------------------------------------------------------------- Lixeira do Windows
-        [StructLayout(LayoutKind.Sequential, Pack = 4)]
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
         struct SHQUERYRBINFO { public int cbSize; public long i64Size; public long i64NumItems; }
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         static extern int SHQueryRecycleBin(string pszRootPath, ref SHQUERYRBINFO pSHQueryRBInfo);

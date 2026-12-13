@@ -1,4 +1,4 @@
-﻿# WinFolderCleaner
+# WinFolderCleaner
 
 Ferramenta Windows portátil para **analisar e limpar pastas com segurança**.
 Mostra o que está ocupando espaço no disco, explica o que cada pasta é (e se dá para apagar), e move para a Lixeira só o que você marcar.
@@ -60,7 +60,7 @@ src/
   UI/       tema, ícones, controles e diálogos
 assets/     ícone do programa
 docs/       captura de tela
-scripts/    build.ps1 (compilar) e publish-github.ps1 (publicar)
+scripts/    build.ps1 (compilar) e publicar.ps1 (publicar)
 bin/        WinFolderCleaner.exe compilado
 ```
 
@@ -76,3 +76,11 @@ O programa antigo se chamava **AppData Audit**. Na primeira execução, suas lis
 ## Licença
 
 MIT. Veja [LICENSE](LICENSE).
+
+## Otimização
+
+Ajustes reversíveis do usuário, Modo jogo (só apps opcionais), teste de velocidade da internet, manutenção (DNS, ícones, SFC, DISM...) e análise do PC. Nenhum serviço do Windows é desativado.
+
+Se o programa der algum erro, ele não fecha mais calado: o detalhe fica em `%APPDATA%\WinFolderCleaner\erro.log`.
+
+Para compilar, use `Compilar.bat`. Para publicar, use `Publicar.bat`.

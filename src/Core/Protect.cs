@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -20,8 +20,8 @@ namespace WinFolderCleanerApp
         static string Norm(string p)
         {
             if (string.IsNullOrEmpty(p)) return "";
-            p = p.Trim().Trim('"').Replace('/', Path.DirectorySeparatorChar);
-            return p.TrimEnd(Path.DirectorySeparatorChar);
+            p = p.Trim().Trim(new[] { '"' }).Replace('/', Path.DirectorySeparatorChar);
+            return p.TrimEnd(new[] { Path.DirectorySeparatorChar });
         }
         public static void Load()
         {

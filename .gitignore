@@ -1,4 +1,4 @@
-# OS
+﻿# OS
 Thumbs.db
 Desktop.ini
 .DS_Store
@@ -14,3 +14,6 @@ bin/Release/
 obj/
 *.user
 *.suo
+
+# arquivo temporário do build
+bin/WinFolderCleaner.novo.exe

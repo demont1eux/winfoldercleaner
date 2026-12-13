@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -35,9 +35,10 @@ namespace WinFolderCleanerApp
             if (loading) return;
             loading = true;
             Sub.Text = "Lendo preferências e uso da placa de vídeo...";
-            ThreadPool.QueueUserWorkItem(delegate
+            Work.Run(delegate
             {
-                List<GpuRow> loaded = SysInfo.Gpu();
+                List<GpuRow> loaded = new List<GpuRow>();
+                try { loaded = SysInfo.Gpu(); } catch (Exception ex) { Crash.Log(ex); }
                 if (!Ctx.IsWindows && Program.Demo)
                 {
                     loaded = new List<GpuRow> {

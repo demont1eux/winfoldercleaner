@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -41,7 +41,7 @@ namespace WinFolderCleanerApp
         {
             if (refreshing) return;
             refreshing = true;
-            ThreadPool.QueueUserWorkItem(delegate
+            Work.Run(delegate
             {
                 try
                 {
@@ -53,7 +53,8 @@ namespace WinFolderCleanerApp
                     }
                 }
                 catch { }
-                List<ProcInfo> raw = SysInfo.Processes(true);
+                List<ProcInfo> raw = new List<ProcInfo>();
+                try { raw = SysInfo.Processes(true); } catch (Exception ex) { Crash.Log(ex); }
                 List<ProcInfo> grouped = raw.GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase).Select(g =>
                 {
                     ProcInfo f = new ProcInfo(); f.Name = g.Key; f.Pid = g.First().Pid; f.Count = g.Count(); f.Mem = g.Sum(x => x.Mem); f.Cpu = g.Sum(x => x.Cpu);

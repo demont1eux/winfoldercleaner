@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -51,24 +51,21 @@ namespace WinFolderCleanerApp
 
         public void Load()
         {
-            if (measuring || busy) return;
+            if (measuring || busy || ProgressPanel.Busy) return;
             measuring = true;
             BuildTargets();
-            Sub.Text = "Calculando espaço que pode ser liberado...";
+            SetBusy("Calculando o espaço que pode ser liberado...");
             Rebuild();
+            List<CleanTarget> snap = targets.ToList();   // a thread mexe numa cópia: a lista da tela nunca muda por baixo dela
 
-            ThreadPool.QueueUserWorkItem(delegate
+            Work.Run(delegate
             {
-                foreach (CleanTarget t in targets) MeasureTarget(t);
-                try
+                try { foreach (CleanTarget t in snap) { try { MeasureTarget(t); } catch (Exception ex) { Crash.Log(ex); t.Measured = true; } } }
+                finally
                 {
-                    BeginInvoke((MethodInvoker)delegate
-                    {
-                        measuring = false;
-                        Rebuild();
-                    });
+                    Work.Post(this, delegate { measuring = false; SetBusy(null); Rebuild(); });
+                    measuring = false;
                 }
-                catch { measuring = false; }
             });
         }
 
@@ -154,6 +151,12 @@ namespace WinFolderCleanerApp
                 return;
             }
             long sz = 0; int fl = 0;
+            if (t.Id == "recent")
+            {
+                foreach (string root in t.Paths) { try { foreach (string f in Directory.GetFiles(root, "*.lnk")) { fl++; sz += new FileInfo(f).Length; } } catch { } }
+                t.Size = sz; t.Files = fl; t.Measured = true;
+                return;
+            }
             foreach (string root in t.Paths)
             {
                 Stack<string> st = new Stack<string>();
@@ -161,7 +164,7 @@ namespace WinFolderCleanerApp
                 while (st.Count > 0)
                 {
                     string d = st.Pop();
-                    try { foreach (string sub in Directory.GetDirectories(d)) st.Push(sub); } catch { }
+                    try { foreach (string sub in Directory.GetDirectories(d)) if (!Guard.IsLink(sub)) st.Push(sub); } catch { }
                     try { foreach (string f in Directory.GetFiles(d)) { fl++; try { sz += new FileInfo(f).Length; } catch { } } } catch { }
                 }
             }
@@ -178,7 +181,7 @@ namespace WinFolderCleanerApp
             IEnumerable<CleanTarget> v = targets;
             if (q != "") v = v.Where(t => (t.Title + " " + t.Sub + " " + t.Category).ToLowerInvariant().Contains(q));
 
-            long max = Math.Max(1, targets.Max(t => t.Size));
+            long max = targets.Count == 0 ? 1 : Math.Max(1, targets.Max(t => t.Size));
             List<Row> rows = new List<Row>();
             foreach (CleanTarget t0 in v)
             {
@@ -233,18 +236,20 @@ namespace WinFolderCleanerApp
             while (st.Count > 0)
             {
                 string d = st.Pop();
-                try { foreach (string sub in Directory.GetDirectories(d)) st.Push(sub); } catch { }
+                try { foreach (string sub in Directory.GetDirectories(d)) if (!Guard.IsLink(sub)) st.Push(sub); } catch { }
                 try { foreach (string f in Directory.GetFiles(d)) { try { sz += new FileInfo(f).Length; } catch { } } } catch { }
             }
             return sz;
         }
 
         // monta a lista que o usuário vai poder marcar/desmarcar (em segundo plano)
-        static Prep BuildItems(List<CleanTarget> list)
+        static Prep BuildItems(List<CleanTarget> list, Op op)
         {
             Prep pr = new Prep();
             foreach (CleanTarget t in list)
             {
+                if (op.Cancel) break;
+                op.Step = t.Title;
                 if (t.IsRecycleBin)
                 {
                     pr.Items.Add(new CleanPickItem { Label = "Lixeira do Windows", Sub = Fmt.Num(t.Files) + " itens (esvaziar apaga de vez)", Size = t.Size, Icon = 2, Tag = t });
@@ -265,6 +270,8 @@ namespace WinFolderCleanerApp
                     string[] dirs = new string[0], files = new string[0];
                     try { dirs = Directory.GetDirectories(root); } catch { }
                     try { files = Directory.GetFiles(root); } catch { }
+                    dirs = dirs.Where(x => !Guard.IsLink(x)).ToArray();
+                    if (t.Id == "recent") { dirs = new string[0]; files = files.Where(x => x.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)).ToArray(); }
                     foreach (string d in dirs)
                     {
                         if (Protect.Blocks(d)) { pr.Protected++; continue; }
@@ -292,15 +299,15 @@ namespace WinFolderCleanerApp
 
         void RunClean(List<CleanTarget> list)
         {
-            if (busy || list.Count == 0) return;
-            busy = true; UpdateBtns(); Sub.Text = "Preparando a lista de limpeza...";
-            ThreadPool.QueueUserWorkItem(delegate
+            if (busy || list.Count == 0 || ProgressPanel.Busy) return;
+            busy = true; UpdateBtns();
+            Op prep = new Op { Title = "Procurando o que pode ser limpo", Step = "Lendo as pastas e somando os tamanhos...", Indeterminate = true, AutoClose = true, ShowStats = false };
+            Prep pr = new Prep();
+            bool started = ProgressPanel.Go(prep, delegate(Op o)
             {
-                Prep pr;
-                try { pr = BuildItems(list); } catch { pr = new Prep(); }
-                try { BeginInvoke((MethodInvoker)delegate { busy = false; AfterPrepare(list, pr); }); }
-                catch { busy = false; }
-            });
+                try { pr = BuildItems(list, o); } catch (Exception ex) { Crash.Log(ex); pr = new Prep(); }
+            }, delegate(Op o) { busy = false; if (o.Cancel) { Rebuild(); return; } AfterPrepare(list, pr); });
+            if (!started) { busy = false; UpdateBtns(); }
         }
 
         void AfterPrepare(List<CleanTarget> list, Prep pr)
@@ -325,89 +332,84 @@ namespace WinFolderCleanerApp
                 }
                 chosen = pr.Items.Where(x => x.Checked).ToList();
             }
-            if (chosen.Count == 0) return;
+            if (chosen.Count == 0) { Rebuild(); return; }
 
-            busy = true; UpdateBtns(); Sub.Text = "Limpando...";
-            long freedTotal = 0; int skippedTotal = 0;
-            ThreadPool.QueueUserWorkItem(delegate
+            busy = true; UpdateBtns();
+            Op op = new Op { Title = "Limpando o PC", Step = "Começando...", Total = Math.Max(1, chosen.Sum(x => x.Size)) };
+            HashSet<CleanTarget> touched = new HashSet<CleanTarget>();
+            bool started = ProgressPanel.Go(op, delegate(Op o) { DoClean(chosen, touched, o); }, delegate(Op o)
             {
-                HashSet<CleanTarget> touched = new HashSet<CleanTarget>();
-                foreach (CleanPickItem it in chosen)
-                {
-                    CleanTarget bin = it.Tag as CleanTarget; PathTag pt = it.Tag as PathTag; RestTag rt = it.Tag as RestTag;
-                    long f0; int l0;
-                    if (bin != null) { touched.Add(bin); long b = bin.Size; if (SysInfo.EmptyRecycleBin() == null) freedTotal += b; }
-                    else if (pt != null) { touched.Add(pt.T); DeleteItem(pt.Path, pt.IsDir, pt.IsRoot, out f0, out l0); freedTotal += f0; skippedTotal += l0; }
-                    else if (rt != null)
-                    {
-                        touched.Add(rt.T);
-                        List<string> all = new List<string>();
-                        try { all.AddRange(Directory.GetDirectories(rt.Root)); } catch { }
-                        try { all.AddRange(Directory.GetFiles(rt.Root)); } catch { }
-                        foreach (string p in all)
-                        {
-                            if (rt.Shown.Contains(p) || Protect.Blocks(p)) continue;
-                            DeleteItem(p, Directory.Exists(p), false, out f0, out l0); freedTotal += f0; skippedTotal += l0;
-                        }
-                    }
-                }
-                foreach (CleanTarget t in touched) MeasureTarget(t);
-                try
-                {
-                    BeginInvoke((MethodInvoker)delegate
-                    {
-                        busy = false;
-                        Rebuild();
-                        Sub.Text = "Limpeza concluída  ·  " + Fmt.Size(freedTotal) + " liberados" + (skippedTotal > 0 ? "  ·  " + skippedTotal + " arquivos em uso pulados" : "");
-                    });
-                }
-                catch { busy = false; }
+                busy = false; Rebuild();
+                Sub.Text = o.Failed ? "A limpeza parou por um erro" : "Limpeza " + (o.Cancel ? "cancelada" : "concluída") + "  ·  " + Fmt.Size(o.Freed) + " liberados" + (o.Skipped > 0 ? "  ·  " + o.Skipped + " arquivos em uso pulados" : "");
             });
+            if (!started) { busy = false; Rebuild(); }
         }
 
-        static void DeleteItem(string path, bool isDir, bool isRoot, out long freed, out int locked)
+        // roda em segundo plano; só escreve no "op", a tela de andamento desenha
+        void DoClean(List<CleanPickItem> chosen, HashSet<CleanTarget> touched, Op op)
+        {
+            foreach (CleanPickItem it in chosen)
+            {
+                if (op.Cancel) break;
+                CleanTarget bin = it.Tag as CleanTarget; PathTag pt = it.Tag as PathTag; RestTag rt = it.Tag as RestTag;
+                long f0; int l0;
+                if (bin != null)
+                {
+                    touched.Add(bin);
+                    op.Step = "Esvaziando a Lixeira do Windows"; op.Current = "o Windows não informa o andamento desta etapa"; op.Indeterminate = true;
+                    string err = SysInfo.EmptyRecycleBin();
+                    op.Indeterminate = false;
+                    if (err == null) { op.Freed += bin.Size; op.Items += bin.Files; } else op.Skipped++;
+                    System.Threading.Interlocked.Add(ref op.Done, it.Size);
+                }
+                else if (pt != null)
+                {
+                    touched.Add(pt.T);
+                    op.Step = it.Label; op.Current = pt.Path;
+                    DeleteItem(pt.Path, pt.IsDir, pt.IsRoot, out f0, out l0, op);
+                }
+                else if (rt != null)
+                {
+                    touched.Add(rt.T);
+                    op.Step = "Itens menores de " + Path.GetFileName(rt.Root.TrimEnd('\\', '/'));
+                    List<string> all = new List<string>();
+                    if (rt.T.Id == "recent") { try { all.AddRange(Directory.GetFiles(rt.Root, "*.lnk")); } catch { } }
+                    else
+                    {
+                        try { all.AddRange(Directory.GetDirectories(rt.Root).Where(x => !Guard.IsLink(x))); } catch { }
+                        try { all.AddRange(Directory.GetFiles(rt.Root)); } catch { }
+                    }
+                    foreach (string p in all)
+                    {
+                        if (op.Cancel) break;
+                        if (rt.Shown.Contains(p) || Protect.Blocks(p)) continue;
+                        op.Current = p;
+                        DeleteItem(p, Directory.Exists(p), false, out f0, out l0, op);
+                    }
+                }
+            }
+            op.Step = "Recalculando o espaço livre..."; op.Current = ""; op.Indeterminate = true;
+            foreach (CleanTarget t in touched) { try { MeasureTarget(t); } catch (Exception ex) { Crash.Log(ex); } }
+            op.Indeterminate = false;
+            op.Result = (op.Cancel ? "Parou no meio, o que já foi apagado continua apagado." : "Pronto. O que estava em uso foi mantido e nada foi apagado à força.");
+            op.Big = Fmt.Size(op.Freed); op.BigLabel = "liberados no total";
+            if (!op.Cancel) System.Threading.Interlocked.Exchange(ref op.Done, op.Total);
+        }
+
+        static void DeleteItem(string path, bool isDir, bool isRoot, out long freed, out int locked, Op op)
         {
             freed = 0; locked = 0;
             if (Protect.Blocks(path)) return;
             if (!isDir)
             {
-                try { long sz = new FileInfo(path).Length; File.Delete(path); freed = sz; } catch { locked = 1; }
+                long sz = 0;
+                try { sz = new FileInfo(path).Length; File.Delete(path); freed = sz; op.Freed += sz; op.Items++; }
+                catch { locked = 1; op.Skipped++; }
+                System.Threading.Interlocked.Add(ref op.Done, sz);
                 return;
             }
-            int ok0, lock0; long f0;
-            DeleteDirectInside(path, out ok0, out lock0, out f0);
-            freed = f0; locked = lock0;
-            if (!isRoot) { try { if (Directory.GetFileSystemEntries(path).Length == 0) Directory.Delete(path); } catch { } }
-        }
-
-        // Apaga arquivos temporários/recentes/cache diretamente (sem mandar Temp/Recent de volta para a Lixeira). Respeita os protegidos.
-        static void DeleteDirectInside(string dir, out int ok, out int locked, out long freed)
-        {
-            ok = 0; locked = 0; freed = 0;
-            if (!Directory.Exists(dir)) return;
-            List<string> dirs = new List<string>();
-            Stack<string> st = new Stack<string>();
-            st.Push(dir);
-            while (st.Count > 0)
-            {
-                string d = st.Pop();
-                if (Protect.Covers(d)) continue;
-                dirs.Add(d);
-                try { foreach (string sub in Directory.GetDirectories(d)) st.Push(sub); } catch { }
-                string[] files = null;
-                try { files = Directory.GetFiles(d); } catch { continue; }
-                foreach (string f in files)
-                {
-                    if (Protect.Covers(f)) continue;
-                    long sz = 0;
-                    try { sz = new FileInfo(f).Length; File.Delete(f); ok++; freed += sz; }
-                    catch { locked++; }
-                }
-            }
-            for (int i = dirs.Count - 1; i >= 1; i--)
-            {
-                try { if (Directory.GetFileSystemEntries(dirs[i]).Length == 0) Directory.Delete(dirs[i]); } catch { }
-            }
+            Recycle.DeleteCache(path, out locked, out freed, op);
+            if (!isRoot && !Guard.IsRoot(path)) { try { Directory.Delete(path); } catch { } }
         }
     }
 }

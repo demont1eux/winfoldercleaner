@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -18,7 +18,8 @@ namespace WinFolderCleanerApp
         public RowList List = new RowList();
         public DetailView Detail = new DetailView();
         public List<FlatBtn> Btns = new List<FlatBtn>(), Head = new List<FlatBtn>();
-        public Control Extra, Bottom; public int ExtraH, BottomH;
+        public Control Extra, BottomCtl; public int ExtraH, BottomH;
+        public readonly BusyBar Busy = new BusyBar();
 
         public ListPage(string title, string sub)
         {
@@ -26,12 +27,18 @@ namespace WinFolderCleanerApp
             Title.Text = title; Title.Font = Theme.F(17f, FontStyle.Bold); Title.ForeColor = Theme.Text; Title.BackColor = Theme.Bg; Title.AutoSize = false;
             Sub.Text = sub; Sub.Font = Theme.F(9.5f, FontStyle.Regular); Sub.ForeColor = Theme.Muted; Sub.BackColor = Theme.Bg; Sub.AutoSize = false;
             Chips.BackColor = Theme.Bg; Chips.WrapContents = true; Chips.AutoScroll = false; Chips.Padding = new Padding(0); Chips.Margin = new Padding(0);
-            Controls.Add(Title); Controls.Add(Sub); Controls.Add(Chips); Controls.Add(Search); Controls.Add(List); Controls.Add(Detail);
+            Controls.Add(Title); Controls.Add(Sub); Controls.Add(Busy); Controls.Add(Chips); Controls.Add(Search); Controls.Add(List); Controls.Add(Detail);
             List.SelectionChanged += delegate { OnSelected(); };
             Search.Changed += delegate { OnSearch(); };
         }
         protected virtual void OnSelected() { ShowDetail(); }
         protected virtual void OnSearch() { }
+        // Mostra uma faixa animada bem visível enquanto a página trabalha em segundo plano (texto == null desliga).
+        public void SetBusy(string text)
+        {
+            if (text == null) { Busy.Running = false; Sub.ForeColor = Theme.Muted; Sub.Font = Theme.F(9.5f, FontStyle.Regular); return; }
+            Busy.Running = true; Sub.Text = text; Sub.ForeColor = Theme.Accent; Sub.Font = Theme.F(10.5f, FontStyle.Bold);
+        }
         public void ShowDetail() { Row r = List.Selected; Detail.Show(r != null && r.DetailFn != null ? r.DetailFn() : null); }
 
         public void AddBtn(FlatBtn b, bool wide) { b.Tag = wide ? "wide" : null; Btns.Add(b); Controls.Add(b); }
@@ -55,7 +62,7 @@ namespace WinFolderCleanerApp
             int pad = Theme.Px(20), w = Width, h = Height;
             if (w < 100 || h < 100) return;
             if (Extra != null && Extra.Parent != this) Controls.Add(Extra);
-            if (Bottom != null && Bottom.Parent != this) Controls.Add(Bottom);
+            if (BottomCtl != null && BottomCtl.Parent != this) Controls.Add(BottomCtl);
             int x = w - pad;
             for (int i = Head.Count - 1; i >= 0; i--)
             {
@@ -66,6 +73,7 @@ namespace WinFolderCleanerApp
             }
             Title.SetBounds(pad, Theme.Px(8), Math.Max(100, x - pad), Theme.Px(34));
             Sub.SetBounds(pad, Theme.Px(44), w - pad * 2, Theme.Px(20));
+            Busy.SetBounds(pad, Theme.Px(65), w - pad * 2, Theme.Px(4));
 
             int cy = Theme.Px(70), sw = Theme.Px(230);
             int chipsW = Math.Max(120, w - pad * 2 - sw - Theme.Px(12));
@@ -85,7 +93,7 @@ namespace WinFolderCleanerApp
             int top = cy + chipsH + Theme.Px(6);
             if (Extra != null) { Extra.SetBounds(pad, top, w - pad * 2, ExtraH); top += ExtraH + Theme.Px(10); }
             int bottomH = 0;
-            if (Bottom != null) { bottomH = BottomH + Theme.Px(10); Bottom.SetBounds(pad, h - Theme.Px(14) - BottomH, w - pad * 2, BottomH); }
+            if (BottomCtl != null) { bottomH = BottomH + Theme.Px(10); BottomCtl.SetBounds(pad, h - Theme.Px(14) - BottomH, w - pad * 2, BottomH); }
             int bodyH = Math.Max(100, h - top - Theme.Px(14) - bottomH);
             int dw = w > Theme.Px(1040) ? Theme.Px(390) : Theme.Px(340);
             int rx = w - pad - dw;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -145,5 +145,28 @@ namespace WinFolderCleanerApp
             Theme.FillRound(g, tr, 1, Theme.Panel2, null);
             if (Frac > 0) Theme.FillRound(g, new Rectangle(tr.X, tr.Y, Math.Max(3, (int)(tr.Width * Math.Min(1.0, Frac))), tr.Height), 1, c, null);
         }
+    }
+
+    // Faixa fina animada que indica "trabalhando..." no topo da página
+    public class BusyBar : Control
+    {
+        readonly Timer t = new Timer(); int tick; bool running;
+        public bool Running
+        {
+            get { return running; }
+            set { running = value; Visible = value; if (value) t.Start(); else t.Stop(); Invalidate(); }
+        }
+        public BusyBar()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            Visible = false; t.Interval = 30; t.Tick += delegate { tick++; Invalidate(); };
+        }
+        protected override void OnPaint(PaintEventArgs pe)
+        {
+            Graphics g = pe.Graphics; g.Clear(Theme.Panel2);
+            int bw = Math.Max(40, Width / 4), span = Width + bw, x = -bw + (tick * Theme.Px(9)) % span;
+            using (SolidBrush b = new SolidBrush(Theme.Accent)) g.FillRectangle(b, x, 0, bw, Height);
+        }
+        protected override void Dispose(bool d) { if (d) t.Dispose(); base.Dispose(d); }
     }
 }

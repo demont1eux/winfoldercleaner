@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -10,20 +10,20 @@ namespace WinFolderCleanerApp
 {
     public class MainForm : Form
     {
-        readonly Panel nav = new Panel();
-        readonly FlatBtn[] tabs; readonly ListPage[] pages; readonly bool[] started = new bool[7];
-        readonly DateTime[] lastRefresh = new DateTime[7];
-        readonly FolderPage folders, scanner; readonly CleanPage clean = new CleanPage(); readonly StartupPage startup = new StartupPage(); readonly GpuPage gpu = new GpuPage(); readonly ProcPage procs = new ProcPage(); readonly PcInfoPage pc = new PcInfoPage();
+        readonly Panel nav = new Panel(); readonly ProgressPanel progress = new ProgressPanel();
+        readonly FlatBtn[] tabs; readonly ListPage[] pages; readonly bool[] started = new bool[8];
+        readonly DateTime[] lastRefresh = new DateTime[8];
+        readonly FolderPage folders, scanner; readonly CleanPage clean = new CleanPage(); readonly StartupPage startup = new StartupPage(); readonly GpuPage gpu = new GpuPage(); readonly ProcPage procs = new ProcPage(); readonly PcInfoPage pc = new PcInfoPage(); readonly OptPage opt = new OptPage();
         string[] initial;
 
         public MainForm(string[] initialRoots, int tab)
         {
             Text = "WinFolderCleaner"; BackColor = Theme.Bg; ForeColor = Theme.Text; Font = Theme.F(9.5f, FontStyle.Regular);
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
-            StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(Theme.Px(1240), Theme.Px(780)); MinimumSize = new Size(Theme.Px(980), Theme.Px(620));
+            StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(Theme.Px(1240), Theme.Px(780)); MinimumSize = new Size(Theme.Px(1110), Theme.Px(620));
             initial = initialRoots;
             folders = new FolderPage(this, false); scanner = new FolderPage(this, true);
-            pages = new ListPage[] { folders, scanner, clean, startup, gpu, procs, pc };
+            pages = new ListPage[] { folders, scanner, clean, startup, gpu, procs, pc, opt };
             nav.BackColor = Theme.Panel; nav.Dock = DockStyle.Top; nav.Height = Theme.Px(54);
             nav.Paint += delegate(object s, PaintEventArgs pe)
             {
@@ -35,8 +35,8 @@ namespace WinFolderCleanerApp
             pic.SetBounds(Theme.Px(18), Theme.Px(16), Theme.Px(22), Theme.Px(22));
             try { if (Icon != null) pic.Image = Icon.ToBitmap(); } catch { }
             nav.Controls.Add(pic);
-            string[] names = new string[] { "Pastas", "Scanner", "Limpeza", "Inicialização", "GPU", "Processos", "Meu PC" };
-            int[] icons = new int[] { Ico.Folder, Ico.Search, Ico.Sparkle, Ico.Power, Ico.Chip, Ico.Activity, Ico.Monitor };
+            string[] names = new string[] { "Pastas", "Scanner", "Limpeza", "Inicialização", "GPU", "Processos", "Meu PC", "Otimização" };
+            int[] icons = new int[] { Ico.Folder, Ico.Search, Ico.Sparkle, Ico.Power, Ico.Chip, Ico.Activity, Ico.Monitor, Ico.Sparkle };
             tabs = new FlatBtn[names.Length];
             int x = Theme.Px(230);
             for (int i = 0; i < names.Length; i++)
@@ -45,9 +45,15 @@ namespace WinFolderCleanerApp
                 b.Click += delegate { ShowTab(k); }; tabs[i] = b; nav.Controls.Add(b);
             }
             foreach (ListPage p in pages) { p.Dock = DockStyle.Fill; p.Visible = false; Controls.Add(p); }
+            progress.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom; progress.SetBounds(0, 0, ClientSize.Width, ClientSize.Height);
+            Controls.Add(progress); // sobre tudo: a tela de andamento cobre a janela inteira
             Controls.Add(nav); // adicionado por último: o painel de navegação é encaixado primeiro (topo)
             HandleCreated += delegate { Theme.DarkTitle(this); };
             Shown += delegate { ShowTab(tab); };
+            FormClosing += delegate(object sender, FormClosingEventArgs ev)
+            {
+                if (ProgressPanel.Working && MessageBox.Show(this, "Ainda há uma operação em andamento. Sair agora pode deixá-la pela metade.\n\nSair mesmo assim?", "WinFolderCleaner", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) ev.Cancel = true;
+            };
         }
 
         public void ShowTab(int i)
@@ -67,6 +73,7 @@ namespace WinFolderCleanerApp
                 case 4: if (first || stale) gpu.Load(); break;
                 case 5: if (first) procs.Begin(); else procs.RefreshAsync(); break;
                 case 6: if (first) pc.Load(); break;
+                case 7: if (first) opt.Load(); break;
             }
         }
 

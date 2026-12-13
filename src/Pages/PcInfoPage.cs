@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -16,7 +16,9 @@ namespace WinFolderCleanerApp
     {
         public string Title = "", Sub = "", SizeText = "", Pill = "", Advice = "", Summary = "";
         public Color PillColor = Theme.Accent;
-        public double Bar;
+        public double Bar, UpDays; public bool NoAlert;
+        public int GoTab = -1;                 // aba do programa que resolve o problema (-1 = nenhuma)
+        public string Link = "", ActionText = "";   // ou uma tela de Configurações do Windows
         public List<KeyValuePair<string, string>> Details = new List<KeyValuePair<string, string>>();
     }
 
@@ -25,25 +27,120 @@ namespace WinFolderCleanerApp
         List<PcSpec> specs = new List<PcSpec>();
         bool loading;
         string fullText = "";
+        readonly FlatBtn btnAct, btnSave;
 
-        public PcInfoPage() : base("Meu PC", "Configuração completa de hardware, discos, placa de vídeo e sistema operacional")
+        public PcInfoPage() : base("Meu PC", "Saúde, hardware, discos e sistema — com atalhos para resolver o que estiver errado")
         {
             List.ColTitle = "COMPONENTE"; List.ColM1 = ""; List.ColM2 = ""; List.ColSize = "CAPACIDADE"; List.ColPill = "STATUS";
-            FlatBtn copy = new FlatBtn("Copiar especificações", 1, Ico.CheckAll); copy.Click += delegate { CopyAll(); };
+            FlatBtn copy = new FlatBtn("Copiar especificações", 0, Ico.CheckAll); copy.Click += delegate { CopyAll(); };
             FlatBtn re = new FlatBtn("", 0, Ico.Refresh); re.Tip = "Atualizar"; re.Click += delegate { Load(); };
             AddHead(re); AddHead(copy);
+            btnAct = new FlatBtn("", 4, Ico.Sparkle); btnAct.Click += delegate { DoAction(); };
+            btnSave = new FlatBtn("Salvar relatório (.txt)", 0, Ico.External); btnSave.Click += delegate { SaveReport(); };
+            AddBtn(btnAct, true); AddBtn(btnSave, true);
             List.EmptyText = "Carregando informações do PC...";
+            UpdateBtns();
         }
         protected override void OnSearch() { Rebuild(); }
+        protected override void OnSelected() { ShowDetail(); UpdateBtns(); }
+
+        PcSpec Sel() { return List.Selected != null ? List.Selected.Tag as PcSpec : null; }
+        void UpdateBtns()
+        {
+            PcSpec sp = Sel();
+            bool has = sp != null && sp.ActionText != "";
+            btnAct.Visible = has; if (has) btnAct.Text = sp.ActionText;
+            DoLayout();
+        }
+
+        void DoAction()
+        {
+            PcSpec sp = Sel(); if (sp == null) return;
+            if (sp.GoTab >= 0) { MainForm mf = FindForm() as MainForm; if (mf != null) mf.ShowTab(sp.GoTab); return; }
+            if (sp.Link != "")
+            {
+                try { Process.Start(new ProcessStartInfo(sp.Link) { UseShellExecute = true }); }
+                catch (Exception ex) { Info(this, ex.Message); }
+            }
+        }
+
+        void SaveReport()
+        {
+            if (string.IsNullOrEmpty(fullText)) return;
+            try
+            {
+                using (SaveFileDialog d = new SaveFileDialog())
+                {
+                    d.Filter = "Texto (*.txt)|*.txt"; d.FileName = "PC-" + Environment.MachineName + "-" + DateTime.Now.ToString("yyyy-MM-dd") + ".txt";
+                    d.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+                    if (d.ShowDialog(this) != DialogResult.OK) return;
+                    File.WriteAllText(d.FileName, fullText, new UTF8Encoding(true));
+                    Info(this, "Relatório salvo em:\n" + d.FileName);
+                }
+            }
+            catch (Exception ex) { Info(this, "Não consegui salvar: " + ex.Message); }
+        }
+
+        // atalhos de ação para cada componente
+        static void Decorate(List<PcSpec> list)
+        {
+            foreach (PcSpec sp in list)
+            {
+                if (sp.Title.StartsWith("Processador")) { sp.GoTab = 5; sp.ActionText = "Ver o que usa a CPU"; }
+                else if (sp.Title.StartsWith("Placa de Vídeo")) { sp.GoTab = 4; sp.ActionText = "Abrir a aba GPU"; }
+                else if (sp.Title == "Memória RAM") { sp.GoTab = 5; sp.ActionText = "Ver o que usa memória"; }
+                else if (sp.Title.StartsWith("Disco")) { sp.GoTab = 2; sp.ActionText = "Liberar espaço (Limpeza)"; }
+                else if (sp.Title.StartsWith("Placa-mãe")) { sp.Link = "ms-settings:about"; sp.ActionText = "Abrir Sobre o PC"; }
+                else if (sp.Title.StartsWith("Sistema")) { sp.Link = "ms-settings:windowsupdate"; sp.ActionText = "Abrir o Windows Update"; }
+            }
+        }
+
+        // resumo no topo: o que merece atenção agora
+        static PcSpec Health(List<PcSpec> list)
+        {
+            List<string> alerts = new List<string>();
+            string action = ""; int tab = -1;
+            foreach (PcSpec sp in list)
+            {
+                if (sp.Title.StartsWith("Disco") && !sp.NoAlert && sp.Bar > 0.88) { alerts.Add(sp.Title + " está " + Math.Round(sp.Bar * 100) + "% cheio. Libere espaço na aba Limpeza."); if (tab < 0) { tab = 2; action = "Liberar espaço (Limpeza)"; } }
+                else if (sp.Title == "Memória RAM" && sp.Bar > 0.85) { alerts.Add("A memória RAM está " + Math.Round(sp.Bar * 100) + "% em uso. Feche programas pesados (aba Processos ou Modo jogo)."); if (tab < 0) { tab = 5; action = "Ver o que usa memória"; } }
+                else if (sp.Title.StartsWith("Processador") && sp.Bar > 0.85) alerts.Add("A CPU está com " + Math.Round(sp.Bar * 100) + "% de uso agora.");
+                else if (sp.Title.StartsWith("Sistema") && sp.UpDays >= 7) alerts.Add("O PC está ligado há " + (int)sp.UpDays + " dias sem reiniciar. Reiniciar resolve lentidão e aplica atualizações.");
+            }
+            PcSpec h = new PcSpec
+            {
+                Title = "Saúde do PC", Pill = alerts.Count == 0 ? "Tudo certo" : alerts.Count + (alerts.Count == 1 ? " alerta" : " alertas"),
+                PillColor = alerts.Count == 0 ? Theme.Green : Theme.Amber, SizeText = alerts.Count == 0 ? "OK" : "Atenção",
+                Sub = alerts.Count == 0 ? "Disco, memória e tempo ligado dentro do normal" : alerts[0],
+                Advice = alerts.Count == 0 ? "Nada preocupante agora: espaço em disco, memória e tempo ligado estão normais." : string.Join("\n\n", alerts.ToArray()),
+                GoTab = tab, ActionText = action
+            };
+            return h;
+        }
+
+        static string Report(List<PcSpec> list)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("=== Relatório do PC — " + Environment.MachineName + " (" + DateTime.Now.ToString("dd/MM/yyyy HH:mm") + ") ===");
+            foreach (PcSpec sp in list)
+            {
+                sb.AppendLine(); sb.AppendLine("## " + sp.Title + (sp.Pill != "" ? "  [" + sp.Pill + "]" : ""));
+                if (sp.Sub != "") sb.AppendLine(sp.Sub);
+                if (sp.Title == "Saúde do PC") sb.AppendLine(sp.Advice);
+                foreach (KeyValuePair<string, string> kv in sp.Details) sb.AppendLine("  " + kv.Key + ": " + kv.Value.Replace("\n", " | "));
+            }
+            return sb.ToString();
+        }
 
         public void Load()
         {
             if (loading) return;
             loading = true;
             if (specs.Count == 0) Sub.Text = "Lendo hardware e sistema...";
-            ThreadPool.QueueUserWorkItem(delegate
+            Work.Run(delegate
             {
-                List<PcSpec> res = Collect();
+                List<PcSpec> res = new List<PcSpec>();
+                try { res = Collect(); } catch (Exception ex) { Crash.Log(ex); }
                 try
                 {
                     BeginInvoke((MethodInvoker)delegate
@@ -219,12 +316,13 @@ namespace WinFolderCleanerApp
                     double frac = tot > 0 ? (double)used / tot : 0;
                     PcSpec dsp = new PcSpec
                     {
-                        Title = "Disco " + d.Name.TrimEnd('\\') + (d.VolumeLabel != "" ? " (" + d.VolumeLabel + ")" : ""),
+                        Title = "Disco " + d.Name.TrimEnd(new[] { '\\' }) + (d.VolumeLabel != "" ? " (" + d.VolumeLabel + ")" : ""),
                         Sub = d.DriveFormat + "  ·  " + Fmt.Size(free) + " livres de " + Fmt.Size(tot),
                         SizeText = Fmt.Size(tot), Bar = frac,
                         Pill = Math.Round(frac * 100) + "% cheio", PillColor = frac > 0.88 ? Theme.Red : (frac > 0.7 ? Theme.Amber : Theme.Green),
                         Advice = frac > 0.85 ? "Disco quase cheio (" + Fmt.Size(free) + " livres). Use as abas Scanner e Limpeza para liberar espaço." : "Espaço saudável: " + Fmt.Size(free) + " disponíveis."
                     };
+                    dsp.NoAlert = d.DriveType != DriveType.Fixed; // DVD cheio ou pendrive de dados não é problema
                     dsp.Details.Add(new KeyValuePair<string, string>("ESPAÇO", "Usado: " + Fmt.Size(used) + "\nLivre: " + Fmt.Size(free) + "\nTotal: " + Fmt.Size(tot)));
                     dsp.Details.Add(new KeyValuePair<string, string>("FORMATO", d.DriveFormat + " (" + d.DriveType + ")"));
                     list.Add(dsp);
@@ -273,6 +371,7 @@ namespace WinFolderCleanerApp
                     SizeText = os["OSArchitecture"], Pill = "Windows", PillColor = Theme.Muted,
                     Advice = "Computador: " + Environment.MachineName + "  ·  Usuário: " + Environment.UserName
                 };
+                try { if (os["LastBootUpTime"] != "") osp.UpDays = (DateTime.Now - ManagementDateTimeConverter.ToDateTime(os["LastBootUpTime"])).TotalDays; } catch { }
                 osp.Details.Add(new KeyValuePair<string, string>("SISTEMA", os["Caption"] + " (" + os["OSArchitecture"] + ")"));
                 osp.Details.Add(new KeyValuePair<string, string>("VERSÃO / BUILD", os["Version"] + " (Build " + os["BuildNumber"] + ")"));
                 if (up != "") osp.Details.Add(new KeyValuePair<string, string>("TEMPO LIGADO", up));
@@ -280,13 +379,15 @@ namespace WinFolderCleanerApp
                 all.AppendLine("SO: " + os["Caption"] + " " + os["OSArchitecture"] + " (Build " + os["BuildNumber"] + ")");
             }
 
-            fullText = all.ToString();
+            Decorate(list);
+            list.Insert(0, Health(list));
+            fullText = Report(list);
             return list;
         }
 
         public void Rebuild()
         {
-            Sub.Text = Environment.MachineName + "  ·  " + Environment.UserName + "  ·  " + specs.Count + " componentes detectados";
+            Sub.Text = Environment.MachineName + "  ·  " + Environment.UserName + "  ·  " + Math.Max(0, specs.Count - 1) + " componentes" + (specs.Count > 0 ? "  ·  " + specs[0].Pill.ToLowerInvariant() : "");
             string q = Search.Text.Trim().ToLowerInvariant();
             IEnumerable<PcSpec> v = specs;
             if (q != "") v = v.Where(s => (s.Title + " " + s.Sub + " " + s.Advice).ToLowerInvariant().Contains(q));
@@ -308,13 +409,13 @@ namespace WinFolderCleanerApp
                 rows.Add(r);
             }
             List.SetItems(rows, true);
-            ShowDetail();
+            ShowDetail(); UpdateBtns();
         }
 
         void CopyAll()
         {
             if (string.IsNullOrEmpty(fullText)) return;
-            try { Clipboard.SetText(fullText); Info(this, "Especificações do PC copiadas para a área de transferência!"); } catch { }
+            try { Clipboard.SetText(fullText); Info(this, "Relatório do PC copiado para a área de transferência."); } catch { }
         }
     }
 }

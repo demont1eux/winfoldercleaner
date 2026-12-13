@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -37,9 +37,10 @@ namespace WinFolderCleanerApp
             if (loading) return;
             loading = true;
             Sub.Text = "Lendo programas de inicialização...";
-            ThreadPool.QueueUserWorkItem(delegate
+            Work.Run(delegate
             {
-                List<StartupItem> loaded = SysInfo.Startup();
+                List<StartupItem> loaded = new List<StartupItem>();
+                try { loaded = SysInfo.Startup(); } catch (Exception ex) { Crash.Log(ex); }
                 if (!Ctx.IsWindows && Program.Demo)
                 {
                     loaded = new List<StartupItem> {
@@ -157,7 +158,7 @@ namespace WinFolderCleanerApp
             using (AddStartupDialog dlg = new AddStartupDialog())
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                string name = dlg.NameBox.Text.Trim(), path = dlg.PathBox.Text.Trim().Trim('"');
+                string name = dlg.NameBox.Text.Trim(), path = dlg.PathBox.Text.Trim().Trim(new[] { '"' });
                 if (!File.Exists(path)) { MessageBox.Show(this, "Arquivo não encontrado:\n" + path, "WinFolderCleaner", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
                 string err = SysInfo.AddStartup(name, path);
                 if (err != null) { MessageBox.Show(this, err, "WinFolderCleaner", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }

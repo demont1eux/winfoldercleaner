@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -43,10 +43,10 @@ namespace WinFolderCleanerApp
         public InstalledApp FindInstalled(Entry e, Known k)
         {
             string nf = Norm(e.Name), nk = k != null ? Norm(k.App) : "";
-            string pl = e.Path.ToLowerInvariant().TrimEnd('\\');
+            string pl = e.Path.ToLowerInvariant().TrimEnd(new[] { '\\' });
             foreach (InstalledApp a in Apps)
             {
-                if (a.Location != "" && (a.Location.ToLowerInvariant().TrimEnd('\\') == pl || a.Location.ToLowerInvariant().StartsWith(pl + "\\"))) return a;
+                if (a.Location != "" && (a.Location.ToLowerInvariant().TrimEnd(new[] { '\\' }) == pl || a.Location.ToLowerInvariant().StartsWith(pl + "\\"))) return a;
                 if (a.Norm.Length < 4) continue;
                 if (nf.Length >= 4 && !Generic.Contains(nf) && (a.Norm == nf || (nf.Length >= 5 && a.Norm.Contains(nf)) || (a.Norm.Length >= 6 && nf.Contains(a.Norm)))) return a;
                 if (nk.Length >= 4 && !Generic.Contains(nk) && (a.Norm == nk || (nk.Length >= 5 && a.Norm.Contains(nk)))) return a;
@@ -59,7 +59,7 @@ namespace WinFolderCleanerApp
             string nf = Norm(e.Name), nk = k != null ? Norm(k.App) : "";
             if (Generic.Contains(nf)) nf = "";
             if (Generic.Contains(nk)) nk = "";
-            string pl = e.Path.ToLowerInvariant().TrimEnd('\\') + "\\";
+            string pl = e.Path.ToLowerInvariant().TrimEnd(new[] { '\\' }) + "\\";
             foreach (ProcLite p in Procs)
             {
                 if (p.Path != "" && p.Path.StartsWith(pl)) return p.Name;
@@ -75,8 +75,8 @@ namespace WinFolderCleanerApp
             string nf = Norm(e.Name), nk = k != null ? Norm(k.App) : "";
             if (Generic.Contains(nf)) nf = "";
             if (Generic.Contains(nk)) nk = "";
-            string pl = e.Path.ToLowerInvariant().TrimEnd('\\') + "\\";
-            string loc = ia != null && ia.Location != "" ? ia.Location.ToLowerInvariant().TrimEnd('\\') + "\\" : "";
+            string pl = e.Path.ToLowerInvariant().TrimEnd(new[] { '\\' }) + "\\";
+            string loc = ia != null && ia.Location != "" ? ia.Location.ToLowerInvariant().TrimEnd(new[] { '\\' }) + "\\" : "";
             RunInfo best = null;
             foreach (RunInfo r in Runs)
             {

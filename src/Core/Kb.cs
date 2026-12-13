@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -94,11 +94,11 @@ namespace WinFolderCleanerApp
                 foreach (string l in Lines) lines.Add("B" + l);
                 foreach (string raw in lines)
                 {
-                    string[] p = raw.Substring(1).Split('|');
+                    string[] p = raw.Substring(1).Split(new[] { '|' });
                     if (p.Length < 5) continue;
                     Known k = new Known();
                     k.User = raw[0] == 'U';
-                    k.Keys = p[0].Split(';').Select(x => x.Trim().ToLowerInvariant()).Where(x => x.Length > 0).ToArray();
+                    k.Keys = p[0].Split(new[] { ';' }).Select(x => x.Trim().ToLowerInvariant()).Where(x => x.Length > 0).ToArray();
                     if (k.Keys.Length == 0) continue;
                     k.Key = k.Keys[0]; k.App = p[1]; k.Desc = p[2]; k.Risk = p[3]; k.Kind = p[4];
                     bool added = false;
@@ -201,12 +201,12 @@ namespace WinFolderCleanerApp
             var d = new Dictionary<string, Dictionary<string, ChildRule>>();
             foreach (string r in Raw)
             {
-                string[] p = r.Split('|');
-                foreach (string par in p[0].Split(';'))
+                string[] p = r.Split(new[] { '|' });
+                foreach (string par in p[0].Split(new[] { ';' }))
                 {
                     Dictionary<string, ChildRule> m;
                     if (!d.TryGetValue(par, out m)) { m = new Dictionary<string, ChildRule>(); d[par] = m; }
-                    foreach (string ch in p[1].Split(';')) m[ch] = new ChildRule { Kind = p[2], Note = p[3] };
+                    foreach (string ch in p[1].Split(new[] { ';' })) m[ch] = new ChildRule { Kind = p[2], Note = p[3] };
                 }
             }
             return d;

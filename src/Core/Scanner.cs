@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -111,6 +111,7 @@ namespace WinFolderCleanerApp
         static bool IsProtected(Entry e, Ctx c)
         {
             string l = e.Path.ToLowerInvariant();
+            if (Guard.IsSystem(e.Path) || (e.IsDir && Guard.IsRoot(e.Path))) return true;
             if (c.Win != "" && l.StartsWith(c.Win.ToLowerInvariant())) return true;
             if (c.Pf != "" && l.StartsWith(c.Pf.ToLowerInvariant())) return true;
             if (c.Pf86 != "" && l.StartsWith(c.Pf86.ToLowerInvariant())) return true;

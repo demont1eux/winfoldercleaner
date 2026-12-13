@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -37,6 +37,8 @@ namespace WinFolderCleanerApp
         static bool IsSystem(string path, Cx c)
         {
             string l = path.ToLowerInvariant().TrimEnd('\\', '/');
+            // apps guardam pastas vazias em AppData/ProgramData de propósito: apagar quebra Fotos, Player, etc.
+            if (Guard.IsSystem(path) || Guard.IsRoot(path) || l.Contains("\\appdata\\") || l.Contains("\\programdata\\")) return true;
             if (c.Win != "" && (l == c.Win || l.StartsWith(c.Win + "\\"))) return true;
             if (c.Pf != "" && (l == c.Pf || l.StartsWith(c.Pf + "\\"))) return true;
             if (c.Pf86 != "" && (l == c.Pf86 || l.StartsWith(c.Pf86 + "\\"))) return true;

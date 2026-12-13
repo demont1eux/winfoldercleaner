@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -50,7 +50,7 @@ namespace WinFolderCleanerApp
                 }
             };
 
-            Panel bar = new Panel(); bar.BackColor = Theme.Panel; Bottom = bar; BottomH = Theme.Px(50);
+            Panel bar = new Panel(); bar.BackColor = Theme.Panel; BottomCtl = bar; BottomH = Theme.Px(50);
             selInfo.ForeColor = Theme.Muted; selInfo.BackColor = Theme.Panel; selInfo.Font = Theme.F(9.2f, FontStyle.Regular); selInfo.TextAlign = ContentAlignment.MiddleLeft; selInfo.AutoSize = false;
             btnSelAll = new FlatBtn("Selecionar tudo", 0, Ico.CheckAll); btnSafe = new FlatBtn("Marcar \"Pode apagar\"", 0, Ico.Sparkle); btnClear = new FlatBtn("Limpar seleção", 0, Ico.Close); btnTrash = new FlatBtn("Mover para a Lixeira", 2, Ico.Trash);
             btnSelAll.Click += delegate { SelectAll(); };
@@ -161,7 +161,7 @@ namespace WinFolderCleanerApp
                 finalized = true; tick.Stop();
                 Entry[] all = job.Snapshot().Except(removed).ToArray();
                 Sub.Text = Fmt.Num(all.Length) + " itens em " + job.Seconds.ToString("0.0") + "s  ·  " + Fmt.Size(all.Sum(x => x.Size)) + " no total" + (scanner ? "" : "  ·  duplo clique entra na pasta");
-                if (job.Error != "") Sub.Text = "Aviso: " + job.Error.Split('\n')[0];
+                if (job.Error != "") Sub.Text = "Aviso: " + job.Error.Split(new[] { '\n' })[0];
             }
         }
 
@@ -173,7 +173,7 @@ namespace WinFolderCleanerApp
             if (scanner) q = q.Where(e => e.Done && e.IsDir && !e.Protected && !e.IsJunction && e.Size >= 50L * 1048576);
             return q;
         }
-        IEnumerable<Entry> Visible()
+        IEnumerable<Entry> VisibleItems()
         {
             IEnumerable<Entry> q = Base();
             if (scanner && idleMin > 0) q = q.Where(e => e.Idle >= idleMin);
@@ -195,7 +195,7 @@ namespace WinFolderCleanerApp
         void Refill(bool keepScroll)
         {
             if (job == null) return;
-            List<Entry> items = Visible().ToList();
+            List<Entry> items = VisibleItems().ToList();
             Comparison<Entry> cmp;
             if (scanner) cmp = (a, b) => Score(b).CompareTo(Score(a));
             else switch (sortMode)
@@ -424,20 +424,17 @@ namespace WinFolderCleanerApp
         {
             busy = true; UpdateSel(); Sub.Text = "Limpando caches...";
             long freedTotal = 0; int lockedFiles = 0;
-            ThreadPool.QueueUserWorkItem(delegate
+            Work.Run(delegate
             {
                 foreach (IGrouping<Entry, CachePick> grp in chosen.GroupBy(x => x.E))
                 {
                     Entry e = grp.Key; long before = e.Size;
                     foreach (CachePick cp in grp)
                     {
-                        string err = Recycle.Trash(cp.Dir.Path);
-                        if (err != null && Directory.Exists(cp.Dir.Path))
-                        {
-                            int ok0, lock0; long f0;
-                            Recycle.TrashInside(cp.Dir.Path, out ok0, out lock0, out f0);
-                            lockedFiles += lock0;
-                        }
+                        int lock0; long f0;
+                        Recycle.DeleteCache(cp.Dir.Path, out lock0, out f0);
+                        lockedFiles += lock0;
+                        try { Directory.Delete(cp.Dir.Path); } catch { }
                     }
                     try { Scanner.Remeasure(e, job); } catch { }
                     freedTotal += Math.Max(0, before - e.Size);
@@ -450,7 +447,7 @@ namespace WinFolderCleanerApp
                         Sub.Text = doneTitle + "  ·  " + Fmt.Size(freedTotal) + " liberados" + (lockedFiles > 0 ? "  ·  " + lockedFiles + " arquivos em uso pulados" : ".");
                         if (lockedFiles > 0)
                         {
-                            string msg = Fmt.Size(freedTotal) + " de cache foram movidos para a Lixeira.\n\n" +
+                            string msg = Fmt.Size(freedTotal) + " de cache foram apagados.\n\n" +
                                 lockedFiles + (lockedFiles == 1 ? " arquivo estava em uso" : " arquivos estavam em uso") + " pelo driver/app e foram pulados com segurança.\n\n" +
                                 "Dica: se quiser limpar esses últimos arquivos também, feche jogos/navegadores ou faça a limpeza logo após reiniciar o PC.";
                             MessageBox.Show(this, msg, "Cache limpo parcialmente", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -530,7 +527,7 @@ namespace WinFolderCleanerApp
             if (busy || curRoots == null) return;
             string[] roots = curRoots;
             busy = true; UpdateSel(); Sub.Text = "Procurando pastas vazias...";
-            ThreadPool.QueueUserWorkItem(delegate
+            Work.Run(delegate
             {
                 EmptyScan.Result res;
                 try { res = EmptyScan.Find(roots); } catch { res = new EmptyScan.Result(); }
@@ -566,7 +563,7 @@ namespace WinFolderCleanerApp
             if (chosen.Count == 0) return;
             busy = true; UpdateSel(); Sub.Text = "Apagando pastas vazias...";
             int removed = 0;
-            ThreadPool.QueueUserWorkItem(delegate
+            Work.Run(delegate
             {
                 foreach (string d in chosen) removed += EmptyScan.DeleteTree(d);
                 try
@@ -600,19 +597,25 @@ namespace WinFolderCleanerApp
             if (busy || sel.Count == 0) return;
             sel = sel.Where(e => !e.Untouchable).ToList();
             if (sel.Count == 0) { Info(this, "Os itens escolhidos são protegidos (pelo sistema ou por você) e não podem ser movidos."); return; }
-            long bytes = sel.Sum(x => x.Size);
+            List<CleanPickItem> items = new List<CleanPickItem>();
+            foreach (Entry e in sel.OrderByDescending(x => x.Size))
+            {
+                bool danger = e.Bucket == Bucket.Keep || e.Bucket == Bucket.InUse;
+                items.Add(new CleanPickItem { Label = e.Name, Sub = (danger ? "⚠ " : "") + Theme.BucketName(e.Bucket) + "  ·  " + e.Path, Size = e.Size, Icon = e.IsDir ? 0 : 1, IconPath = e.Path, Checked = !danger, Tag = e });
+            }
+            string foot = "Vai para a Lixeira. Itens com ⚠ começam desmarcados: podem ter logins, configurações ou saves. Feche os apps relacionados antes.";
+            using (ConfirmCleanDialog dlg = new ConfirmCleanDialog("Mover para a Lixeira", items, foot, false))
+            {
+                dlg.OkText = "Mover selecionados";
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                sel = items.Where(x => x.Checked).Select(x => (Entry)x.Tag).ToList();
+            }
+            if (sel.Count == 0) return;
             int risky = sel.Count(x => x.Bucket == Bucket.Keep || x.Bucket == Bucket.InUse);
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("Mover " + sel.Count + (sel.Count == 1 ? " item" : " itens") + " (" + Fmt.Size(bytes) + ") para a Lixeira?"); sb.AppendLine();
-            foreach (Entry e in sel.Take(10)) sb.AppendLine("   •  " + e.Name + "   (" + Fmt.Size(e.Size) + ", " + Theme.BucketName(e.Bucket) + ")");
-            if (sel.Count > 10) sb.AppendLine("   ... e mais " + (sel.Count - 10));
-            if (risky > 0) { sb.AppendLine(); sb.AppendLine("⚠  " + risky + (risky == 1 ? " deles está" : " deles estão") + " em \"Não mexa\" ou \"Em uso\"."); sb.AppendLine("Isso pode apagar logins, configurações, senhas ou saves de jogos."); }
-            sb.AppendLine(); sb.AppendLine("Feche os apps relacionados antes. Dá para restaurar pela Lixeira.");
-            if (MessageBox.Show(this, sb.ToString(), "Confirmar", MessageBoxButtons.YesNo, risky > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Question) != DialogResult.Yes) return;
-            if (risky > 0 && MessageBox.Show(this, "Tem certeza? Inclui pastas importantes ou em uso.", "Confirmar de novo", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (risky > 0 && MessageBox.Show(this, "Você marcou " + risky + " item(ns) importante(s) ou em uso. Mover mesmo assim?", "Confirmar", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             busy = true; UpdateSel(); Sub.Text = "Movendo para a Lixeira...";
             List<Entry> ok = new List<Entry>(); List<string> fail = new List<string>();
-            ThreadPool.QueueUserWorkItem(delegate
+            Work.Run(delegate
             {
                 foreach (Entry e in sel) { string err = Recycle.Trash(e.Path); lock (ok) { if (err == null) ok.Add(e); else fail.Add(e.Name + ": " + err); } }
                 try
