@@ -1,5 +1,16 @@
 ﻿# Changelog
 
+## 2.0.0
+
+- **Atualizações automáticas pelo GitHub**: verifica novas releases estáveis na abertura (com cache de 6h para evitar excesso de consultas), exibe a versão instalada (`v2.0.0`) ao lado do título, mostra notas da release, valida integridade (PE + SHA-256) e permite baixar e instalar com autorização do usuário. Funciona normalmente sem internet.
+- **Inteligência e compatibilidade ampliada**: novas regras e sub-regras no banco de conhecimento (`KB` e `ChildKb`) para Steam, Epic Games (protegendo `VaultCache`), Riot, Modrinth, Prism Launcher, CurseForge, Discord, OBS Studio, navegadores (Chrome, Edge, Firefox, Brave, Opera, Vivaldi), ferramentas dev (VS Code, Cursor, Windsurf, JetBrains, Rust, Go, Java, Docker) e IA (Ollama, LM Studio, ComfyUI, ChatGPT). Suporte a regras modulares em `%APPDATA%\WinFolderCleaner\rules\*.txt`.
+- **Analisador de projetos GitHub**: consulta API, README e manifestos de qualquer repositório GitHub para identificar finalidade, dependências, atividade, compatibilidade Windows e sugerir regra no `KB`.
+- **Novas otimizações e restauração de debloat**: novos ajustes reversíveis (busca web/Bing, ID de publicidade, apps em segundo plano, animações) com explicação de finalidade, benefícios, riscos e reversão, além de restauração de recursos desativados por debloat (Widgets do Win 11, Clima/Notícias do Win 10, Histórico Win+V, Snap Layouts e desbloqueio de políticas + reset de Winsock).
+- **Nova aba Desempenho**: monitoramento em tempo real (CPU, RAM, GPU, VRAM, temperaturas ACPI/NVIDIA/SMART/NVMe com gráficos ao vivo), benchmarks (CPU, RAM, Disco, GPU/2D), teste de estabilidade monitorado com corte térmico automático (92 °C) e histórico comparativo.
+- **Nova aba Saúde do PC**: pontuação transparente de 0 a 100 (integridade do Windows, armazenamento/SMART, drivers com erro, logs de falhas, memória/inicialização e temperaturas), histórico de evolução e correções guiadas.
+- **Nova aba Histórico e Reversão**: registro completo de alterações com antes/depois, reversão individual quando tecnicamente possível e exportação para CSV.
+- **Duplicados, Órfãos e Modo Gamer aprimorado**: detector de arquivos duplicados por SHA-256, detector de instaladores antigos/órfãos (sempre movendo apenas o que você marcar para a Lixeira) e indicadores ao vivo no Modo Gamer.
+
 ## 1.2.0
 
 - Corrige o programa fechar sozinho ao abrir a aba Limpeza ou ao limpar cache. Todo trabalho em segundo plano agora é protegido: se algo der erro, aparece uma mensagem e o detalhe fica em `%APPDATA%\WinFolderCleaner\erro.log`, em vez de o programa sumir.

@@ -24,7 +24,7 @@ if (Test-Path -LiteralPath $novo) { Remove-Item -LiteralPath $novo -Force }
 & $csc /nologo /target:winexe /optimize+ /platform:x64 /utf8output `
   /win32icon:assets\icon.ico `
   /out:$novo `
-  /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Management.dll `
+  /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Management.dll /r:System.Web.Extensions.dll `
   /recurse:src\*.cs
 
 if ($LASTEXITCODE -ne 0) {

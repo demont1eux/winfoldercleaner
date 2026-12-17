@@ -394,6 +394,7 @@ namespace WinFolderCleanerApp
             op.Result = (op.Cancel ? "Parou no meio, o que já foi apagado continua apagado." : "Pronto. O que estava em uso foi mantido e nada foi apagado à força.");
             op.Big = Fmt.Size(op.Freed); op.BigLabel = "liberados no total";
             if (!op.Cancel) System.Threading.Interlocked.Exchange(ref op.Done, op.Total);
+            HistoryLog.Add("Limpeza", "Limpeza de cache e temporários", touched.Count + " alvo(s)", op.Cancel ? "Cancelado" : "Sucesso", "—", Fmt.Size(op.Freed) + " liberados (" + op.Items + " itens)", false, "");
         }
 
         static void DeleteItem(string path, bool isDir, bool isRoot, out long freed, out int locked, Op op)

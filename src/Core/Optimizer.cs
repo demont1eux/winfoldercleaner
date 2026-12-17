@@ -16,13 +16,15 @@ namespace WinFolderCleanerApp
 
     public class Tweak
     {
-        public string Id = "", Title = "", Sub = "", Changes = "";
-        public bool Recommended, IsPower;
+        public string Id = "", Title = "", Sub = "", Changes = "", Category = "Desempenho";
+        public string Benefits = "", Risks = "", UndoNote = "";
+        public bool Recommended, IsPower, IsRestore;
         public RegValue[] Values = new RegValue[0];
     }
 
-    // Só ajustes do próprio usuário (HKCU) e o plano de energia. Nenhum serviço ou componente do Windows é desativado.
-    // O valor anterior é guardado antes de mudar, para o "Desfazer".
+    // Ajustes reversíveis do usuário (HKCU) e plano de energia, além de restauração de recursos
+    // desativados por ferramentas de debloat (Widgets, Clima/Notícias, Win+V, Snap).
+    // Nenhum serviço essencial ou componente de segurança é desativado.
     public static class Optimizer
     {
         const string HighPerf = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
@@ -32,7 +34,6 @@ namespace WinFolderCleanerApp
 
         public static bool HasBattery()
         {
-            // na dúvida, trata como notebook (não recomenda o plano de alto desempenho)
             try { return (System.Windows.Forms.SystemInformation.PowerStatus.BatteryChargeStatus & System.Windows.Forms.BatteryChargeStatus.NoSystemBattery) == 0; }
             catch { return true; }
         }
@@ -42,23 +43,99 @@ namespace WinFolderCleanerApp
             bool battery = HasBattery();
             return new List<Tweak>
             {
-                new Tweak { Id = "gamemode", Title = "Ligar o Modo de Jogo do Windows", Sub = "O Windows dá prioridade ao jogo em primeiro plano", Recommended = true,
-                    Changes = "Liga a opção que já existe em Configurações > Jogos > Modo de Jogo.",
+                new Tweak { Id = "gamemode", Category = "Desempenho", Title = "Ligar o Modo de Jogo do Windows", Sub = "O Windows dá prioridade ao jogo em primeiro plano", Recommended = true,
+                    Changes = "Ativa o Modo de Jogo nativo em Configurações > Jogos > Modo de Jogo.",
+                    Benefits = "Reduz interrupções de atualização e melhora estabilidade de FPS durante jogos.",
+                    Risks = "Baixo: afeta apenas processos em segundo plano enquanto um jogo está aberto.",
+                    UndoNote = "Reversível pelo botão Desfazer ou na Central de Histórico.",
                     Values = new[] { new RegValue(@"Software\Microsoft\GameBar", "AutoGameModeEnabled", 1) } },
-                new Tweak { Id = "suggestions", Title = "Parar apps e sugestões automáticas", Sub = "Impede a instalação silenciosa de apps sugeridos", Recommended = true,
-                    Changes = "Desliga sugestões do Iniciar e a instalação automática de apps promovidos.",
+
+                new Tweak { Id = "power", Category = "Desempenho", Title = "Plano de energia: Alto desempenho", IsPower = true, Recommended = !battery,
+                    Sub = battery ? "Notebook detectado: gasta mais bateria e esquenta mais" : "PC de mesa detectado: recomendado",
+                    Changes = "Troca o plano de energia ativo para Alto Desempenho.",
+                    Benefits = "Mantém clock da CPU mais responsivo e reduz quedas de desempenho.",
+                    Risks = battery ? "Aumenta consumo de bateria e temperatura em notebooks." : "Consumo elétrico ligeiramente maior em repouso.",
+                    UndoNote = "Restaura automaticamente o plano de energia anterior." },
+
+                new Tweak { Id = "suggestions", Category = "Privacidade", Title = "Parar apps e sugestões automáticas", Sub = "Impede a instalação silenciosa de apps promovidos", Recommended = true,
+                    Changes = "Desliga sugestões no Menu Iniciar e instalação automática de apps patrocinados.",
+                    Benefits = "Evita bloatware automático e reduz uso de disco/rede em segundo plano.",
+                    Risks = "Nenhum: você continua instalando o que quiser pela Microsoft Store.",
+                    UndoNote = "Reversível a qualquer momento.",
                     Values = new[] { new RegValue(Cdm, "SilentInstalledAppsEnabled", 0), new RegValue(Cdm, "SystemPaneSuggestionsEnabled", 0), new RegValue(Cdm, "SubscribedContent-338389Enabled", 0) } },
-                new Tweak { Id = "dvr", Title = "Desligar gravação de jogos da Xbox Game Bar", Sub = "Você PERDE a gravação pela Game Bar (NVIDIA e OBS continuam)",
-                    Changes = "Desliga a captura em segundo plano da Game Bar. Só marque se você não grava por ela.",
+
+                new Tweak { Id = "bingsearch", Category = "Privacidade", Title = "Desativar busca web (Bing) no Menu Iniciar", Sub = "Menu Iniciar busca só arquivos e apps locais, muito mais rápido", Recommended = true,
+                    Changes = "Desliga a integração do Bing na caixa de pesquisa do Menu Iniciar.",
+                    Benefits = "Pesquisa local instantânea sem enviar o que você digita para a web.",
+                    Risks = "Pesquisas na web passam a ser feitas direto no navegador.",
+                    UndoNote = "Reversível restaurando o valor anterior do registro.",
+                    Values = new[] { new RegValue(@"Software\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled", 0) } },
+
+                new Tweak { Id = "adid", Category = "Privacidade", Title = "Desativar ID de publicidade do Windows", Sub = "Impede rastreamento de anúncios entre aplicativos", Recommended = true,
+                    Changes = "Desativa o identificador de publicidade do usuário em Privacidade.",
+                    Benefits = "Mais privacidade sem impactar nenhum aplicativo.",
+                    Risks = "Nenhum.",
+                    UndoNote = "Reversível restaurando o valor anterior.",
+                    Values = new[] { new RegValue(@"Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo", "Enabled", 0) } },
+
+                new Tweak { Id = "bgapps", Category = "Desempenho", Title = "Reduzir apps da Store em segundo plano", Sub = "Impede que apps UWP rodem sem necessidade quando fechados",
+                    Changes = "Define GlobalUserDisabled = 1 em BackgroundAccessApplications (apenas apps UWP/Store).",
+                    Benefits = "Economiza RAM, CPU e bateria em segundo plano.",
+                    Risks = "Notificações de alguns apps da Microsoft Store podem só chegar ao abri-los.",
+                    UndoNote = "Reversível restaurando a permissão em segundo plano.",
+                    Values = new[] { new RegValue(@"Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications", "GlobalUserDisabled", 1) } },
+
+                new Tweak { Id = "dvr", Category = "Desempenho", Title = "Desligar gravação de jogos da Xbox Game Bar", Sub = "Você PERDE a gravação pela Game Bar (NVIDIA e OBS continuam)",
+                    Changes = "Desliga a captura contínua em segundo plano da Game Bar.",
+                    Benefits = "Reduz uso de VRAM/GPU e evita quedas de FPS em jogos.",
+                    Risks = "Atalhos de gravação da Xbox Game Bar param de gravar.",
+                    UndoNote = "Reversível restaurando os valores anteriores.",
                     Values = new[] { new RegValue(@"System\GameConfigStore", "GameDVR_Enabled", 0),
                         new RegValue(@"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0),
                         new RegValue(@"Software\Microsoft\Windows\CurrentVersion\GameDVR", "HistoricalCaptureEnabled", 0) } },
-                new Tweak { Id = "transparency", Title = "Desligar transparência", Sub = "Muda o visual; alivia um pouco a placa de vídeo (DWM)",
-                    Changes = "Barra de tarefas e menus ficam opacos. Ganho pequeno.",
+
+                new Tweak { Id = "transparency", Category = "Interface", Title = "Desligar transparência do Windows", Sub = "Muda o visual; alivia um pouco a placa de vídeo (DWM)",
+                    Changes = "Barra de tarefas e menus ficam sólidos em vez de translúcidos.",
+                    Benefits = "Pequena redução de uso da GPU pelo compositor de janelas.",
+                    Risks = "Apenas visual.",
+                    UndoNote = "Reversível restaurando a transparência.",
                     Values = new[] { new RegValue(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", 0) } },
-                new Tweak { Id = "power", Title = "Plano de energia: Alto desempenho", IsPower = true, Recommended = !battery,
-                    Sub = battery ? "Notebook detectado: gasta mais bateria e esquenta mais" : "PC de mesa detectado: recomendado",
-                    Changes = "Troca o plano de energia ativo. Alguns PCs não têm este plano; nesse caso nada muda." },
+
+                new Tweak { Id = "taskbaranim", Category = "Interface", Title = "Desligar animações da barra de tarefas", Sub = "Resposta visual mais direta ao abrir e alternar janelas",
+                    Changes = "Define TaskbarAnimations = 0 em Explorer\\Advanced.",
+                    Benefits = "Sensação de maior agilidade na barra de tarefas.",
+                    Risks = "Apenas visual.",
+                    UndoNote = "Reversível restaurando o valor anterior.",
+                    Values = new[] { new RegValue(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "TaskbarAnimations", 0) } },
+
+                // --- Restauração de recursos desativados por debloat ---
+                new Tweak { Id = "restore_widgets", Category = "Restauração", IsRestore = true, Title = "Restaurar Widgets na barra de tarefas (Win 11)", Sub = "Reativa o ícone de Clima/Widgets caso tenha sido removido por debloat",
+                    Changes = "Define TaskbarDa = 1 em Explorer\\Advanced.",
+                    Benefits = "Traz de volta o painel de Widgets e previsão do tempo no Windows 11.",
+                    Risks = "Nenhum (se bloqueado por política de sistema, use a opção na aba Manutenção).",
+                    UndoNote = "Reversível ocultando os Widgets novamente.",
+                    Values = new[] { new RegValue(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "TaskbarDa", 1) } },
+
+                new Tweak { Id = "restore_feeds", Category = "Restauração", IsRestore = true, Title = "Restaurar Clima e Notícias (Win 10)", Sub = "Reativa Notícias e Interesses na barra de tarefas do Windows 10",
+                    Changes = "Define ShellFeedsTaskbarViewMode = 0 em Explorer\\Feeds.",
+                    Benefits = "Restaura o widget de clima e notícias removido por scripts de debloat.",
+                    Risks = "Nenhum.",
+                    UndoNote = "Reversível desativando novamente.",
+                    Values = new[] { new RegValue(@"Software\Microsoft\Windows\CurrentVersion\Feeds", "ShellFeedsTaskbarViewMode", 0) } },
+
+                new Tweak { Id = "restore_clipboard", Category = "Restauração", IsRestore = true, Title = "Restaurar Histórico da Área de Transferência (Win+V)", Sub = "Reativa o histórico de textos e imagens copiados",
+                    Changes = "Define EnableClipboardHistory = 1 em Microsoft\\Clipboard.",
+                    Benefits = "Permite acessar vários itens copiados pressionando Win + V.",
+                    Risks = "Nenhum.",
+                    UndoNote = "Reversível desativando o histórico.",
+                    Values = new[] { new RegValue(@"Software\Microsoft\Clipboard", "EnableClipboardHistory", 1) } },
+
+                new Tweak { Id = "restore_snap", Category = "Restauração", IsRestore = true, Title = "Restaurar Assistente de Ajuste (Snap Layouts)", Sub = "Reativa sugestões de organização de janelas ao encostar nas bordas",
+                    Changes = "Define EnableSnapAssistFlyout = 1 em Explorer\\Advanced.",
+                    Benefits = "Facilita dividir a tela entre vários aplicativos no Windows 11.",
+                    Risks = "Nenhum.",
+                    UndoNote = "Reversível desativando o Snap Assist.",
+                    Values = new[] { new RegValue(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "EnableSnapAssistFlyout", 1) } },
             };
         }
 
@@ -93,11 +170,10 @@ namespace WinFolderCleanerApp
             return code == 0 && m.Success ? m.Value.ToLowerInvariant() : "";
         }
 
-        // formato de cada linha:  reg|chave|nome|valorAnterior   (valorAnterior "-" = não existia)   ou   power|guid
         static void Remember(string line, string prefix)
         {
             List<string> lines = File.Exists(BackupFile()) ? File.ReadAllLines(BackupFile()).ToList() : new List<string>();
-            if (lines.Any(l => l.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))) return; // mantém o original
+            if (lines.Any(l => l.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))) return;
             lines.Add(line);
             Directory.CreateDirectory(Path.GetDirectoryName(BackupFile()));
             File.WriteAllLines(BackupFile(), lines.ToArray());
@@ -114,17 +190,25 @@ namespace WinFolderCleanerApp
                     if (old == HighPerf) return null;
                     Remember("power|" + old, "power|");
                     int code; PowerCfg("/setactive " + HighPerf, out code);
-                    return code == 0 ? null : "este PC não tem o plano Alto desempenho";
+                    if (code != 0) return "este PC não tem o plano Alto desempenho";
+                    HistoryLog.Add("Otimização", t.Title, "Plano de Energia", "Sucesso", old, HighPerf, true, old, "power");
+                    return null;
                 }
+                List<string> undoItems = new List<string>();
+                List<string> beforeDesc = new List<string>();
                 foreach (RegValue v in t.Values)
                     using (RegistryKey k = Registry.CurrentUser.CreateSubKey(v.Key))
                     {
                         object o = k.GetValue(v.Name);
                         if (o != null && k.GetValueKind(v.Name) != RegistryValueKind.DWord) return "valor com formato inesperado, não alterei";
+                        string oldStr = o == null ? "-" : ((int)o).ToString();
                         string prefix = "reg|" + v.Key + "|" + v.Name + "|";
-                        Remember(prefix + (o == null ? "-" : ((int)o).ToString()), prefix);
+                        Remember(prefix + oldStr, prefix);
+                        undoItems.Add(v.Key + "|" + v.Name + "|" + oldStr);
+                        beforeDesc.Add(v.Name + "=" + oldStr);
                         k.SetValue(v.Name, v.Value, RegistryValueKind.DWord);
                     }
+                HistoryLog.Add(t.IsRestore ? "Restauração" : "Otimização", t.Title, t.Category, "Sucesso", string.Join(", ", beforeDesc.ToArray()), "Aplicado", true, string.Join(";;", undoItems.ToArray()), "reg_hkcu");
                 return null;
             }
             catch (Exception ex) { return ex.Message; }
@@ -136,21 +220,24 @@ namespace WinFolderCleanerApp
         {
             if (!CanUndo) return null;
             List<string> failed = new List<string>();
+            int ok = 0;
             foreach (string line in File.ReadAllLines(BackupFile()))
             {
                 string[] p = line.Split(new[] { '|' });
                 try
                 {
-                    if (p[0] == "power") { int code; PowerCfg("/setactive " + p[1], out code); if (code != 0) failed.Add(line); }
+                    if (p[0] == "power") { int code; PowerCfg("/setactive " + p[1], out code); if (code != 0) failed.Add(line); else ok++; }
                     else if (p[0] == "reg")
                         using (RegistryKey k = Registry.CurrentUser.CreateSubKey(p[1]))
                         {
                             if (p[3] == "-") k.DeleteValue(p[2], false);
                             else k.SetValue(p[2], int.Parse(p[3]), RegistryValueKind.DWord);
+                            ok++;
                         }
                 }
                 catch { failed.Add(line); }
             }
+            if (ok > 0) HistoryLog.Add("Reversão", "Desfazer todos os ajustes", "Registro / Energia", failed.Count == 0 ? "Sucesso" : "Parcial", "Ajustes aplicados", "Restaurado (" + ok + " itens)", false, "");
             if (failed.Count == 0) { File.Delete(BackupFile()); return null; }
             File.WriteAllLines(BackupFile(), failed.ToArray());
             return failed.Count + " item(ns) não puderam ser restaurados. Tente de novo.";

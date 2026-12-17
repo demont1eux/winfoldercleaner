@@ -144,6 +144,32 @@ namespace WinFolderCleanerApp
                 Advice = "Abre a Limpeza de Disco oficial do Windows (cleanmgr) no disco C:. É onde dá para apagar também restos de atualizações antigas, que este programa não mexe.",
                 Run = delegate(Op op) { op.ShowStats = false; op.Indeterminate = true; op.Step = "Abrindo a Limpeza de Disco do Windows"; Process.Start("cleanmgr.exe", "/d C"); Thread.Sleep(600); op.Result = "A janela da Limpeza de Disco foi aberta."; return null; }
             });
+            l.Add(new MaintTask
+            {
+                Id = "winsock", Title = "Redefinir rede e Winsock", Sub = "Corrige internet instável, quedas após VPN ou erro de proxy", Time = "~10 s", Admin = true,
+                Confirm = "Redefine o catálogo Winsock e limpa o cache DNS. Pode ser necessário reiniciar o PC depois.",
+                Advice = "Executa 'netsh winsock reset' e 'ipconfig /flushdns'. Útil quando a internet para após desinstalar VPN/antivírus. Não apaga senhas de Wi-Fi.",
+                Run = delegate(Op op)
+                {
+                    op.ShowStats = false; op.Indeterminate = true; op.Step = "Redefinindo catálogo Winsock"; op.Current = "netsh winsock reset";
+                    int c = Exec(op, "cmd.exe", "/c netsh winsock reset && ipconfig /flushdns", true, 60);
+                    HistoryLog.Add("Manutenção", "Redefinir rede e Winsock", "Rede", c == 0 ? "Sucesso" : "Erro", "Catálogo anterior", "Redefinido", false, "");
+                    return Code(c, "Rede redefinida. Reinicie o PC se a conexão ainda falhar.", op);
+                }
+            });
+            l.Add(new MaintTask
+            {
+                Id = "unblock_widgets", Title = "Desbloquear políticas de Widgets e Clima", Sub = "Remove bloqueios de registro deixados por ferramentas de debloat", Time = "~5 s", Admin = true,
+                Confirm = "Remove eventuais políticas de grupo locais que bloqueiam Widgets (Dsh) e Notícias/Clima (Windows Feeds). Pede permissão de administrador.",
+                Advice = "Algumas ferramentas de debloat bloqueiam Widgets/Clima via HKLM\\SOFTWARE\\Policies. Esta ação remove apenas esses bloqueios de política e reinicia o Explorer.",
+                Run = delegate(Op op)
+                {
+                    op.ShowStats = false; op.Indeterminate = true; op.Step = "Removendo bloqueios de política de Widgets/Feeds";
+                    int c = Exec(op, "cmd.exe", "/c reg delete \"HKLM\\SOFTWARE\\Policies\\Microsoft\\Dsh\" /f >nul 2>&1 & reg delete \"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Feeds\" /f >nul 2>&1 & exit /b 0", true, 30);
+                    HistoryLog.Add("Restauração", "Desbloquear políticas de Widgets e Clima", "HKLM Policies", c == 0 ? "Sucesso" : "Erro", "Políticas de bloqueio", "Removidas", false, "");
+                    return Code(c, "Políticas desbloqueadas. Ative Widgets/Clima em Otimização > Ajustes e reinicie o Explorer.", op);
+                }
+            });
             return l;
         }
 

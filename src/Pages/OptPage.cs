@@ -24,6 +24,9 @@ namespace WinFolderCleanerApp
         readonly HashSet<string> marked = new HashSet<string>();
         List<RunningApp> apps = new List<RunningApp>();
         List<Info2> netSpeed = new List<Info2>(), netStab = new List<Info2>(), diag = new List<Info2>();
+        List<DupGroup> dupGroups = new List<DupGroup>();
+        List<OrphanItem> orphanItems = new List<OrphanItem>();
+        RepoReport repoRep;
         readonly List<MaintTask> maint = Maintenance.All();
         readonly FlatBtn btnMain, btnSecond, btnOpen, btnThird;
 
@@ -40,9 +43,12 @@ namespace WinFolderCleanerApp
                 Row r = (Row)s;
                 Tweak t = r.Tag as Tweak; if (t != null) { if (r.Checked) marked.Add(t.Id); else marked.Remove(t.Id); }
                 RunningApp a = r.Tag as RunningApp; if (a != null) a.Checked = r.Checked;
+                DupFile df = r.Tag as DupFile; if (df != null) { if (r.Checked) markedDup.Add(df.Path); else markedDup.Remove(df.Path); }
+                OrphanItem oi = r.Tag as OrphanItem; if (oi != null) { if (r.Checked) markedDup.Add(oi.Path); else markedDup.Remove(oi.Path); }
                 UpdateBtns();
             };
         }
+        readonly HashSet<string> markedDup = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         protected override void OnSearch() { Rebuild(); }
         protected override void OnSelected() { ShowDetail(); UpdateBtns(); }
@@ -80,28 +86,36 @@ namespace WinFolderCleanerApp
         void Rebuild()
         {
             ClearChips();
-            string[] names = { "Ajustes", "Modo jogo", "Internet", "Manutenção", "Meu computador" };
+            string[] names = { "Ajustes", "Modo jogo", "Internet", "Manutenção", "Meu computador", "Duplicados & Órfãos", "Analisador GitHub" };
             for (int i = 0; i < names.Length; i++) { int k = i; Chip(names[i], mode == k, delegate { SetMode(k); }); }
             DoLayout();
             string q = Search.Text.Trim().ToLowerInvariant();
             List<Row> rows = new List<Row>();
             if (mode == 0)
             {
-                Sub.Text = "Ajustes reversíveis. Nenhum serviço do Windows é desativado.";
+                Sub.Text = "Ajustes reversíveis e restauração de recursos de debloat. Nenhum serviço essencial é desativado.";
                 List.EmptyText = "Nenhum ajuste.";
                 foreach (Tweak x in tweaks)
                 {
                     Tweak t = x; bool on = On(t);
-                    Row r = new Row { Title = t.Title, Sub = t.Sub, Tag = t, Icon = 3, Checkable = !on, Checked = !on && marked.Contains(t.Id) };
-                    r.Pill = on ? "Já aplicado" : (t.Recommended ? "Recomendado" : "Opcional");
-                    r.PillColor = on ? Theme.Green : (t.Recommended ? Theme.Blue : Theme.Muted);
-                    r.DetailFn = delegate { return D(t.Title, t.Changes + "\n\nDá para voltar atrás no botão \"Desfazer ajustes\"."); };
+                    Row r = new Row { Title = "[" + t.Category + "] " + t.Title, Sub = t.Sub, Tag = t, Icon = 3, Checkable = !on, Checked = !on && marked.Contains(t.Id) };
+                    r.Pill = on ? "Já aplicado" : (t.IsRestore ? "Restaurar" : (t.Recommended ? "Recomendado" : "Opcional"));
+                    r.PillColor = on ? Theme.Green : (t.IsRestore ? Theme.Purple : (t.Recommended ? Theme.Blue : Theme.Muted));
+                    r.DetailFn = delegate
+                    {
+                        return D(t.Title, t.Changes +
+                            (t.Benefits != "" ? "\n\nBenefícios: " + t.Benefits : "") +
+                            (t.Risks != "" ? "\n\nRiscos: " + t.Risks : "") +
+                            (t.UndoNote != "" ? "\n\nComo desfazer: " + t.UndoNote : ""));
+                    };
                     rows.Add(r);
                 }
             }
             else if (mode == 1)
             {
-                Sub.Text = "Marque o que fechar antes de jogar. Só apps opcionais aparecem aqui.";
+                HwSnapshot hw = HwMonitor.Capture(false);
+                Sub.Text = "Modo Gamer · RAM: " + hw.RamUsagePct + "% (" + Fmt.Size(hw.RamUsedBytes) + ") · CPU: " + hw.CpuUsagePct + "%" +
+                    (hw.CpuTempC.HasValue ? " · Temp: " + hw.CpuTempC.Value + " °C" : "") + " — Marque apps opcionais para fechar.";
                 List.EmptyText = "Nenhum app opcional aberto.";
                 foreach (RunningApp x in apps)
                 {
@@ -122,6 +136,62 @@ namespace WinFolderCleanerApp
                     Row r = new Row { Title = t.Title, Sub = t.Sub, Tag = t, Icon = 3, SizeText = t.Time, Pill = t.Admin ? "Pede admin" : "Sem admin", PillColor = t.Admin ? Theme.Amber : Theme.Green };
                     r.DetailFn = delegate { return D(t.Title, t.Advice + (t.Admin ? "\n\nO Windows vai mostrar o aviso de permissão de administrador. Se você negar, nada é feito." : "")); };
                     rows.Add(r);
+                }
+            }
+            else if (mode == 5)
+            {
+                Sub.Text = "Encontra arquivos duplicados (SHA-256) e instaladores antigos. Nada é apagado sem você marcar.";
+                List.EmptyText = "Escolha uma pasta para buscar duplicados ou busque instaladores antigos em Downloads.";
+                foreach (DupGroup g in dupGroups)
+                {
+                    bool first = true;
+                    foreach (DupFile f in g.Files)
+                    {
+                        DupFile item = f;
+                        bool keep = first; first = false;
+                        rows.Add(new Row
+                        {
+                            Title = Path.GetFileName(item.Path),
+                            Sub = Path.GetDirectoryName(item.Path),
+                            SizeText = Fmt.Size(item.Size),
+                            Pill = keep ? "Original (manter)" : "Duplicado",
+                            PillColor = keep ? Theme.Green : Theme.Amber,
+                            Checkable = !keep,
+                            Checked = !keep && markedDup.Contains(item.Path),
+                            Tag = item,
+                            Icon = 3,
+                            DetailFn = delegate { return D(Path.GetFileName(item.Path), "Caminho: " + item.Path + "\nTamanho: " + Fmt.Size(item.Size) + "\nSHA-256: " + g.Hash + "\n\n" + (keep ? "Sugestão: manter este arquivo original." : "Cópia idêntica encontrada. Marque para mover para a Lixeira.")); }
+                        });
+                    }
+                }
+                foreach (OrphanItem oi in orphanItems)
+                {
+                    OrphanItem item = oi;
+                    rows.Add(new Row
+                    {
+                        Title = item.Name,
+                        Sub = item.Kind + " · " + item.Path,
+                        SizeText = Fmt.Size(item.Size),
+                        Pill = "Revisar",
+                        PillColor = Theme.Amber,
+                        Checkable = true,
+                        Checked = markedDup.Contains(item.Path),
+                        Tag = item,
+                        Icon = 3,
+                        DetailFn = delegate { return D(item.Name, item.Note + "\n\nCaminho: " + item.Path); }
+                    });
+                }
+            }
+            else if (mode == 6)
+            {
+                Sub.Text = "Analise qualquer projeto do GitHub: finalidade, dependências, atividade, compatibilidade e regra no KB.";
+                List.EmptyText = "Clique em \"Analisar repositório GitHub\" para consultar um projeto.";
+                if (repoRep != null && repoRep.Ok)
+                {
+                    rows.Add(new Row { Title = repoRep.FullName, Sub = repoRep.Purpose, SizeText = repoRep.Stars + " ★", Pill = repoRep.Language == "" ? "Repo" : repoRep.Language, PillColor = Theme.Blue, Icon = 3, DetailFn = delegate { return D(repoRep.FullName, repoRep.Purpose + "\n\nREADME:\n" + repoRep.ReadmeExcerpt); } });
+                    rows.Add(new Row { Title = "Atividade e Licença", Sub = repoRep.ActivityStatus, SizeText = repoRep.License, Pill = "Ativo", PillColor = Theme.Green, Icon = 3, DetailFn = delegate { return D("Atividade", repoRep.ActivityStatus + "\nLicença: " + repoRep.License + "\nURL: " + repoRep.HtmlUrl); } });
+                    rows.Add(new Row { Title = "Compatibilidade Windows", Sub = repoRep.Compatibility, SizeText = repoRep.Dependencies.Count + " deps", Pill = "Compatível", PillColor = Theme.Green, Icon = 3, DetailFn = delegate { return D("Dependências e Compatibilidade", repoRep.Compatibility + "\n\nDependências detectadas:\n• " + string.Join("\n• ", repoRep.Dependencies.ToArray())); } });
+                    rows.Add(new Row { Title = "Sugestão de regra para o WinFolderCleaner", Sub = "Pasta: " + repoRep.SuggestedKey + " · Tipo: " + repoRep.SuggestedKind, SizeText = "KB", Pill = "Regra", PillColor = Theme.Purple, Icon = 3, DetailFn = delegate { return D("Regra sugerida para KB", "Chave: " + repoRep.SuggestedKey + "\nApp: " + repoRep.SuggestedApp + "\nTipo: " + repoRep.SuggestedKind + "\nDescrição: " + repoRep.SuggestedDesc); } });
                 }
             }
             else
@@ -152,6 +222,20 @@ namespace WinFolderCleanerApp
             else if (mode == 1) { btnMain.Text = "Fechar marcados"; btnMain.Enabled = !busy && apps.Any(a => a.Checked); btnSecond.Text = "Reabrir fechados (" + GameMode.ClosedCount + ")"; btnSecond.Enabled = !busy && GameMode.ClosedCount > 0; }
             else if (mode == 2) { btnMain.Text = "Teste de velocidade"; btnMain.Enabled = !busy; btnSecond.Text = "Testar estabilidade (ping e DNS)"; btnSecond.Enabled = !busy; btnThird.Visible = true; }
             else if (mode == 3) { btnMain.Text = "Executar"; btnMain.Enabled = !busy && List.Selected != null && List.Selected.Tag is MaintTask; btnSecond.Visible = false; }
+            else if (mode == 5)
+            {
+                btnMain.Text = markedDup.Count > 0 ? "Mover marcados p/ Lixeira (" + markedDup.Count + ")" : "Buscar duplicados em pasta";
+                btnMain.Enabled = !busy;
+                btnSecond.Text = "Buscar instaladores/órfãos";
+                btnSecond.Enabled = !busy;
+            }
+            else if (mode == 6)
+            {
+                btnMain.Text = "Analisar repositório GitHub";
+                btnMain.Enabled = !busy;
+                btnSecond.Text = "Adicionar regra ao KB";
+                btnSecond.Enabled = !busy && repoRep != null && repoRep.Ok;
+            }
             else { btnMain.Text = "Analisar de novo"; btnMain.Enabled = !busy; btnSecond.Text = "Programas na inicialização"; btnSecond.Enabled = true; }
             Info2 sel = List.Selected != null ? List.Selected.Tag as Info2 : null;
             btnOpen.Visible = sel != null && sel.Link != "";
@@ -183,6 +267,8 @@ namespace WinFolderCleanerApp
             }
             else if (mode == 2) RunSpeed();
             else if (mode == 3) RunMaint();
+            else if (mode == 5) RunDupOrTrash();
+            else if (mode == 6) RunGitHubAnalyze();
             else RunDiag();
         }
 
@@ -191,7 +277,88 @@ namespace WinFolderCleanerApp
             if (mode == 0) { string err = Optimizer.Undo(); Load(); Info(this, err ?? "Configurações anteriores restauradas."); }
             else if (mode == 1) { List<string> f = GameMode.Reopen(); apps = GameMode.Running(); Rebuild(); if (f.Count > 0) Info(this, "Abra manualmente:\n" + string.Join("\n", f.ToArray())); }
             else if (mode == 2) RunStability();
+            else if (mode == 5) RunOrphans();
+            else if (mode == 6) AddRepoRuleToKb();
             else Open("ms-settings:startupapps");
+        }
+
+        void RunDupOrTrash()
+        {
+            if (markedDup.Count > 0)
+            {
+                List<string> paths = markedDup.ToList();
+                if (MessageBox.Show(this, "Mover " + paths.Count + " arquivo(s) selecionado(s) para a Lixeira?", "Confirmar Lixeira", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                int ok = 0, fail = 0;
+                foreach (string p in paths)
+                {
+                    if (Recycle.Trash(p) == null) { ok++; markedDup.Remove(p); } else fail++;
+                }
+                dupGroups.ForEach(g => g.Files.RemoveAll(f => !File.Exists(f.Path)));
+                dupGroups.RemoveAll(g => g.Files.Count < 2);
+                orphanItems.RemoveAll(o => !File.Exists(o.Path));
+                HistoryLog.Add("Limpeza", "Remover duplicados/órfãos", ok + " arquivo(s)", fail == 0 ? "Sucesso" : "Parcial", paths.Count + " itens", "Movidos para Lixeira (" + ok + ")", true, "", "recycle_bin");
+                Rebuild();
+                Info(this, ok + " arquivo(s) movido(s) para a Lixeira." + (fail > 0 ? " (" + fail + " falharam)" : ""));
+                return;
+            }
+            using (FolderBrowserDialog fbd = new FolderBrowserDialog())
+            {
+                fbd.Description = "Escolha a pasta para procurar arquivos duplicados";
+                if (fbd.ShowDialog(this) != DialogResult.OK) return;
+                string root = fbd.SelectedPath;
+                markedDup.Clear(); orphanItems.Clear();
+                RunOp(new Op { Title = "Buscando Arquivos Duplicados", Cancellable = true },
+                    delegate(Op o) { dupGroups = ExtraTools.FindDuplicates(root, o); }, null);
+            }
+        }
+
+        void RunOrphans()
+        {
+            markedDup.Clear(); dupGroups.Clear();
+            RunOp(new Op { Title = "Buscando Instaladores e Órfãos", Cancellable = true },
+                delegate(Op o) { orphanItems = ExtraTools.FindOrphans(o); }, null);
+        }
+
+        void RunGitHubAnalyze()
+        {
+            string input = PromptText("Analisador de Projetos GitHub", "Digite o link ou usuario/repositorio do GitHub (ex.: demont1eux/winfoldercleaner):", "demont1eux/winfoldercleaner");
+            if (string.IsNullOrEmpty(input)) return;
+            RunOp(new Op { Title = "Analisando projeto no GitHub", Step = "Consultando API e README...", Indeterminate = true, ShowStats = false },
+                delegate(Op o)
+                {
+                    RepoReport r = RepoAnalyzer.Analyze(input);
+                    if (!r.Ok) o.Error = r.Error;
+                    else { repoRep = r; o.Result = r.FullName + " analisado com sucesso."; }
+                }, null);
+        }
+
+        void AddRepoRuleToKb()
+        {
+            if (repoRep == null || !repoRep.Ok) return;
+            KB.Teach(repoRep.SuggestedKey, repoRep.SuggestedApp, repoRep.SuggestedDesc, repoRep.SuggestedKind);
+            HistoryLog.Add("Compatibilidade", "Regra adicionada ao KB", repoRep.SuggestedKey, "Sucesso", "—", repoRep.SuggestedApp + " (" + repoRep.SuggestedKind + ")", false, "");
+            Info(this, "Regra para '" + repoRep.SuggestedApp + "' adicionada ao banco de compatibilidade!");
+        }
+
+        static string PromptText(string title, string label, string def)
+        {
+            using (Form f = new Form())
+            {
+                f.Text = title; f.StartPosition = FormStartPosition.CenterParent;
+                f.FormBorderStyle = FormBorderStyle.FixedDialog; f.MaximizeBox = false; f.MinimizeBox = false;
+                f.ClientSize = new Size(Theme.Px(460), Theme.Px(140));
+                f.BackColor = Theme.Panel; f.ForeColor = Theme.Text; f.Font = Theme.F(9.5f, FontStyle.Regular);
+                Label l = new Label { Text = label, AutoSize = false }; l.SetBounds(Theme.Px(16), Theme.Px(14), Theme.Px(428), Theme.Px(22));
+                TextBox tb = new TextBox { Text = def, BackColor = Theme.Panel2, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle };
+                tb.SetBounds(Theme.Px(16), Theme.Px(42), Theme.Px(428), Theme.Px(26));
+                Button ok = new Button { Text = "Analisar", DialogResult = DialogResult.OK, FlatStyle = FlatStyle.Flat, BackColor = Theme.Accent, ForeColor = Color.White };
+                ok.SetBounds(Theme.Px(260), Theme.Px(88), Theme.Px(90), Theme.Px(32));
+                Button cancel = new Button { Text = "Cancelar", DialogResult = DialogResult.Cancel, FlatStyle = FlatStyle.Flat, BackColor = Theme.Panel2, ForeColor = Theme.Text };
+                cancel.SetBounds(Theme.Px(356), Theme.Px(88), Theme.Px(88), Theme.Px(32));
+                f.Controls.AddRange(new Control[] { l, tb, ok, cancel });
+                f.AcceptButton = ok; f.CancelButton = cancel;
+                return f.ShowDialog() == DialogResult.OK ? tb.Text.Trim() : "";
+            }
         }
 
         void Open(string link)

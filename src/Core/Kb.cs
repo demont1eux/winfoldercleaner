@@ -71,6 +71,15 @@ namespace WinFolderCleanerApp
             "maxon|Maxon (Cinema 4D / Red Giant)|Configurações, plugins e cache de mídia/render do Maxon Cinema 4D. O cache dentro pode ser limpo.|Medio|app",
             "flowframes|Flowframes (interpolação de vídeo)|Modelos de IA, configs e arquivos temporários de vídeo. Frames temporários ocupam muito espaço.|Medio|app",
             "tiktok live studio;bytedance|TikTok LIVE Studio|Cenas, login, recursos baixados e cache de transmissão.|Medio|app",
+            "vivaldi|Vivaldi|Perfil do Vivaldi (senhas, favoritos, extensões). O cache dentro pode ser limpo.|Alto|browser",
+            "microsoft\\edge;edge|Microsoft Edge|Perfil do Edge (senhas, favoritos). O cache interno pode ser limpo; o perfil não.|Alto|browser",
+            "windsurf;antigravity|Editor / IDE com IA|Configurações, extensões e cache do editor. Caches podem ser limpos; perfis não.|Medio|dev",
+            ".cargo;cargo;.rustup;rustup|Rust (Cargo / Rustup)|Toolchains e cache de crates compilados. Recriável via cargo/rustup, mas pode demorar.|Medio|dev",
+            ".gradle;gradle;.m2|Java (Gradle / Maven)|Cache de dependências e builds Java/Android. Recriável ao compilar.|Baixo|regen",
+            "go;gopath|Go (Golang)|Cache de módulos e compilação Go. Recriável via go build/mod.|Baixo|regen",
+            "comfyui;stable-diffusion;automatic1111|ComfyUI / Stable Diffusion|Modelos de IA, LoRAs, workflows e saídas geradas. NÃO apague sem verificar.|Alto|dev",
+            "openai;chatgpt|ChatGPT Desktop|Login, cache e configurações do app ChatGPT.|Medio|app",
+            "obsidian;logseq|Obsidian / Logseq|Configurações e cache de notas. Seus cofres (vaults) ficam na pasta escolhida.|Medio|app",
         };
 
         static readonly Dictionary<string, Known> map = new Dictionary<string, Known>();
@@ -80,6 +89,10 @@ namespace WinFolderCleanerApp
         public static string UserFile()
         {
             return AppPaths.File("ensinado.txt");
+        }
+        public static string RulesDir()
+        {
+            return AppPaths.File("rules");
         }
 
         static KB() { Reload(); }
@@ -91,6 +104,15 @@ namespace WinFolderCleanerApp
                 map.Clear(); Count = 0;
                 List<string> lines = new List<string>();
                 try { if (File.Exists(UserFile())) foreach (string l in File.ReadAllLines(UserFile())) if (l.Trim().Length > 0 && l.Contains("|")) lines.Add("U" + l); } catch { }
+                try
+                {
+                    string rdir = RulesDir();
+                    if (Directory.Exists(rdir))
+                        foreach (string rf in Directory.GetFiles(rdir, "*.txt"))
+                            foreach (string l in File.ReadAllLines(rf))
+                                if (l.Trim().Length > 0 && !l.TrimStart().StartsWith("#") && l.Contains("|")) lines.Add("U" + l);
+                }
+                catch { }
                 foreach (string l in Lines) lines.Add("B" + l);
                 foreach (string raw in lines)
                 {
@@ -172,7 +194,18 @@ namespace WinFolderCleanerApp
             "google|user data;chrome|config|Perfil do navegador: senhas, favoritos, extensões. Não apague.",
             "steam|steamapps|regen|Jogos instalados. Dá para baixar de novo, mas é pesado.",
             "steam|userdata|user|Saves na nuvem local, configs de controle e screenshots da Steam. NÃO apague.",
-            "steam|htmlcache;logs;dumps;depotcache|cache|Cache do Steam. Pode limpar.",
+            "steam|htmlcache;logs;dumps;depotcache;appcache;shadercache|cache|Cache do Steam e shaders pré-compilados. Pode limpar (o Steam recria).",
+            "epicgameslauncher;epic games|webcache;webcache_4430;logs;crashes|cache|Cache web e logs da Epic Games. Pode limpar.",
+            "epicgameslauncher;epic games|vaultcache|user|Assets baixados do Marketplace/Fab (Unreal). NÃO apague se você usa projetos Unreal.",
+            "epicgameslauncher;epic games|manifests;config|config|Manifestos de jogos instalados e configurações da Epic. NÃO apague.",
+            "discord|cache;code cache;gpucache;dawncache;crashpad;logs|cache|Cache de mídia e interface do Discord. Pode limpar.",
+            "obs-studio|logs;crashes;profiler_data|cache|Logs e relatórios de travamento do OBS. Pode limpar.",
+            "obs-studio|basic;global.ini;plugin_config|config|Suas cenas, fontes e perfis do OBS Studio. NÃO apague.",
+            "google;mozilla;opera software;opera stable;brave software;vivaldi|cache;code cache;gpucache;grshadercache;dawngraphitecache;shadercache;crashpad;cache2|cache|Cache de navegação do navegador. Pode limpar sem perder senhas ou favoritos.",
+            "cursor;windsurf;antigravity|cacheddata;cachedextensions;logs;crashpad;gpucache;code cache;cache;workspacestorage|cache|Cache do editor. Pode limpar.",
+            "cursor;windsurf;antigravity|user|config|Suas configurações, atalhos e snippets.",
+            "jetbrains|caches;log;tmp|cache|Cache e índices das IDEs JetBrains. Recriável ao abrir o projeto.",
+            "jetbrains|options;keymaps;codestyles;templates|config|Suas configurações da IDE JetBrains. NÃO apague.",
             "roblox|versions|regen|Versões do Roblox. Baixa de novo ao jogar.",
             "docker;docker desktop|wsl;data|user|Discos virtuais: imagens, volumes e containers. Pode ter dados seus.",
             "ollama|models|regen|Modelos baixados. Baixa de novo, mas é grande.",
@@ -191,7 +224,7 @@ namespace WinFolderCleanerApp
             "inetcache", "webcache", "htmlcache", "service worker", "blob_storage", "component_crx_cache", "cacheddata", "__pycache__", "optixcache", "thumbcache" });
 
         static readonly HashSet<string> saveNames = new HashSet<string>(new string[] {
-            "saves", "save", "savedgames", "saved games", "savegames", "savedata", "save_data", "worlds", "userdata", "replays", "memcards", "memorycards", "profiles", "instances" });
+            "saves", "save", "savedgames", "saved games", "savegames", "savedata", "save_data", "worlds", "userdata", "replays", "memcards", "memorycards", "profiles", "instances", "shaderpacks", "resourcepacks", "vaultcache" });
 
         static readonly HashSet<string> configNames = new HashSet<string>(new string[] {
             "config", "configs", "configuration", "settings", "prefs", "preferences", "user data", "keybinds", "presets", "themes", "plugins", "addons", "extensions" });
