@@ -162,8 +162,13 @@ namespace WinFolderCleanerApp
                 int y = HeadH + i * RowH - top;
                 Rectangle row = new Rectangle(Theme.Px(2), y + Theme.Px(2), w - Theme.Px(6), RowH - Theme.Px(4));
                 bool sel = r == Selected;
-                Color bg = sel ? Color.FromArgb(32, 37, 68) : (i == hoverIdx ? Theme.Panel2 : Theme.Panel);
-                Theme.FillRound(g, row, Theme.Px(8), bg, sel ? (Color?)Theme.Accent : Color.FromArgb(32, 36, 46));
+                Color bg = sel ? Color.FromArgb(20, 34, 48) : (i == hoverIdx ? Theme.Panel2 : Theme.Panel);
+                Theme.FillRound(g, row, Theme.Px(8), bg, sel ? (Color?)Theme.Accent : Color.FromArgb(34, 40, 52));
+                if (sel || r.StripeColor != Color.Empty)
+                {
+                    Color sc = sel ? Theme.Accent : r.StripeColor;
+                    Theme.FillRound(g, new Rectangle(row.X + Theme.Px(2), row.Y + Theme.Px(9), Theme.Px(3), row.Height - Theme.Px(18)), 2, sc, null);
+                }
 
                 int x = Theme.Px(14);
                 if (r.Checkable || r.Locked || r.Shield)
@@ -207,7 +212,7 @@ namespace WinFolderCleanerApp
                 Rectangle pr = new Rectangle(xPill, row.Y + (row.Height - Theme.Px(24)) / 2, wPill, Theme.Px(24));
                 if (r.Pill != "")
                 {
-                    Theme.FillRound(g, pr, Theme.Px(12), Color.FromArgb(30, r.PillColor), null);
+                    Theme.FillRound(g, pr, Theme.Px(12), Color.FromArgb(22, r.PillColor), Color.FromArgb(70, r.PillColor));
                     Theme.Draw(g, r.Pill, Theme.F(8.3f, FontStyle.Bold), r.PillColor, pr, StringAlignment.Center, StringAlignment.Center);
                 }
             }

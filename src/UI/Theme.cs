@@ -14,20 +14,20 @@ namespace WinFolderCleanerApp
     {
         public static float S = 1f;
         public static int Px(int v) { return (int)Math.Round(v * S); }
-        public static readonly Color Bg = Color.FromArgb(14, 16, 21);
-        public static readonly Color Panel = Color.FromArgb(22, 25, 32);
-        public static readonly Color Panel2 = Color.FromArgb(31, 35, 45);
-        public static readonly Color Hover = Color.FromArgb(40, 45, 58);
-        public static readonly Color Border = Color.FromArgb(46, 52, 66);
-        public static readonly Color Text = Color.FromArgb(236, 238, 244);
-        public static readonly Color Muted = Color.FromArgb(142, 150, 168);
-        public static readonly Color Accent = Color.FromArgb(88, 102, 242);
-        public static readonly Color AccentHover = Color.FromArgb(108, 121, 250);
-        public static readonly Color Green = Color.FromArgb(56, 208, 136);
-        public static readonly Color Amber = Color.FromArgb(240, 180, 72);
-        public static readonly Color Blue = Color.FromArgb(88, 102, 242);
-        public static readonly Color Red = Color.FromArgb(238, 108, 118);
-        public static readonly Color Purple = Color.FromArgb(164, 130, 248);
+        public static readonly Color Bg = Color.FromArgb(11, 13, 18);
+        public static readonly Color Panel = Color.FromArgb(18, 21, 29);
+        public static readonly Color Panel2 = Color.FromArgb(26, 31, 42);
+        public static readonly Color Hover = Color.FromArgb(34, 40, 54);
+        public static readonly Color Border = Color.FromArgb(42, 49, 64);
+        public static readonly Color Text = Color.FromArgb(238, 241, 246);
+        public static readonly Color Muted = Color.FromArgb(139, 148, 166);
+        public static readonly Color Accent = Color.FromArgb(14, 165, 233);
+        public static readonly Color AccentHover = Color.FromArgb(56, 189, 248);
+        public static readonly Color Green = Color.FromArgb(34, 197, 94);
+        public static readonly Color Amber = Color.FromArgb(245, 158, 11);
+        public static readonly Color Blue = Color.FromArgb(56, 189, 248);
+        public static readonly Color Red = Color.FromArgb(239, 68, 68);
+        public static readonly Color Purple = Color.FromArgb(168, 85, 247);
         static readonly Color[] badge = new Color[] { Color.FromArgb(88, 102, 242), Color.FromArgb(64, 201, 160), Color.FromArgb(232, 160, 74), Color.FromArgb(180, 120, 240), Color.FromArgb(235, 104, 120), Color.FromArgb(80, 180, 230), Color.FromArgb(150, 160, 80) };
         public static Color BadgeColor(string s) { int h = 0; foreach (char c in s ?? "") h = (h * 31 + c) & 0x7fffffff; return badge[h % badge.Length]; }
         public static Color KindColor(string k) { switch (k) { case "cache": return Green; case "regen": return Amber; case "user": return Red; case "config": return Accent; default: return Color.FromArgb(110, 118, 134); } }

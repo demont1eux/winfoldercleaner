@@ -26,6 +26,11 @@ namespace WinFolderCleanerApp
             btnRefresh.Click += delegate { PollOnce(true); };
             AddHead(btnRefresh);
 
+            FlatBtn btnHud = new FlatBtn("HUD / FPS", 0, Ico.Monitor);
+            btnHud.Tip = "Sobreposição HUD (estilo MSI Afterburner) e Limitador de FPS";
+            btnHud.Click += delegate { using (OverlayDialog d = new OverlayDialog()) d.ShowDialog(this); };
+            AddHead(btnHud);
+
             btnRun = new FlatBtn("Executar teste", 4, Ico.Activity);
             btnRun.Click += delegate { RunSelectedBench(); };
             AddBtn(btnRun, true);
@@ -63,6 +68,7 @@ namespace WinFolderCleanerApp
             if (m == 0 && Visible) liveTimer.Start(); else liveTimer.Stop();
             Extra = (m == 0) ? chartHost : null;
             ExtraH = (m == 0) ? Theme.Px(122) : 0;
+            chartHost.Visible = (m == 0);
             if (Extra == null && chartHost.Parent == this) Controls.Remove(chartHost);
             Rebuild();
         }
@@ -152,6 +158,8 @@ namespace WinFolderCleanerApp
                 rows.Add(MakeBenchRow("disk", "Benchmark de Disco (Leitura e Escrita)", "Testa 128 MB sequenciais na unidade do sistema", "~3 s", "Seguro"));
                 rows.Add(MakeBenchRow("gpu", "Benchmark de Renderização (GPU / 2D)", "Renderiza quadros 1080p e mede FPS médio", "~4 s", "Seguro"));
                 rows.Add(MakeBenchRow("stability", "Teste de Estabilidade Monitorado", "Carga sustentada (20 s) com proteção contra superaquecimento (92 °C)", "~20 s", "Protegido"));
+                rows.Add(MakeBenchRow("stress_cpu", "Stress Máximo Seguro — CPU", "Estressa 100% dos núcleos por 30 s para testar temperatura e clock máximo (corte em 90 °C)", "~30 s", "Corte 90 °C"));
+                rows.Add(MakeBenchRow("stress_gpu", "Stress Máximo Seguro — GPU (OpenGL 3D)", "Renderização 3D contínua na GPU por 25 s para testar temperatura e uso máximo (corte em 90 °C)", "~25 s", "Corte 90 °C"));
             }
             else
             {
@@ -214,6 +222,8 @@ namespace WinFolderCleanerApp
                 else if (id == "disk") Benchmark.RunDisk(o);
                 else if (id == "gpu") Benchmark.RunGpuRender(o);
                 else if (id == "stability") Benchmark.RunStability(o);
+                else if (id == "stress_cpu") Benchmark.RunCpuStressMax(o);
+                else if (id == "stress_gpu") Benchmark.RunGpuStressMax(o);
             }, delegate(Op o)
             {
                 busy = false;

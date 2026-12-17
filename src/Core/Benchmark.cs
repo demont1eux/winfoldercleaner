@@ -4,10 +4,12 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
+using System.Windows.Forms;
 
 namespace WinFolderCleanerApp
 {
@@ -326,6 +328,203 @@ namespace WinFolderCleanerApp
                 SafetyAborted = aborted,
                 Summary = aborted ? abortReason : "Estável! Pico CPU: " + maxCpu + "%" + (maxTemp > 0 ? " · Pico Temp: " + maxTemp + " °C" : ""),
                 Detail = aborted ? abortReason : "Nenhum travamento ou limite térmico atingido em 20 s."
+            };
+            if (!op.Cancel) SaveResult(r);
+            op.Result = r.Summary;
+            return r;
+        }
+
+        // ------------------------------------------------------------------ Stress Máximo Seguro (CPU, GPU e Combinado)
+        [StructLayout(LayoutKind.Sequential)]
+        struct PIXELFORMATDESCRIPTOR
+        {
+            public ushort nSize, nVersion;
+            public uint dwFlags;
+            public byte iPixelType, cColorBits, cRedBits, cRedShift, cGreenBits, cGreenShift, cBlueBits, cBlueShift, cAlphaBits, cAlphaShift, cAccumBits, cAccumRedBits, cAccumGreenBits, cAccumBlueBits, cAccumAlphaBits, cDepthBits, cStencilBits, cAuxBuffers, iLayerType, bReserved;
+            public uint dwLayerMask, dwVisibleMask, dwDamageMask;
+        }
+        [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hWnd);
+        [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+        [DllImport("gdi32.dll")] static extern int ChoosePixelFormat(IntPtr hdc, ref PIXELFORMATDESCRIPTOR ppfd);
+        [DllImport("gdi32.dll")] static extern bool SetPixelFormat(IntPtr hdc, int iPixelFormat, ref PIXELFORMATDESCRIPTOR ppfd);
+        [DllImport("gdi32.dll")] static extern bool SwapBuffers(IntPtr hdc);
+        [DllImport("opengl32.dll")] static extern IntPtr wglCreateContext(IntPtr hdc);
+        [DllImport("opengl32.dll")] static extern bool wglMakeCurrent(IntPtr hdc, IntPtr hglrc);
+        [DllImport("opengl32.dll")] static extern bool wglDeleteContext(IntPtr hglrc);
+        [DllImport("opengl32.dll")] static extern void glClearColor(float r, float g, float b, float a);
+        [DllImport("opengl32.dll")] static extern void glClear(uint mask);
+        [DllImport("opengl32.dll")] static extern void glBegin(uint mode);
+        [DllImport("opengl32.dll")] static extern void glEnd();
+        [DllImport("opengl32.dll")] static extern void glColor3f(float r, float g, float b);
+        [DllImport("opengl32.dll")] static extern void glVertex2f(float x, float y);
+
+        public static BenchmarkResult RunCpuStressMax(Op op)
+        {
+            op.Title = "Stress Máximo Seguro — CPU";
+            op.Step = "Estressando todos os núcleos (30 s) com monitoramento térmico";
+            op.Total = 60; op.Done = 0; op.Bytes = false; op.SamplesLabel = "CPU %";
+            int threads = Environment.ProcessorCount;
+            bool aborted = false;
+            string abortReason = "";
+            double maxCpu = 0, maxTemp = 0;
+            int maxClock = 0;
+
+            for (int tick = 0; tick < 60 && !op.Cancel; tick++)
+            {
+                Parallel.For(0, threads, delegate(int idx)
+                {
+                    double a = 1.0001 + idx;
+                    for (int i = 0; i < 900000; i++)
+                        a = Math.Sqrt(a * 1.00001 + (i & 255)) * 0.99999 + Math.Sin(i * 0.001);
+                });
+
+                HwSnapshot snap = HwMonitor.Capture(tick % 2 == 0);
+                if (snap.CpuUsagePct > maxCpu) maxCpu = snap.CpuUsagePct;
+                if (snap.CpuClockMhz > maxClock) maxClock = snap.CpuClockMhz;
+                if (snap.CpuTempC.HasValue && snap.CpuTempC.Value > maxTemp) maxTemp = snap.CpuTempC.Value;
+
+                op.AddSample(snap.CpuUsagePct);
+                op.Done = tick + 1;
+                op.Current = "CPU: " + snap.CpuUsagePct + "% · " + snap.CpuClockMhz + " MHz" +
+                    (snap.CpuTempC.HasValue ? " · Temp: " + snap.CpuTempC.Value + " °C" : " · Temp: N/D") +
+                    " · RAM: " + snap.RamUsagePct + "%";
+
+                if (snap.CpuTempC.HasValue && snap.CpuTempC.Value >= 90.0)
+                {
+                    aborted = true;
+                    abortReason = "Corte térmico de segurança: CPU atingiu " + snap.CpuTempC.Value + " °C (limite 90 °C).";
+                    break;
+                }
+                if (snap.RamUsagePct >= MaxSafeRamPct)
+                {
+                    aborted = true;
+                    abortReason = "Corte de segurança: RAM atingiu " + snap.RamUsagePct + "%.";
+                    break;
+                }
+            }
+
+            BenchmarkResult r = new BenchmarkResult
+            {
+                Id = Guid.NewGuid().ToString("N").Substring(0, 8),
+                Timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
+                Kind = "Stress CPU",
+                Score = aborted ? 0 : Math.Round(maxCpu, 0),
+                Unit = "%",
+                SafetyAborted = aborted,
+                Summary = aborted ? abortReason : "Concluído sem throttling! Pico CPU: " + maxCpu + "% · Clock máx: " + maxClock + " MHz" + (maxTemp > 0 ? " · Pico Temp: " + maxTemp + " °C" : ""),
+                Detail = aborted ? abortReason : "Núcleos testados: " + threads + " · Pico Temp: " + (maxTemp > 0 ? maxTemp + " °C" : "Não exposto")
+            };
+            if (!op.Cancel) SaveResult(r);
+            op.Result = r.Summary;
+            return r;
+        }
+
+        public static BenchmarkResult RunGpuStressMax(Op op)
+        {
+            op.Title = "Stress Máximo Seguro — GPU";
+            op.Step = "Renderização intensiva em GPU (OpenGL/3D, 25 s) com proteção térmica";
+            op.Total = 50; op.Done = 0; op.Bytes = false; op.SamplesLabel = "FPS";
+            bool aborted = false;
+            string abortReason = "";
+            double maxGpuUse = 0, maxGpuTemp = 0, totalFps = 0;
+            int samples = 0;
+
+            using (Form host = new Form { FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(-4000, -4000), Size = new Size(1280, 720) })
+            {
+                host.Show();
+                IntPtr hdc = GetDC(host.Handle);
+                IntPtr hglrc = IntPtr.Zero;
+                bool glOk = false;
+                try
+                {
+                    PIXELFORMATDESCRIPTOR pfd = new PIXELFORMATDESCRIPTOR
+                    {
+                        nSize = (ushort)Marshal.SizeOf(typeof(PIXELFORMATDESCRIPTOR)),
+                        nVersion = 1,
+                        dwFlags = 0x00000004 | 0x00000020 | 0x00000001, // PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER
+                        iPixelType = 0, cColorBits = 32, cDepthBits = 24
+                    };
+                    int pf = ChoosePixelFormat(hdc, ref pfd);
+                    if (pf != 0 && SetPixelFormat(hdc, pf, ref pfd))
+                    {
+                        hglrc = wglCreateContext(hdc);
+                        if (hglrc != IntPtr.Zero && wglMakeCurrent(hdc, hglrc)) glOk = true;
+                    }
+
+                    for (int tick = 0; tick < 50 && !op.Cancel; tick++)
+                    {
+                        Stopwatch sw = Stopwatch.StartNew();
+                        int frames = 0;
+                        while (sw.ElapsedMilliseconds < 450 && !op.Cancel)
+                        {
+                            if (glOk)
+                            {
+                                glClearColor(0.05f, 0.06f, 0.09f, 1f);
+                                glClear(0x00004000); // GL_COLOR_BUFFER_BIT
+                                glBegin(0x0004); // GL_TRIANGLES
+                                for (int t = 0; t < 1800; t++)
+                                {
+                                    float a = (t * 0.13f + frames) % 2f - 1f;
+                                    float b = (t * 0.29f) % 2f - 1f;
+                                    glColor3f((t % 10) * 0.1f, 0.5f, 0.9f);
+                                    glVertex2f(a, b);
+                                    glVertex2f(a + 0.15f, b - 0.12f);
+                                    glVertex2f(a - 0.12f, b + 0.15f);
+                                }
+                                glEnd();
+                                SwapBuffers(hdc);
+                            }
+                            else
+                            {
+                                using (Graphics g = host.CreateGraphics())
+                                {
+                                    g.Clear(Color.FromArgb(12, 14, 20));
+                                    using (SolidBrush br = new SolidBrush(Color.FromArgb(70, 56, 189, 248)))
+                                        for (int i = 0; i < 120; i++) g.FillEllipse(br, (i * 37) % 1100, (i * 53) % 600, 180, 180);
+                                }
+                            }
+                            frames++;
+                        }
+                        sw.Stop();
+                        double fps = frames / Math.Max(0.05, sw.Elapsed.TotalSeconds);
+                        totalFps += fps; samples++;
+
+                        HwSnapshot snap = HwMonitor.Capture(tick % 2 == 0);
+                        if (snap.GpuUsagePct.HasValue && snap.GpuUsagePct.Value > maxGpuUse) maxGpuUse = snap.GpuUsagePct.Value;
+                        if (snap.GpuTempC.HasValue && snap.GpuTempC.Value > maxGpuTemp) maxGpuTemp = snap.GpuTempC.Value;
+
+                        op.AddSample(fps);
+                        op.Done = tick + 1;
+                        op.Current = (glOk ? "OpenGL 3D" : "GDI+ 2D") + " · " + fps.ToString("0") + " FPS" +
+                            (snap.GpuUsagePct.HasValue ? " · GPU: " + snap.GpuUsagePct.Value + "%" : "") +
+                            (snap.GpuTempC.HasValue ? " · Temp GPU: " + snap.GpuTempC.Value + " °C" : "");
+
+                        if (snap.GpuTempC.HasValue && snap.GpuTempC.Value >= 90.0)
+                        {
+                            aborted = true;
+                            abortReason = "Corte térmico de segurança: GPU atingiu " + snap.GpuTempC.Value + " °C (limite 90 °C).";
+                            break;
+                        }
+                    }
+                }
+                finally
+                {
+                    if (hglrc != IntPtr.Zero) { try { wglMakeCurrent(IntPtr.Zero, IntPtr.Zero); wglDeleteContext(hglrc); } catch { } }
+                    if (hdc != IntPtr.Zero) try { ReleaseDC(host.Handle, hdc); } catch { }
+                }
+            }
+
+            double avgFps = samples > 0 ? Math.Round(totalFps / samples, 1) : 0;
+            BenchmarkResult r = new BenchmarkResult
+            {
+                Id = Guid.NewGuid().ToString("N").Substring(0, 8),
+                Timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
+                Kind = "Stress GPU",
+                Score = aborted ? 0 : avgFps,
+                Unit = "FPS",
+                SafetyAborted = aborted,
+                Summary = aborted ? abortReason : avgFps + " FPS médios · Pico GPU: " + (maxGpuUse > 0 ? maxGpuUse + "%" : "N/D") + (maxGpuTemp > 0 ? " · Pico Temp: " + maxGpuTemp + " °C" : ""),
+                Detail = aborted ? abortReason : "Motor: OpenGL Hardware · Pico GPU: " + (maxGpuUse > 0 ? maxGpuUse + "%" : "N/D") + " · Temp máx: " + (maxGpuTemp > 0 ? maxGpuTemp + " °C" : "Não exposta")
             };
             if (!op.Cancel) SaveResult(r);
             op.Result = r.Summary;

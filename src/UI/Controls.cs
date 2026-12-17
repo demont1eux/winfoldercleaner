@@ -44,8 +44,8 @@ namespace WinFolderCleanerApp
                 case 1: fill = hover ? Theme.AccentHover : Theme.Accent; txt = Color.White; break;
                 case 2: fill = hover ? Color.FromArgb(244, 130, 139) : Theme.Red; txt = Color.FromArgb(30, 14, 16); break;
                 case 4: fill = hover ? Color.FromArgb(78, 228, 154) : Theme.Green; txt = Color.FromArgb(10, 36, 24); break;
-                case 3: fill = Active ? Color.FromArgb(40, 48, 108) : (hover ? Theme.Hover : Theme.Panel2); border = Active ? Theme.Accent : (Color?)Theme.Border; break;
-                case 5: fill = Active ? Color.FromArgb(28, 32, 46) : (hover ? Color.FromArgb(26, 30, 38) : Color.Transparent); txt = Active ? Theme.Text : Theme.Muted; break;
+                case 3: fill = Active ? Color.FromArgb(24, 44, 62) : (hover ? Theme.Hover : Theme.Panel2); border = Active ? Theme.Accent : (Color?)Theme.Border; break;
+                case 5: fill = Active ? Color.FromArgb(22, 32, 46) : (hover ? Color.FromArgb(24, 29, 39) : Color.Transparent); txt = Active ? Theme.Text : Theme.Muted; break;
                 default: fill = hover ? Theme.Hover : Theme.Panel2; border = hover ? Theme.Muted : Theme.Border; break;
             }
             if (down) fill = ControlPaint.Dark(fill, 0.05f);

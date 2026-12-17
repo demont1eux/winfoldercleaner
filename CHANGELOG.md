@@ -1,5 +1,12 @@
 ﻿# Changelog
 
+## 2.1.0
+
+- **Stress Máximo Seguro de CPU e GPU**: novos testes dedicados na aba **Desempenho** para levar CPU (todos os núcleos) e GPU (renderização OpenGL 3D em hardware) ao máximo com **corte térmico automático em 90 °C** e monitoramento de clock, uso e temperatura.
+- **Sobreposição HUD (estilo MSI Afterburner) + Limitador de FPS**: overlay flutuante transparente e click-through (sem injetar DLLs em jogos — seguro contra anti-cheats) com predefinições (*Minimalista*, *Gamer Completo*, *Barra Compacta*, *Diagnóstico Térmico*, *Personalizado*), escolha de posição, cor, fonte e opacidade, além de limitador de FPS integrado com RTSS (RivaTuner) e leitura da taxa do monitor.
+- **Aba Otimização reorganizada**: unificada em 5 sub-abas limpas (*Ajustes & Debloat*, *Modo Gamer & HUD*, *Rede & Internet*, *Manutenção*, *Duplicados & GitHub*), com criação de Ponto de Restauração do Windows e acesso direto ao HUD/FPS.
+- **Novo visual Obsidian & Electric Cyan (v2.1)**: paleta refinada de engenharia de sistemas, indicadores laterais por categoria nas listas, badges com bordas sutis e correções de layout ao alternar modos na aba Desempenho.
+
 ## 2.0.0
 
 - **Atualizações automáticas pelo GitHub**: verifica novas releases estáveis na abertura (com cache de 6h para evitar excesso de consultas), exibe a versão instalada (`v2.0.0`) ao lado do título, mostra notas da release, valida integridade (PE + SHA-256) e permite baixar e instalar com autorização do usuário. Funciona normalmente sem internet.
