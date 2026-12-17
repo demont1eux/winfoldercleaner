@@ -202,7 +202,8 @@ namespace WinFolderCleanerApp
             List<string> exes = new List<string>();
             bool rootCache = e.IsCache;
             string pkey = e.KbKey != "" ? e.KbKey : e.Name.ToLowerInvariant();
-            e.AccessError = false;
+            e.AccessError = false; e.Measured = false; e.SkippedLinks = 0;
+            int skippedLinks = 0;
             List<MFrame> st = new List<MFrame>();
             DirectoryInfo root = new DirectoryInfo(e.Path);
             st.Add(new MFrame { D = root, Cache = null, Depth = 0, Part = null });
@@ -218,7 +219,7 @@ namespace WinFolderCleanerApp
                     {
                         FileAttributes at;
                         try { at = fi.Attributes; } catch { continue; }
-                        if ((at & FileAttributes.ReparsePoint) != 0) continue;
+                        if ((at & FileAttributes.ReparsePoint) != 0) { skippedLinks++; continue; }
                         if ((at & FileAttributes.Directory) != 0)
                         {
                             folders++;
@@ -254,7 +255,7 @@ namespace WinFolderCleanerApp
                 }
                 catch { e.AccessError = true; }
             }
-            e.Size = size; e.Files = files; e.Folders = folders;
+            e.Size = size; e.Files = files; e.Folders = folders; e.SkippedLinks = skippedLinks; e.Measured = true;
             e.CacheBytes = rootCache ? size : cache;
             e.CacheDirs = cacheDirs.Where(x => x.Size > 0).OrderByDescending(x => x.Size).ToList();
             if (latest > 0) { try { e.LastAny = new DateTime(latest, DateTimeKind.Utc).ToLocalTime(); } catch { } }
@@ -343,7 +344,8 @@ namespace WinFolderCleanerApp
             else if (e.Protected) Set(e, Bucket.Keep, "Alta", "Pasta do sistema ou de programas instalados: protegida.");
             else if (e.UserProtected) Set(e, Bucket.Keep, "Alta", "Você protegeu esta pasta: o programa não vai apagar nem limpar.");
             else if (e.ProtectedInside) Set(e, Bucket.Keep, "Alta", "Dentro desta pasta há algo que você protegeu: a pasta inteira não pode ser apagada.");
-            else if (e.IsDir && e.Files == 0) Set(e, Bucket.Useless, "Alta", "Pasta vazia: só bagunça.");
+            else if (e.VerifiedEmpty) Set(e, Bucket.Useless, "Alta", "Pasta vazia: só bagunça.");
+            else if (e.LooksEmptyButUnverified) Set(e, Bucket.Review, "Baixa", e.AccessError ? "Parece vazia, mas o Windows negou acesso a parte dela: não dá para garantir que esteja vazia." : "Parece vazia, mas contém atalhos/junções ou arquivos de nuvem que não foram abertos: confira antes de apagar.");
             else if (e.Running != "") Set(e, Bucket.InUse, "Alta", "O processo \"" + e.Running + "\" está rodando agora.");
             else if (e.IsCache) Set(e, Bucket.Useless, "Alta", "É cache/temporário: o app recria quando precisar.", e.Source.StartsWith("Herdado") ? "Todo o conteúdo fica dentro de uma pasta de cache." : "");
             else if (e.Risk == "Alto" || e.Kind == "user" || e.Kind == "system")
@@ -389,7 +391,7 @@ namespace WinFolderCleanerApp
             switch (e.Bucket)
             {
                 case Bucket.Useless:
-                    if (e.IsDir && e.Files == 0) return "Pasta vazia: pode apagar.";
+                    if (e.VerifiedEmpty) return "Pasta vazia: pode apagar.";
                     return e.IsDir ? "Pode mover tudo para a Lixeira: o app recria quando precisar. Feche o app antes." : "Pode mover para a Lixeira.";
                 case Bucket.Keep:
                     s = "Não apague a pasta: tem dados que não voltam.";

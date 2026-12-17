@@ -76,6 +76,11 @@ namespace WinFolderCleanerApp
         public List<string> Reasons = new List<string>();
         public List<Part> Parts = new List<Part>();
         public List<CacheDir> CacheDirs = new List<CacheDir>();
+        public bool Measured;      // a medição terminou (sem isso, "0 arquivos" não significa "vazia")
+        public int SkippedLinks;   // atalhos/junções/arquivos de nuvem que a medição não seguiu
+        // "Vazia" só vale quando a pasta foi lida por inteiro: sem acesso negado e sem itens que a medição pulou.
+        public bool VerifiedEmpty { get { return IsDir && !IsJunction && Measured && Files == 0 && !AccessError && SkippedLinks == 0; } }
+        public bool LooksEmptyButUnverified { get { return IsDir && !IsJunction && Measured && Files == 0 && !VerifiedEmpty; } }
         public bool UserProtected, ProtectedInside;   // protegido por você (lista Protegidos)
         public bool Untouchable { get { return Protected || UserProtected || ProtectedInside; } }
         // caches de dentro que podem ser limpos (sem os protegidos)

@@ -361,6 +361,7 @@ namespace WinFolderCleanerApp
             f.Add("Última alteração: " + (e.LastAny.HasValue ? e.LastAny.Value.ToString("dd/MM/yyyy") + " (" + Fmt.Ago(e.Days) + ")" : "desconhecida"));
             if (e.CacheBytes > 0 && !e.IsCache) f.Add("Cache dentro: " + Fmt.Size(e.CacheBytes) + (e.CleanBytes < e.CacheBytes ? "  (" + Fmt.Size(e.CleanBytes) + " liberáveis, o resto está protegido)" : ""));
             if (e.AccessError) f.Add("Aviso: algumas subpastas negaram acesso; o tamanho pode estar menor que o real.");
+            if (e.SkippedLinks > 0) f.Add("Aviso: " + e.SkippedLinks + " atalho(s)/junção(ões)/arquivo(s) de nuvem não foram contados (o programa não segue atalhos por segurança).");
             d.Add("DETALHES", string.Join("\n", f.ToArray()));
             if (e.IsDir && !e.IsCache && e.CacheDirs.Count > 0)
             {

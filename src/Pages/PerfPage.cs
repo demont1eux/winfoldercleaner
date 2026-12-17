@@ -11,6 +11,7 @@ namespace WinFolderCleanerApp
     public class PerfPage : ListPage
     {
         int mode; // 0 monitor, 1 benchmarks, 2 histórico
+        BenchIntensity intensity = BenchIntensity.Rapido;
         bool busy;
         readonly System.Windows.Forms.Timer liveTimer = new System.Windows.Forms.Timer();
         readonly Panel chartHost = new Panel();
@@ -26,9 +27,9 @@ namespace WinFolderCleanerApp
             btnRefresh.Click += delegate { PollOnce(true); };
             AddHead(btnRefresh);
 
-            FlatBtn btnHud = new FlatBtn("HUD / FPS", 0, Ico.Monitor);
-            btnHud.Tip = "Sobreposição HUD (estilo MSI Afterburner) e Limitador de FPS";
-            btnHud.Click += delegate { using (OverlayDialog d = new OverlayDialog()) d.ShowDialog(this); };
+            FlatBtn btnHud = new FlatBtn("Configurar HUD", 0, Ico.Monitor);
+            btnHud.Tip = "Abrir a aba dedicada da HUD e Limitador de FPS";
+            btnHud.Click += delegate { MainForm mf = FindForm() as MainForm; if (mf != null) mf.ShowTab(9); };
             AddHead(btnHud);
 
             btnRun = new FlatBtn("Executar teste", 4, Ico.Activity);
@@ -102,8 +103,15 @@ namespace WinFolderCleanerApp
         void Rebuild()
         {
             ClearChips();
-            string[] names = { "Monitor ao vivo", "Benchmarks", "Histórico de Benchmarks" };
+            string[] names = { "Monitor ao vivo", "Benchmarks & Stress", "Histórico" };
             for (int i = 0; i < names.Length; i++) { int k = i; Chip(names[i], mode == k, delegate { SetMode(k); }); }
+            if (mode == 1)
+            {
+                ChipLabel("Intensidade:");
+                Chip("Rápido", intensity == BenchIntensity.Rapido, delegate { intensity = BenchIntensity.Rapido; Rebuild(); });
+                Chip("Intermediário", intensity == BenchIntensity.Intermediario, delegate { intensity = BenchIntensity.Intermediario; Rebuild(); });
+                Chip("Prolongado", intensity == BenchIntensity.Prolongado, delegate { intensity = BenchIntensity.Prolongado; Rebuild(); });
+            }
             UpdateBtns();
 
             string q = Search.Text.Trim().ToLowerInvariant();
@@ -152,18 +160,18 @@ namespace WinFolderCleanerApp
             }
             else if (mode == 1)
             {
-                Sub.Text = "Selecione um teste e clique em Executar. O teste de estabilidade possui corte térmico automático.";
-                rows.Add(MakeBenchRow("cpu", "Benchmark de CPU (Multi-thread)", "Carga matemática intensiva por 4 segundos", "~4 s", "Seguro"));
-                rows.Add(MakeBenchRow("ram", "Benchmark de Memória RAM", "Mede largura de banda de cópia sequencial (MB/s)", "~2 s", "Seguro"));
-                rows.Add(MakeBenchRow("disk", "Benchmark de Disco (Leitura e Escrita)", "Testa 128 MB sequenciais na unidade do sistema", "~3 s", "Seguro"));
-                rows.Add(MakeBenchRow("gpu", "Benchmark de Renderização (GPU / 2D)", "Renderiza quadros 1080p e mede FPS médio", "~4 s", "Seguro"));
-                rows.Add(MakeBenchRow("stability", "Teste de Estabilidade Monitorado", "Carga sustentada (20 s) com proteção contra superaquecimento (92 °C)", "~20 s", "Protegido"));
-                rows.Add(MakeBenchRow("stress_cpu", "Stress Máximo Seguro — CPU", "Estressa 100% dos núcleos por 30 s para testar temperatura e clock máximo (corte em 90 °C)", "~30 s", "Corte 90 °C"));
-                rows.Add(MakeBenchRow("stress_gpu", "Stress Máximo Seguro — GPU (OpenGL 3D)", "Renderização 3D contínua na GPU por 25 s para testar temperatura e uso máximo (corte em 90 °C)", "~25 s", "Corte 90 °C"));
+                Sub.Text = "Benchmarks medem velocidade; Testes de Estabilidade validam operação contínua com rampa gradual e corte em 90 °C.";
+                rows.Add(MakeBenchRow("cpu_bench", "[Benchmark] CPU Single-Core + Multi-Core", "Carga matemática real (crivo de primos + FPU) em 1 thread e todos os núcleos", intensity == BenchIntensity.Prolongado ? "~30 s" : (intensity == BenchIntensity.Intermediario ? "~16 s" : "~8 s"), "Desempenho", Theme.Blue));
+                rows.Add(MakeBenchRow("gpu_bench", "[Benchmark] GPU Renderização 3D (OpenGL)", "Mede FPS real em cena 3D acelerada por hardware", intensity == BenchIntensity.Prolongado ? "~20 s" : (intensity == BenchIntensity.Intermediario ? "~12 s" : "~6 s"), "Desempenho", Theme.Blue));
+                rows.Add(MakeBenchRow("ram", "[Benchmark] RAM Banda + Latência + Integridade", "Leitura/escrita sequencial, pointer-chasing (ns) e padrão 0xAA", "~4 s", "Desempenho", Theme.Blue));
+                rows.Add(MakeBenchRow("disk", "[Benchmark] Armazenamento (Seq + 4K IOPS)", "Leitura/escrita sequencial e aleatória 4K com latência (ms)", "~5 s", "Desempenho", Theme.Blue));
+                rows.Add(MakeBenchRow("stress_cpu", "[Estabilidade] Stress CPU Sustentado", "Rampa 50% -> 75% -> 100%, verificação de erros e corte térmico 90 °C", intensity == BenchIntensity.Prolongado ? "120 s" : (intensity == BenchIntensity.Intermediario ? "45 s" : "15 s"), "Estabilidade", Theme.Amber));
+                rows.Add(MakeBenchRow("diag", "[Diagnóstico] Sensores e hardware", "Lista cada sensor (CPU, GPU, VRAM, discos): valor, fonte da leitura e, quando indisponível, o motivo real", "~3 s", "Diagnóstico", Theme.Green));
+                rows.Add(MakeBenchRow("stress_gpu", "[Estabilidade] Stress GPU Sustentado (OpenGL 3D)", "Carga gráfica progressiva contínua com corte térmico em 90 °C", intensity == BenchIntensity.Prolongado ? "120 s" : (intensity == BenchIntensity.Intermediario ? "45 s" : "15 s"), "Estabilidade", Theme.Amber));
             }
             else
             {
-                Sub.Text = "Histórico salvo dos seus benchmarks para comparar evolução de desempenho.";
+                Sub.Text = "Histórico salvo dos seus benchmarks e testes de estabilidade.";
                 List<BenchmarkResult> hist = Benchmark.History();
                 if (hist.Count == 0) List.EmptyText = "Nenhum benchmark executado ainda.";
                 foreach (BenchmarkResult h in hist)
@@ -171,11 +179,11 @@ namespace WinFolderCleanerApp
                     BenchmarkResult item = h;
                     Row r = new Row
                     {
-                        Title = item.Kind + " · " + item.Summary,
-                        Sub = item.Timestamp + " — " + item.Detail,
-                        SizeText = item.Score > 0 ? item.Score.ToString("0.##") + " " + item.Unit : "Abortado",
-                        Pill = item.SafetyAborted ? "Corte térmico" : item.Kind,
-                        PillColor = item.SafetyAborted ? Theme.Red : Theme.Blue,
+                        Title = (item.IsStabilityTest ? "[Estabilidade] " : "[Bench] ") + item.Kind + " · " + item.Summary,
+                        Sub = item.Timestamp + " (" + item.Intensity + ") — " + item.Detail.Replace("\n", " · "),
+                        SizeText = item.Score > 0 ? item.Score.ToString("0.##") + " " + item.Unit : (item.SafetyAborted ? "Abortado" : "0"),
+                        Pill = item.SafetyAborted ? "Corte térmico" : (item.ErrorsDetected > 0 ? item.ErrorsDetected + " erros" : item.Kind),
+                        PillColor = (item.SafetyAborted || item.ErrorsDetected > 0) ? Theme.Red : (item.IsStabilityTest ? Theme.Amber : Theme.Blue),
                         DetailFn = delegate { return D(item.Kind + " (" + item.Timestamp + ")", item.Summary + "\n\n" + item.Detail); }
                     };
                     rows.Add(r);
@@ -198,13 +206,31 @@ namespace WinFolderCleanerApp
             };
         }
 
-        static Row MakeBenchRow(string id, string title, string sub, string dur, string pill)
+        static Row MakeBenchRow(string id, string title, string sub, string dur, string pill, Color pillCol)
         {
             return new Row
             {
-                Title = title, Sub = sub, SizeText = dur, Pill = pill, PillColor = Theme.Green, Tag = id, Icon = 3,
+                Title = title, Sub = sub, SizeText = dur, Pill = pill, PillColor = pillCol, StripeColor = pillCol, Tag = id, Icon = 3,
                 DetailFn = delegate { return D(title, sub + "\n\nDuração estimada: " + dur); }
             };
+        }
+
+        static void RunDiagnostics(Op o)
+        {
+            o.Title = "Diagnóstico de hardware"; o.Step = "Lendo sensores (duas amostras para contadores de taxa)"; o.Total = 1; o.Done = 0;
+            List<SensorStatus> list = HwMonitor.Diagnose();
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            sb.AppendLine("Executando " + (HwMonitor.IsElevated() ? "como administrador" : "SEM administrador (alguns sensores exigem)") + ".");
+            int ok = 0;
+            foreach (SensorStatus x in list)
+            {
+                if (x.Available) ok++;
+                sb.AppendLine((x.Available ? "[OK]  " : "[N/D] ") + x.Name + (x.Value != "" ? ": " + x.Value : "") +
+                    (x.Source != "" ? "  — fonte: " + x.Source : "") + (x.Note.Trim() != "" ? "  — " + x.Note.Trim() : ""));
+            }
+            sb.AppendLine(ok + " de " + list.Count + " sensores disponíveis.");
+            o.Done = 1;
+            o.Result = sb.ToString().TrimEnd();
         }
 
         void RunSelectedBench()
@@ -214,16 +240,17 @@ namespace WinFolderCleanerApp
             if (string.IsNullOrEmpty(id)) return;
 
             busy = true;
-            Op op = new Op { Title = "Executando Benchmark", Cancellable = true };
+            BenchIntensity inten = intensity;
+            Op op = new Op { Title = "Executando Teste", Cancellable = true };
             ProgressPanel.Go(op, delegate(Op o)
             {
-                if (id == "cpu") Benchmark.RunCpu(o);
-                else if (id == "ram") Benchmark.RunRam(o);
-                else if (id == "disk") Benchmark.RunDisk(o);
-                else if (id == "gpu") Benchmark.RunGpuRender(o);
-                else if (id == "stability") Benchmark.RunStability(o);
-                else if (id == "stress_cpu") Benchmark.RunCpuStressMax(o);
-                else if (id == "stress_gpu") Benchmark.RunGpuStressMax(o);
+                if (id == "cpu_bench") Benchmark.RunCpuBenchmark(o, inten);
+                else if (id == "gpu_bench") Benchmark.RunGpu(o, inten, false);
+                else if (id == "ram") Benchmark.RunRam(o, inten);
+                else if (id == "disk") Benchmark.RunDisk(o, inten);
+                else if (id == "stress_cpu") Benchmark.RunCpuStress(o, inten);
+                else if (id == "stress_gpu") Benchmark.RunGpu(o, inten, true);
+                else if (id == "diag") RunDiagnostics(o);
             }, delegate(Op o)
             {
                 busy = false;

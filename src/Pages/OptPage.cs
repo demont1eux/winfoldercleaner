@@ -116,7 +116,7 @@ namespace WinFolderCleanerApp
                 HwSnapshot hw = HwMonitor.Capture(false);
                 Sub.Text = "Modo Gamer · RAM: " + hw.RamUsagePct + "% (" + Fmt.Size(hw.RamUsedBytes) + ") · CPU: " + hw.CpuUsagePct + "%" +
                     (hw.CpuTempC.HasValue ? " · Temp: " + hw.CpuTempC.Value + " °C" : "") +
-                    " · HUD: " + (OverlayForm.IsActive ? "Ligado" : "Desligado");
+                    " · HUD: " + (HudHost.IsRunning() ? "Ligado" : "Desligado");
                 List.EmptyText = "Nenhum app opcional aberto. Use o botão 'HUD Sobreposição & FPS' para ativar o overlay.";
                 foreach (RunningApp x in apps)
                 {
@@ -290,7 +290,7 @@ namespace WinFolderCleanerApp
         void Third()
         {
             if (mode == 0) CreateRestorePoint();
-            else if (mode == 1) { using (OverlayDialog d = new OverlayDialog()) d.ShowDialog(this); Rebuild(); }
+            else if (mode == 1) { MainForm mf = FindForm() as MainForm; if (mf != null) mf.ShowTab(9); }
             else if (mode == 2) Open("ms-settings:network");
             else if (mode == 4)
             {

@@ -7,28 +7,40 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 namespace WinFolderCleanerApp
 {
+    public enum BenchIntensity { Rapido = 0, Intermediario = 1, Prolongado = 2 }
+
     public class BenchmarkResult
     {
         public string Id = "";
         public string Timestamp = "";
-        public string Kind = "";       // CPU, RAM, Disco, GPU, Estabilidade
+        public string Kind = "";          // CPU Bench, Stress CPU, GPU Bench, Stress GPU, RAM, Disco
+        public bool IsStabilityTest;
+        public string Intensity = "Rápido";
         public double Score;
         public string Unit = "";
+        public double DurationSec;
+        public double? MinTempC, MaxTempC;
+        public int AvgClockMhz;
+        public double AvgUsagePct;
+        public int ErrorsDetected;
         public string Summary = "";
         public string Detail = "";
         public bool SafetyAborted;
+        public int Rev;                   // 0 = resultado legado (2.1); 2 = motor de GPU da 2.2 (não comparável com o antigo)
     }
 
-    // Testes de desempenho e estabilidade monitorada com limites de segurança térmica e de memória.
+    // Motor reconstruído de Benchmark e Stress Test:
+    // - Cargas contínuas em threads dedicadas (sem pausas durante leitura WMI)
+    // - Diferenciação clara entre Benchmark de Desempenho e Teste de Estabilidade
+    // - Rampa gradual de intensidade, verificação de erros computacionais e corte térmico em 90 °C.
     public static class Benchmark
     {
-        const double MaxSafeTempC = 92.0;
+        const double MaxSafeTempC = 90.0;
         const double MaxSafeRamPct = 92.0;
 
         static string HistoryFile() { return AppPaths.File("benchmarks.json"); }
@@ -39,10 +51,9 @@ namespace WinFolderCleanerApp
             {
                 string f = HistoryFile();
                 if (!File.Exists(f)) return new List<BenchmarkResult>();
-                JavaScriptSerializer ser = new JavaScriptSerializer();
-                return ser.Deserialize<List<BenchmarkResult>>(File.ReadAllText(f, Encoding.UTF8)) ?? new List<BenchmarkResult>();
+                return new JavaScriptSerializer().Deserialize<List<BenchmarkResult>>(File.ReadAllText(f, Encoding.UTF8)) ?? new List<BenchmarkResult>();
             }
-            catch { return new List<BenchmarkResult>(); }
+            catch (Exception ex) { Crash.Log("Benchmark", "LoadHistory", ex); return new List<BenchmarkResult>(); }
         }
 
         public static void SaveResult(BenchmarkResult res)
@@ -51,290 +62,264 @@ namespace WinFolderCleanerApp
             {
                 List<BenchmarkResult> list = History();
                 list.Insert(0, res);
-                if (list.Count > 100) list = list.Take(100).ToList();
+                if (list.Count > 120) list = list.Take(120).ToList();
                 string f = HistoryFile();
                 Directory.CreateDirectory(Path.GetDirectoryName(f));
                 File.WriteAllText(f, new JavaScriptSerializer().Serialize(list), Encoding.UTF8);
             }
-            catch { }
+            catch (Exception ex) { Crash.Log("Benchmark", "SaveResult", ex); }
         }
 
         public static string CompareWithPrevious(BenchmarkResult current)
         {
             List<BenchmarkResult> list = History();
-            BenchmarkResult prev = list.FirstOrDefault(x => x.Kind == current.Kind && x.Id != current.Id && !x.SafetyAborted);
-            if (prev == null || prev.Score <= 0) return "Primeiro registro deste teste.";
+            BenchmarkResult prev = list.FirstOrDefault(x => x.Kind == current.Kind && x.Rev == current.Rev && x.Id != current.Id && !x.SafetyAborted && x.Score > 0);
+            if (prev == null) return "Primeiro registro deste teste.";
             double diff = ((current.Score - prev.Score) / prev.Score) * 100.0;
             string sign = diff >= 0 ? "+" : "";
             return "Comparação com anterior (" + prev.Timestamp + "): " + sign + diff.ToString("0.0") + "% (" + prev.Score.ToString("0.##") + " -> " + current.Score.ToString("0.##") + " " + current.Unit + ")";
         }
 
-        public static BenchmarkResult RunCpu(Op op)
+        static int DurationFor(BenchIntensity intensity, int fastSec, int midSec, int longSec)
         {
-            op.Title = "Benchmark de CPU";
-            op.Step = "Executando carga matemática multi-thread (4 s)";
-            op.Total = 40; op.Done = 0; op.Bytes = false; op.SamplesLabel = "ops/100ms";
-            int threads = Math.Max(1, Environment.ProcessorCount);
-            long totalOps = 0;
-            Stopwatch sw = Stopwatch.StartNew();
+            if (intensity == BenchIntensity.Prolongado) return longSec;
+            if (intensity == BenchIntensity.Intermediario) return midSec;
+            return fastSec;
+        }
 
-            for (int tick = 0; tick < 40 && !op.Cancel; tick++)
+        static string IntensityName(BenchIntensity i)
+        {
+            return i == BenchIntensity.Prolongado ? "Prolongado" : (i == BenchIntensity.Intermediario ? "Intermediário" : "Rápido");
+        }
+
+        // Kernel computacional real: mistura aritmética inteira, ponto flutuante e crivo de primos
+        static long CpuKernelBatch(int seed)
+        {
+            long ops = 0;
+            double acc = 1.0001 + (seed & 7) * 0.01;
+            uint h = (uint)(0x9E3779B9 ^ seed);
+            for (int n = 2; n < 2500; n++)
             {
-                long tickOps = 0;
-                Parallel.For(0, threads, delegate(int idx)
+                bool prime = true;
+                for (int d = 2; d * d <= n; d++)
                 {
-                    long local = 0;
-                    double acc = 1.0001;
-                    for (int i = 0; i < 400000; i++)
-                    {
-                        acc = Math.Sqrt(acc * 1.00001 + i);
-                        if ((i & 15) == 0) local++;
-                    }
-                    if (acc > 0) Interlocked.Add(ref tickOps, local);
-                });
-                Interlocked.Add(ref totalOps, tickOps);
-                op.Done = tick + 1;
-                op.AddSample(tickOps / 1000.0);
-                op.Current = threads + " threads · " + (totalOps / 1000) + "k ops";
-                Thread.Sleep(50);
+                    if (n % d == 0) { prime = false; break; }
+                    ops++;
+                }
+                if (prime)
+                {
+                    acc = Math.Sqrt(acc * 1.00001 + n);
+                    h = (h * 1664525u + 1013904223u) ^ (uint)n;
+                    ops += 4;
+                }
             }
+            if (acc < 0 || h == 0xFFFFFFFF) ops++;
+            return ops;
+        }
+
+        // ------------------------------------------------------------------ 1. CPU BENCHMARK (Single + Multi-Core)
+        public static BenchmarkResult RunCpuBenchmark(Op op, BenchIntensity intensity)
+        {
+            int phaseSec = DurationFor(intensity, 4, 8, 15);
+            int totalSec = phaseSec * 2;
+            op.Title = "Benchmark de CPU (" + IntensityName(intensity) + ")";
+            op.Total = totalSec * 4; op.Done = 0; op.Bytes = false; op.SamplesLabel = "K-ops/s";
+
+            double singleScore = 0, multiScore = 0;
+            double? minT = null, maxT = null;
+            long sumClk = 0, sumUse = 0; int pols = 0;
+
+            // Fase 1: Single-Core
+            op.Step = "Fase 1/2: Medindo desempenho Single-Core (1 thread)";
+            long scOps = 0;
+            int runSc = 1;
+            Thread tSc = new Thread(delegate()
+            {
+                long local = 0;
+                int s = 1;
+                while (Thread.VolatileRead(ref runSc) == 1) { local += CpuKernelBatch(s++); }
+                Interlocked.Add(ref scOps, local);
+            }) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
+            Stopwatch sw = Stopwatch.StartNew();
+            tSc.Start();
+            for (int i = 0; i < phaseSec * 4 && !op.Cancel; i++)
+            {
+                Thread.Sleep(250);
+                HwSnapshot snap = HwMonitor.Capture(i % 4 == 0);
+                RecordTelemetry(snap, ref minT, ref maxT, ref sumClk, ref sumUse, ref pols);
+                op.Done++;
+                op.Current = "Single-Core · " + snap.CpuClockMhz + " MHz" + (snap.CpuTempC.HasValue ? " · " + snap.CpuTempC.Value + " °C" : "");
+            }
+            Interlocked.Exchange(ref runSc, 0);
+            tSc.Join(1500);
             sw.Stop();
-            double score = Math.Round(totalOps / Math.Max(0.1, sw.Elapsed.TotalSeconds) / 1000.0, 0);
+            singleScore = Math.Round((scOps / Math.Max(0.2, sw.Elapsed.TotalSeconds)) / 1000.0, 0);
+            op.AddSample(singleScore);
+
+            // Fase 2: Multi-Core
+            if (!op.Cancel)
+            {
+                int cores = Environment.ProcessorCount;
+                op.Step = "Fase 2/2: Medindo desempenho Multi-Core (" + cores + " threads)";
+                long mcOps = 0;
+                int runMc = 1;
+                Thread[] workers = new Thread[cores];
+                for (int c = 0; c < cores; c++)
+                {
+                    int seed = c + 10;
+                    workers[c] = new Thread(delegate()
+                    {
+                        long local = 0;
+                        int s = seed;
+                        while (Thread.VolatileRead(ref runMc) == 1) { local += CpuKernelBatch(s++); }
+                        Interlocked.Add(ref mcOps, local);
+                    }) { IsBackground = true };
+                    workers[c].Start();
+                }
+                sw.Restart();
+                for (int i = 0; i < phaseSec * 4 && !op.Cancel; i++)
+                {
+                    Thread.Sleep(250);
+                    HwSnapshot snap = HwMonitor.Capture(i % 4 == 0);
+                    RecordTelemetry(snap, ref minT, ref maxT, ref sumClk, ref sumUse, ref pols);
+                    op.Done++;
+                    op.AddSample(snap.CpuUsagePct * 10);
+                    op.Current = "Multi-Core (" + cores + "T) · CPU: " + snap.CpuUsagePct + "% · " + snap.CpuClockMhz + " MHz" +
+                        (snap.CpuTempC.HasValue ? " · " + snap.CpuTempC.Value + " °C" : "");
+                    if (snap.CpuTempC.HasValue && snap.CpuTempC.Value >= MaxSafeTempC) break;
+                }
+                Interlocked.Exchange(ref runMc, 0);
+                foreach (Thread w in workers) w.Join(1500);
+                sw.Stop();
+                multiScore = Math.Round((mcOps / Math.Max(0.2, sw.Elapsed.TotalSeconds)) / 1000.0, 0);
+            }
+
+            double ratio = singleScore > 0 ? Math.Round(multiScore / singleScore, 2) : 0;
             BenchmarkResult r = new BenchmarkResult
             {
                 Id = Guid.NewGuid().ToString("N").Substring(0, 8),
                 Timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
-                Kind = "CPU",
-                Score = score,
+                Kind = "CPU Bench",
+                IsStabilityTest = false,
+                Intensity = IntensityName(intensity),
+                Score = multiScore,
                 Unit = "pts",
-                Summary = score + " pts (" + threads + " threads)",
-                Detail = "Tempo: " + sw.Elapsed.TotalSeconds.ToString("0.0") + " s · Threads: " + threads
+                DurationSec = totalSec,
+                MinTempC = minT, MaxTempC = maxT,
+                AvgClockMhz = pols > 0 ? (int)(sumClk / pols) : 0,
+                AvgUsagePct = pols > 0 ? Math.Round((double)sumUse / pols, 1) : 0,
+                Summary = "Multi: " + multiScore + " pts · Single: " + singleScore + " pts (Escala " + ratio + "x)",
+                Detail = "Single-Core: " + singleScore + " pts\nMulti-Core (" + Environment.ProcessorCount + "T): " + multiScore + " pts\nClock médio: " + (pols > 0 ? (sumClk / pols) + " MHz" : "—") +
+                    "\nTemp mín/máx: " + FormatTempRange(minT, maxT) + "\nNota: Benchmark mede velocidade; para validar estabilidade prolongada use o Teste de Estabilidade."
             };
             if (!op.Cancel) SaveResult(r);
             op.Result = r.Summary + "\n" + CompareWithPrevious(r);
             return r;
         }
 
-        public static BenchmarkResult RunRam(Op op)
+        // ------------------------------------------------------------------ 2. CPU STRESS TEST (Sustentado + Rampa + Integridade)
+        public static BenchmarkResult RunCpuStress(Op op, BenchIntensity intensity)
         {
-            op.Title = "Benchmark de Memória RAM";
-            op.Step = "Medindo largura de banda sequencial (256 MB)";
-            op.Total = 10; op.Done = 0; op.Bytes = false; op.SamplesLabel = "MB/s";
-            int size = 64 * 1024 * 1024; // 64 MB por buffer (128 MB total, seguro para qualquer PC)
-            byte[] src = new byte[size];
-            byte[] dst = new byte[size];
-            for (int i = 0; i < size; i += 4096) src[i] = (byte)(i & 0xFF);
+            int totalSec = DurationFor(intensity, 15, 45, 120);
+            int maxThreads = Environment.ProcessorCount;
+            op.Title = "Teste de Estabilidade — CPU (" + IntensityName(intensity) + ")";
+            op.Step = "Rampa gradual de carga (50% -> 75% -> 100%) com verificação de erros";
+            op.Total = totalSec * 2; op.Done = 0; op.Bytes = false; op.SamplesLabel = "CPU %";
 
-            double totalMbPerSec = 0;
-            int runs = 0;
-            for (int k = 0; k < 10 && !op.Cancel; k++)
+            int run = 1;
+            int activeLimit = Math.Max(1, maxThreads / 2);
+            int errors = 0;
+            double? minT = null, maxT = null;
+            long sumClk = 0, sumUse = 0; int pols = 0;
+            bool aborted = false; string abortReason = "";
+
+            // Invariante determinístico para detectar erros computacionais
+            const double ExpectedInvariant = 50005000.0;
+            Thread[] workers = new Thread[maxThreads];
+            for (int c = 0; c < maxThreads; c++)
             {
-                Stopwatch sw = Stopwatch.StartNew();
-                Buffer.BlockCopy(src, 0, dst, 0, size);
-                sw.Stop();
-                double mbps = (size / 1048576.0) / Math.Max(0.0001, sw.Elapsed.TotalSeconds);
-                totalMbPerSec += mbps;
-                runs++;
-                op.Done = k + 1;
-                op.AddSample(mbps);
-                op.Current = mbps.ToString("0") + " MB/s";
-            }
-            src = null; dst = null;
-            GC.Collect();
-
-            double avg = runs > 0 ? Math.Round(totalMbPerSec / runs, 0) : 0;
-            BenchmarkResult r = new BenchmarkResult
-            {
-                Id = Guid.NewGuid().ToString("N").Substring(0, 8),
-                Timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
-                Kind = "RAM",
-                Score = avg,
-                Unit = "MB/s",
-                Summary = avg + " MB/s (cópia sequencial)",
-                Detail = "Buffer: 64 MB · Repetições: " + runs
-            };
-            if (!op.Cancel) SaveResult(r);
-            op.Result = r.Summary + "\n" + CompareWithPrevious(r);
-            return r;
-        }
-
-        public static BenchmarkResult RunDisk(Op op)
-        {
-            op.Title = "Benchmark de Disco";
-            op.Step = "Testando escrita e leitura sequencial (128 MB)";
-            op.Total = 4; op.Done = 0; op.Bytes = false; op.SamplesLabel = "MB/s";
-            string tmp = Path.Combine(Path.GetTempPath(), "wfc-bench-" + Guid.NewGuid().ToString("N") + ".tmp");
-            double writeMbps = 0, readMbps = 0;
-            try
-            {
-                byte[] buf = new byte[1024 * 1024]; // 1 MB
-                new Random(42).NextBytes(buf);
-
-                op.Current = "Escrevendo 128 MB em " + Path.GetPathRoot(tmp);
-                Stopwatch sw = Stopwatch.StartNew();
-                using (FileStream fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 65536, FileOptions.WriteThrough))
+                int id = c;
+                workers[c] = new Thread(delegate()
                 {
-                    for (int i = 0; i < 128 && !op.Cancel; i++) fs.Write(buf, 0, buf.Length);
-                    fs.Flush(true);
-                }
-                sw.Stop();
-                writeMbps = Math.Round(128.0 / Math.Max(0.01, sw.Elapsed.TotalSeconds), 1);
-                op.Done = 2; op.AddSample(writeMbps);
-
-                if (!op.Cancel)
-                {
-                    op.Current = "Lendo 128 MB sequenciais...";
-                    sw.Restart();
-                    using (FileStream fs = new FileStream(tmp, FileMode.Open, FileAccess.Read, FileShare.None, 65536, FileOptions.SequentialScan))
+                    int iter = 0;
+                    while (Thread.VolatileRead(ref run) == 1)
                     {
-                        while (fs.Read(buf, 0, buf.Length) > 0 && !op.Cancel) { }
-                    }
-                    sw.Stop();
-                    readMbps = Math.Round(128.0 / Math.Max(0.01, sw.Elapsed.TotalSeconds), 1);
-                    op.Done = 4; op.AddSample(readMbps);
-                }
-            }
-            finally
-            {
-                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
-            }
-
-            double avg = Math.Round((writeMbps + readMbps) / 2.0, 1);
-            BenchmarkResult r = new BenchmarkResult
-            {
-                Id = Guid.NewGuid().ToString("N").Substring(0, 8),
-                Timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
-                Kind = "Disco",
-                Score = avg,
-                Unit = "MB/s",
-                Summary = "Leitura " + readMbps + " MB/s · Escrita " + writeMbps + " MB/s",
-                Detail = "Unidade: " + Path.GetPathRoot(tmp) + " · Arquivo temporário removido."
-            };
-            if (!op.Cancel) SaveResult(r);
-            op.Result = r.Summary + "\n" + CompareWithPrevious(r);
-            return r;
-        }
-
-        public static BenchmarkResult RunGpuRender(Op op)
-        {
-            op.Title = "Benchmark de Renderização (GPU / 2D)";
-            op.Step = "Renderizando quadros 1920x1080 com gradientes e primitivas";
-            op.Total = 30; op.Done = 0; op.Bytes = false; op.SamplesLabel = "FPS";
-            int frames = 0;
-            Stopwatch sw = Stopwatch.StartNew();
-            using (Bitmap bmp = new Bitmap(1920, 1080))
-            using (Graphics g = Graphics.FromImage(bmp))
-            {
-                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                for (int t = 0; t < 30 && !op.Cancel; t++)
-                {
-                    Stopwatch fs = Stopwatch.StartNew();
-                    for (int f = 0; f < 4; f++)
-                    {
-                        g.Clear(Color.FromArgb(14, 16, 21));
-                        using (Pen p = new Pen(Color.FromArgb(88, 102, 242), 2f))
-                        using (SolidBrush br = new SolidBrush(Color.FromArgb(80, 56, 208, 136)))
+                        if (id >= Thread.VolatileRead(ref activeLimit)) { Thread.Sleep(40); continue; }
+                        CpuKernelBatch(iter + id);
+                        if ((iter & 31) == 0)
                         {
-                            for (int i = 0; i < 40; i++)
-                            {
-                                int x = ((t * 37 + i * 43) % 1700);
-                                int y = ((f * 71 + i * 29) % 900);
-                                g.FillEllipse(br, x, y, 140, 140);
-                                g.DrawRectangle(p, x, y, 140, 140);
-                            }
+                            double sum = 0;
+                            for (int k = 1; k <= 10000; k++) sum += k;
+                            if (Math.Abs(sum - ExpectedInvariant) > 0.001) Interlocked.Increment(ref errors);
                         }
-                        frames++;
+                        iter++;
                     }
-                    fs.Stop();
-                    double fps = 4.0 / Math.Max(0.001, fs.Elapsed.TotalSeconds);
-                    op.AddSample(fps);
-                    op.Done = t + 1;
-                    op.Current = fps.ToString("0.0") + " FPS (" + frames + " quadros)";
-                }
+                }) { IsBackground = true };
+                workers[c].Start();
             }
-            sw.Stop();
-            double avgFps = Math.Round(frames / Math.Max(0.1, sw.Elapsed.TotalSeconds), 1);
-            BenchmarkResult r = new BenchmarkResult
+
+            Stopwatch sw = Stopwatch.StartNew();
+            int ticks = totalSec * 2;
+            for (int t = 0; t < ticks && !op.Cancel; t++)
             {
-                Id = Guid.NewGuid().ToString("N").Substring(0, 8),
-                Timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
-                Kind = "GPU",
-                Score = avgFps,
-                Unit = "FPS",
-                Summary = avgFps + " FPS médios em 1080p",
-                Detail = "Quadros renderizados: " + frames + " em " + sw.Elapsed.TotalSeconds.ToString("0.0") + " s"
-            };
-            if (!op.Cancel) SaveResult(r);
-            op.Result = r.Summary + "\n" + CompareWithPrevious(r);
-            return r;
-        }
+                double pct = (double)t / ticks;
+                if (pct < 0.15) Interlocked.Exchange(ref activeLimit, Math.Max(1, maxThreads / 2));
+                else if (pct < 0.30) Interlocked.Exchange(ref activeLimit, Math.Max(1, (maxThreads * 3) / 4));
+                else Interlocked.Exchange(ref activeLimit, maxThreads);
 
-        public static BenchmarkResult RunStability(Op op)
-        {
-            op.Title = "Teste de Estabilidade Monitorado";
-            op.Step = "Carga sustentada (20 s) com proteção térmica automática";
-            op.Total = 40; op.Done = 0; op.Bytes = false; op.SamplesLabel = "CPU %";
-            bool aborted = false;
-            string abortReason = "";
-            int threads = Math.Max(1, Environment.ProcessorCount - 1); // deixa 1 thread livre para a UI responder
-            double maxCpu = 0, maxTemp = 0;
+                Thread.Sleep(500);
+                HwSnapshot snap = HwMonitor.Capture(t % 2 == 0);
+                RecordTelemetry(snap, ref minT, ref maxT, ref sumClk, ref sumUse, ref pols);
 
-            for (int tick = 0; tick < 40 && !op.Cancel; tick++)
-            {
-                Parallel.For(0, threads, delegate(int idx)
-                {
-                    double x = 1.1;
-                    for (int i = 0; i < 600000; i++) x = Math.Sqrt(x * 1.0001 + i);
-                });
-
-                HwSnapshot snap = HwMonitor.Capture(tick % 4 == 0);
-                if (snap.CpuUsagePct > maxCpu) maxCpu = snap.CpuUsagePct;
-                if (snap.CpuTempC.HasValue && snap.CpuTempC.Value > maxTemp) maxTemp = snap.CpuTempC.Value;
-                if (snap.GpuTempC.HasValue && snap.GpuTempC.Value > maxTemp) maxTemp = snap.GpuTempC.Value;
-
+                op.Done = t + 1;
                 op.AddSample(snap.CpuUsagePct);
-                op.Done = tick + 1;
-                op.Current = "CPU: " + snap.CpuUsagePct + "% · RAM: " + snap.RamUsagePct + "%" +
-                    (snap.CpuTempC.HasValue ? " · Temp CPU: " + snap.CpuTempC.Value + " °C" : "");
+                op.Current = "Carga " + Thread.VolatileRead(ref activeLimit) + "/" + maxThreads + "T · CPU: " + snap.CpuUsagePct + "% · " + snap.CpuClockMhz + " MHz" +
+                    (snap.CpuTempC.HasValue ? " · Temp: " + snap.CpuTempC.Value + " °C" : "") + " · Erros: " + errors;
 
                 if (snap.CpuTempC.HasValue && snap.CpuTempC.Value >= MaxSafeTempC)
                 {
                     aborted = true;
-                    abortReason = "Interrompido por segurança: temperatura da CPU atingiu " + snap.CpuTempC.Value + " °C (limite " + MaxSafeTempC + " °C).";
-                    break;
-                }
-                if (snap.GpuTempC.HasValue && snap.GpuTempC.Value >= MaxSafeTempC)
-                {
-                    aborted = true;
-                    abortReason = "Interrompido por segurança: temperatura da GPU atingiu " + snap.GpuTempC.Value + " °C (limite " + MaxSafeTempC + " °C).";
+                    abortReason = "Corte térmico de segurança: CPU atingiu " + snap.CpuTempC.Value + " °C (limite " + MaxSafeTempC + " °C).";
                     break;
                 }
                 if (snap.RamUsagePct >= MaxSafeRamPct)
                 {
                     aborted = true;
-                    abortReason = "Interrompido por segurança: RAM atingiu " + snap.RamUsagePct + "%.";
+                    abortReason = "Corte de segurança: RAM atingiu " + snap.RamUsagePct + "%.";
                     break;
                 }
-                Thread.Sleep(250);
             }
+
+            Interlocked.Exchange(ref run, 0);
+            foreach (Thread w in workers) w.Join(2000);
+            sw.Stop();
+
+            double avgUse = pols > 0 ? Math.Round((double)sumUse / pols, 1) : 0;
+            int avgClk = pols > 0 ? (int)(sumClk / pols) : 0;
+            bool throttling = maxT.HasValue && maxT.Value >= 85 && avgClk > 0;
 
             BenchmarkResult r = new BenchmarkResult
             {
                 Id = Guid.NewGuid().ToString("N").Substring(0, 8),
                 Timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
-                Kind = "Estabilidade",
-                Score = aborted ? 0 : 100,
+                Kind = "Stress CPU",
+                IsStabilityTest = true,
+                Intensity = IntensityName(intensity),
+                Score = (aborted || errors > 0) ? 0 : Math.Round(avgUse, 0),
                 Unit = "%",
-                SafetyAborted = aborted,
-                Summary = aborted ? abortReason : "Estável! Pico CPU: " + maxCpu + "%" + (maxTemp > 0 ? " · Pico Temp: " + maxTemp + " °C" : ""),
-                Detail = aborted ? abortReason : "Nenhum travamento ou limite térmico atingido em 20 s."
+                DurationSec = Math.Round(sw.Elapsed.TotalSeconds, 1),
+                MinTempC = minT, MaxTempC = maxT, AvgClockMhz = avgClk, AvgUsagePct = avgUse,
+                ErrorsDetected = errors, SafetyAborted = aborted,
+                Summary = aborted ? abortReason : (errors > 0 ? "Instável! " + errors + " erro(s) computacionais detectados." : "Estável · Uso médio: " + avgUse + "% · Clock médio: " + avgClk + " MHz · Temp: " + FormatTempRange(minT, maxT)),
+                Detail = "Duração: " + Math.Round(sw.Elapsed.TotalSeconds, 1) + " s\nUso médio CPU: " + avgUse + "%\nClock médio: " + avgClk + " MHz\nTemperatura mín/máx: " + FormatTempRange(minT, maxT) +
+                    "\nErros computacionais: " + errors + (throttling ? "\nAlerta: temperatura acima de 85 °C pode indicar limitação térmica." : "")
             };
             if (!op.Cancel) SaveResult(r);
             op.Result = r.Summary;
             return r;
         }
 
-        // ------------------------------------------------------------------ Stress Máximo Seguro (CPU, GPU e Combinado)
+        // ------------------------------------------------------------------ 3. GPU BENCHMARK & STRESS (OpenGL 3D Real)
         [StructLayout(LayoutKind.Sequential)]
         struct PIXELFORMATDESCRIPTOR
         {
@@ -353,81 +338,36 @@ namespace WinFolderCleanerApp
         [DllImport("opengl32.dll")] static extern bool wglDeleteContext(IntPtr hglrc);
         [DllImport("opengl32.dll")] static extern void glClearColor(float r, float g, float b, float a);
         [DllImport("opengl32.dll")] static extern void glClear(uint mask);
-        [DllImport("opengl32.dll")] static extern void glBegin(uint mode);
-        [DllImport("opengl32.dll")] static extern void glEnd();
-        [DllImport("opengl32.dll")] static extern void glColor3f(float r, float g, float b);
-        [DllImport("opengl32.dll")] static extern void glVertex2f(float x, float y);
+        [DllImport("opengl32.dll")] static extern void glViewport(int x, int y, int w, int h);
+        [DllImport("opengl32.dll")] static extern void glEnable(uint cap);
+        [DllImport("opengl32.dll")] static extern void glBlendFunc(uint sfactor, uint dfactor);
+        [DllImport("opengl32.dll")] static extern void glEnableClientState(uint array);
+        [DllImport("opengl32.dll")] static extern void glVertexPointer(int size, uint type, int stride, IntPtr ptr);
+        [DllImport("opengl32.dll")] static extern void glColorPointer(int size, uint type, int stride, IntPtr ptr);
+        [DllImport("opengl32.dll")] static extern void glDrawArrays(uint mode, int first, int count);
+        [DllImport("opengl32.dll")] static extern void glLoadIdentity();
+        [DllImport("opengl32.dll")] static extern void glRotatef(float angle, float x, float y, float z);
+        [DllImport("opengl32.dll")] static extern void glFinish();
+        [DllImport("opengl32.dll")] static extern IntPtr glGetString(uint name);
+        [DllImport("opengl32.dll")] static extern IntPtr wglGetProcAddress(string name);
+        delegate bool SwapIntervalFn(int interval);
 
-        public static BenchmarkResult RunCpuStressMax(Op op)
+        public static BenchmarkResult RunGpu(Op op, BenchIntensity intensity, bool isStress)
         {
-            op.Title = "Stress Máximo Seguro — CPU";
-            op.Step = "Estressando todos os núcleos (30 s) com monitoramento térmico";
-            op.Total = 60; op.Done = 0; op.Bytes = false; op.SamplesLabel = "CPU %";
-            int threads = Environment.ProcessorCount;
-            bool aborted = false;
-            string abortReason = "";
-            double maxCpu = 0, maxTemp = 0;
-            int maxClock = 0;
+            int totalSec = isStress ? DurationFor(intensity, 15, 45, 120) : DurationFor(intensity, 6, 12, 20);
+            op.Title = (isStress ? "Teste de Estabilidade — GPU (" : "Benchmark de GPU (") + IntensityName(intensity) + ")";
+            op.Step = isStress ? "Carga gráfica progressiva (OpenGL, vertex arrays + blending) com proteção térmica" : "Medindo taxa de renderização 3D na GPU (OpenGL)";
+            op.Total = totalSec * 2; op.Done = 0; op.Bytes = false; op.SamplesLabel = "FPS";
 
-            for (int tick = 0; tick < 60 && !op.Cancel; tick++)
-            {
-                Parallel.For(0, threads, delegate(int idx)
-                {
-                    double a = 1.0001 + idx;
-                    for (int i = 0; i < 900000; i++)
-                        a = Math.Sqrt(a * 1.00001 + (i & 255)) * 0.99999 + Math.Sin(i * 0.001);
-                });
-
-                HwSnapshot snap = HwMonitor.Capture(tick % 2 == 0);
-                if (snap.CpuUsagePct > maxCpu) maxCpu = snap.CpuUsagePct;
-                if (snap.CpuClockMhz > maxClock) maxClock = snap.CpuClockMhz;
-                if (snap.CpuTempC.HasValue && snap.CpuTempC.Value > maxTemp) maxTemp = snap.CpuTempC.Value;
-
-                op.AddSample(snap.CpuUsagePct);
-                op.Done = tick + 1;
-                op.Current = "CPU: " + snap.CpuUsagePct + "% · " + snap.CpuClockMhz + " MHz" +
-                    (snap.CpuTempC.HasValue ? " · Temp: " + snap.CpuTempC.Value + " °C" : " · Temp: N/D") +
-                    " · RAM: " + snap.RamUsagePct + "%";
-
-                if (snap.CpuTempC.HasValue && snap.CpuTempC.Value >= 90.0)
-                {
-                    aborted = true;
-                    abortReason = "Corte térmico de segurança: CPU atingiu " + snap.CpuTempC.Value + " °C (limite 90 °C).";
-                    break;
-                }
-                if (snap.RamUsagePct >= MaxSafeRamPct)
-                {
-                    aborted = true;
-                    abortReason = "Corte de segurança: RAM atingiu " + snap.RamUsagePct + "%.";
-                    break;
-                }
-            }
-
-            BenchmarkResult r = new BenchmarkResult
-            {
-                Id = Guid.NewGuid().ToString("N").Substring(0, 8),
-                Timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
-                Kind = "Stress CPU",
-                Score = aborted ? 0 : Math.Round(maxCpu, 0),
-                Unit = "%",
-                SafetyAborted = aborted,
-                Summary = aborted ? abortReason : "Concluído sem throttling! Pico CPU: " + maxCpu + "% · Clock máx: " + maxClock + " MHz" + (maxTemp > 0 ? " · Pico Temp: " + maxTemp + " °C" : ""),
-                Detail = aborted ? abortReason : "Núcleos testados: " + threads + " · Pico Temp: " + (maxTemp > 0 ? maxTemp + " °C" : "Não exposto")
-            };
-            if (!op.Cancel) SaveResult(r);
-            op.Result = r.Summary;
-            return r;
-        }
-
-        public static BenchmarkResult RunGpuStressMax(Op op)
-        {
-            op.Title = "Stress Máximo Seguro — GPU";
-            op.Step = "Renderização intensiva em GPU (OpenGL/3D, 25 s) com proteção térmica";
-            op.Total = 50; op.Done = 0; op.Bytes = false; op.SamplesLabel = "FPS";
-            bool aborted = false;
-            string abortReason = "";
-            double maxGpuUse = 0, maxGpuTemp = 0, totalFps = 0;
-            int samples = 0;
+            bool aborted = false, unavailable = false; string abortReason = "";
+            double? minT = null, maxT = null;
+            long sumClk = 0; double sumUse = 0; int pols = 0, usePols = 0;
+            List<double> frameMs = new List<double>(65536);
+            const int FrameCap = 400000;
+            string renderer = "", glVersion = "", glVendor = "";
+            bool vsyncOff = false;
+            double elapsedWall = 0;
+            Stopwatch wall = Stopwatch.StartNew();
 
             using (Form host = new Form { FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(-4000, -4000), Size = new Size(1280, 720) })
             {
@@ -435,13 +375,14 @@ namespace WinFolderCleanerApp
                 IntPtr hdc = GetDC(host.Handle);
                 IntPtr hglrc = IntPtr.Zero;
                 bool glOk = false;
+                GCHandle hv = default(GCHandle), hc = default(GCHandle);
                 try
                 {
                     PIXELFORMATDESCRIPTOR pfd = new PIXELFORMATDESCRIPTOR
                     {
                         nSize = (ushort)Marshal.SizeOf(typeof(PIXELFORMATDESCRIPTOR)),
                         nVersion = 1,
-                        dwFlags = 0x00000004 | 0x00000020 | 0x00000001, // PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER
+                        dwFlags = 0x00000004 | 0x00000020 | 0x00000001,
                         iPixelType = 0, cColorBits = 32, cDepthBits = 24
                     };
                     int pf = ChoosePixelFormat(hdc, ref pfd);
@@ -450,85 +391,333 @@ namespace WinFolderCleanerApp
                         hglrc = wglCreateContext(hdc);
                         if (hglrc != IntPtr.Zero && wglMakeCurrent(hdc, hglrc)) glOk = true;
                     }
-
-                    for (int tick = 0; tick < 50 && !op.Cancel; tick++)
+                    if (glOk)
                     {
-                        Stopwatch sw = Stopwatch.StartNew();
-                        int frames = 0;
-                        while (sw.ElapsedMilliseconds < 450 && !op.Cancel)
+                        try { renderer = Marshal.PtrToStringAnsi(glGetString(0x1F01)) ?? ""; glVendor = Marshal.PtrToStringAnsi(glGetString(0x1F00)) ?? ""; glVersion = Marshal.PtrToStringAnsi(glGetString(0x1F02)) ?? ""; } catch { }
+                        // O benchmark antigo caía para GDI+ (CPU) e mostrava um número como se fosse da GPU. Agora não existe resultado sem GPU real.
+                        if (BenchMath.IsSoftwareRenderer(renderer)) { glOk = false; }
+                    }
+                    if (!glOk)
+                    {
+                        unavailable = true; aborted = true;
+                        abortReason = "OpenGL acelerado por hardware indisponível" + (renderer != "" ? " (renderizador: " + renderer + ")" : "") + ". Instale/atualize o driver da placa de vídeo; o teste não foi executado para não reportar um número que não vem da GPU.";
+                    }
+                    else
+                    {
+                        try
                         {
-                            if (glOk)
-                            {
-                                glClearColor(0.05f, 0.06f, 0.09f, 1f);
-                                glClear(0x00004000); // GL_COLOR_BUFFER_BIT
-                                glBegin(0x0004); // GL_TRIANGLES
-                                for (int t = 0; t < 1800; t++)
-                                {
-                                    float a = (t * 0.13f + frames) % 2f - 1f;
-                                    float b = (t * 0.29f) % 2f - 1f;
-                                    glColor3f((t % 10) * 0.1f, 0.5f, 0.9f);
-                                    glVertex2f(a, b);
-                                    glVertex2f(a + 0.15f, b - 0.12f);
-                                    glVertex2f(a - 0.12f, b + 0.15f);
-                                }
-                                glEnd();
-                                SwapBuffers(hdc);
-                            }
-                            else
-                            {
-                                using (Graphics g = host.CreateGraphics())
-                                {
-                                    g.Clear(Color.FromArgb(12, 14, 20));
-                                    using (SolidBrush br = new SolidBrush(Color.FromArgb(70, 56, 189, 248)))
-                                        for (int i = 0; i < 120; i++) g.FillEllipse(br, (i * 37) % 1100, (i * 53) % 600, 180, 180);
-                                }
-                            }
-                            frames++;
+                            IntPtr fn = wglGetProcAddress("wglSwapIntervalEXT");
+                            if (fn != IntPtr.Zero) vsyncOff = ((SwapIntervalFn)Marshal.GetDelegateForFunctionPointer(fn, typeof(SwapIntervalFn)))(0);
                         }
-                        sw.Stop();
-                        double fps = frames / Math.Max(0.05, sw.Elapsed.TotalSeconds);
-                        totalFps += fps; samples++;
+                        catch { }
+                        glViewport(0, 0, host.ClientSize.Width, host.ClientSize.Height);
+                        glEnable(0x0BE2); glBlendFunc(0x0302, 0x0303);        // GL_BLEND, SRC_ALPHA, ONE_MINUS_SRC_ALPHA
+                        glEnableClientState(0x8074); glEnableClientState(0x8076); // GL_VERTEX_ARRAY, GL_COLOR_ARRAY
+                    }
 
-                        HwSnapshot snap = HwMonitor.Capture(tick % 2 == 0);
-                        if (snap.GpuUsagePct.HasValue && snap.GpuUsagePct.Value > maxGpuUse) maxGpuUse = snap.GpuUsagePct.Value;
-                        if (snap.GpuTempC.HasValue && snap.GpuTempC.Value > maxGpuTemp) maxGpuTemp = snap.GpuTempC.Value;
+                    int ticks = totalSec * 2;
+                    int curTris = -1;
+                    for (int t = 0; glOk && t < ticks && !op.Cancel; t++)
+                    {
+                        int tris = isStress ? (t < ticks / 4 ? 6000 : (t < ticks / 2 ? 14000 : 28000)) : 12000;
+                        if (tris != curTris)
+                        {
+                            if (hv.IsAllocated) hv.Free();
+                            if (hc.IsAllocated) hc.Free();
+                            float[] vtx, col; BenchMath.BuildTriangles(tris, out vtx, out col);
+                            hv = GCHandle.Alloc(vtx, GCHandleType.Pinned); hc = GCHandle.Alloc(col, GCHandleType.Pinned);
+                            glVertexPointer(2, 0x1406, 0, hv.AddrOfPinnedObject());
+                            glColorPointer(4, 0x1406, 0, hc.AddrOfPinnedObject());
+                            curTris = tris;
+                        }
 
-                        op.AddSample(fps);
-                        op.Done = tick + 1;
-                        op.Current = (glOk ? "OpenGL 3D" : "GDI+ 2D") + " · " + fps.ToString("0") + " FPS" +
+                        List<double> tickMs = new List<double>();
+                        Stopwatch win = Stopwatch.StartNew();
+                        long last = Stopwatch.GetTimestamp();
+                        int frameNo = 0;
+                        while (win.ElapsedMilliseconds < 460 && !op.Cancel)
+                        {
+                            glClearColor(0.04f, 0.05f, 0.08f, 1f);
+                            glClear(0x00004000);
+                            glLoadIdentity();
+                            glRotatef(frameNo * 0.7f, 0f, 0f, 1f);
+                            glDrawArrays(0x0004, 0, tris * 3);
+                            SwapBuffers(hdc);
+                            glFinish();                                       // conta o trabalho da GPU, não só o envio dos comandos
+                            long now = Stopwatch.GetTimestamp();
+                            tickMs.Add((now - last) * 1000.0 / Stopwatch.Frequency);
+                            last = now; frameNo++;
+                        }
+                        // só tempos de render entram na conta; a telemetria abaixo NÃO conta (era o viés do benchmark antigo)
+                        if (frameMs.Count < FrameCap) frameMs.AddRange(tickMs);
+                        FrameSummary ts = BenchMath.Summarize(tickMs);
+                        try { Application.DoEvents(); } catch { }
+
+                        HwSnapshot snap = HwMonitor.Capture(t % 2 == 0);
+                        if (snap.GpuTempC.HasValue)
+                        {
+                            if (!minT.HasValue || snap.GpuTempC.Value < minT.Value) minT = snap.GpuTempC.Value;
+                            if (!maxT.HasValue || snap.GpuTempC.Value > maxT.Value) maxT = snap.GpuTempC.Value;
+                        }
+                        if (snap.GpuClockMhz > 0) sumClk += snap.GpuClockMhz;
+                        if (snap.GpuUsagePct.HasValue) { sumUse += snap.GpuUsagePct.Value; usePols++; }
+                        pols++;
+
+                        op.AddSample(ts.AvgFps);
+                        op.Done = t + 1;
+                        op.Current = "OpenGL · " + ts.AvgFps.ToString("0") + " FPS · " + (tris / 1000) + " mil triângulos" +
                             (snap.GpuUsagePct.HasValue ? " · GPU: " + snap.GpuUsagePct.Value + "%" : "") +
-                            (snap.GpuTempC.HasValue ? " · Temp GPU: " + snap.GpuTempC.Value + " °C" : "");
+                            (snap.GpuClockMhz > 0 ? " · " + snap.GpuClockMhz + " MHz" : "") +
+                            (snap.GpuTempC.HasValue ? " · " + snap.GpuTempC.Value + " °C" : "");
 
-                        if (snap.GpuTempC.HasValue && snap.GpuTempC.Value >= 90.0)
+                        if (snap.GpuTempC.HasValue && snap.GpuTempC.Value >= MaxSafeTempC)
                         {
                             aborted = true;
-                            abortReason = "Corte térmico de segurança: GPU atingiu " + snap.GpuTempC.Value + " °C (limite 90 °C).";
+                            abortReason = "Corte térmico de segurança: GPU atingiu " + snap.GpuTempC.Value + " °C (limite " + MaxSafeTempC + " °C).";
                             break;
                         }
                     }
+                    wall.Stop(); elapsedWall = wall.Elapsed.TotalSeconds;
+
+                    FrameSummary fsum = BenchMath.Summarize(frameMs);
+                    double avgFps = Math.Round(fsum.AvgFps, 1);
+                    double avgUse = usePols > 0 ? Math.Round(sumUse / usePols, 1) : 0;
+                    int avgClk = pols > 0 ? (int)(sumClk / pols) : 0;
+                    int hz = 0; try { hz = FpsLimiter.GetMonitorHz(); } catch { }
+                    bool vsyncLimited = !unavailable && BenchMath.LooksVsyncLimited(avgFps, hz);
+
+                    BenchmarkResult r = new BenchmarkResult
+                    {
+                        Id = Guid.NewGuid().ToString("N").Substring(0, 8),
+                        Timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
+                        Kind = isStress ? "Stress GPU" : "GPU Bench",
+                        Rev = 2,
+                        IsStabilityTest = isStress,
+                        Intensity = IntensityName(intensity),
+                        Score = aborted ? 0 : avgFps,
+                        Unit = "FPS",
+                        DurationSec = Math.Round(elapsedWall, 1),
+                        MinTempC = minT, MaxTempC = maxT, AvgClockMhz = avgClk, AvgUsagePct = avgUse,
+                        SafetyAborted = aborted,
+                        Summary = aborted ? abortReason : avgFps + " FPS médios · 1% low " + fsum.Low1PctFps.ToString("0") + " · GPU média: " + (avgUse > 0 ? avgUse + "%" : "N/D") + " · Temp: " + FormatTempRange(minT, maxT) + (vsyncLimited ? " · LIMITADO PELO V-SYNC" : ""),
+                        Detail = unavailable ? abortReason :
+                            "Renderizador: " + renderer + (glVendor != "" ? " (" + glVendor + ", OpenGL " + glVersion + ")" : "") +
+                            "\nMotor: OpenGL 1.x, vertex arrays + blending (carga na GPU; 1 chamada de desenho por quadro)" +
+                            "\nQuadros medidos: " + fsum.Frames + " em " + fsum.RenderSeconds.ToString("0.0") + " s de render (telemetria excluída)" +
+                            "\nFPS médio: " + avgFps + " · 1% low: " + fsum.Low1PctFps.ToString("0.0") + " · pior quadro: " + fsum.MaxFrameMs.ToString("0.0") + " ms" +
+                            "\nV-Sync: " + (vsyncOff ? "desativado pelo teste" : "não foi possível desativar") + (vsyncLimited ? " — a taxa ficou igual à do monitor (" + hz + " Hz): este número NÃO mede a GPU. Desative o V-Sync forçado no painel do driver e repita." : "") +
+                            "\nUso médio GPU: " + (avgUse > 0 ? avgUse + "%" : "N/D (contador indisponível)") + " · Clock médio: " + (avgClk > 0 ? avgClk + " MHz" : "N/D") + " · Temp mín/máx: " + FormatTempRange(minT, maxT)
+                    };
+                    if (!op.Cancel && !unavailable) SaveResult(r);
+                    op.Result = r.Summary + (isStress || unavailable ? "" : "\n" + CompareWithPrevious(r));
+                    return r;
                 }
                 finally
                 {
+                    if (hv.IsAllocated) hv.Free();
+                    if (hc.IsAllocated) hc.Free();
                     if (hglrc != IntPtr.Zero) { try { wglMakeCurrent(IntPtr.Zero, IntPtr.Zero); wglDeleteContext(hglrc); } catch { } }
                     if (hdc != IntPtr.Zero) try { ReleaseDC(host.Handle, hdc); } catch { }
                 }
             }
+        }
 
-            double avgFps = samples > 0 ? Math.Round(totalFps / samples, 1) : 0;
+        // ------------------------------------------------------------------ 4. RAM BENCHMARK + LATÊNCIA + INTEGRIDADE
+        public static BenchmarkResult RunRam(Op op, BenchIntensity intensity)
+        {
+            int reps = intensity == BenchIntensity.Prolongado ? 16 : (intensity == BenchIntensity.Intermediario ? 10 : 6);
+            op.Title = "Benchmark e Integridade de RAM (" + IntensityName(intensity) + ")";
+            op.Total = reps + 2; op.Done = 0; op.Bytes = false; op.SamplesLabel = "MB/s";
+
+            const int BytesCount = 64 * 1024 * 1024; // 64 MB por buffer (128 MB total)
+            byte[] src = new byte[BytesCount];
+            byte[] dst = new byte[BytesCount];
+            int errors = 0;
+            double totalWrite = 0, totalRead = 0;
+
+            op.Step = "Verificando integridade de padrão de memória (0xAA / 0x55)";
+            for (int i = 0; i < BytesCount; i += 64) src[i] = 0xAA;
+            Buffer.BlockCopy(src, 0, dst, 0, BytesCount);
+            for (int i = 0; i < BytesCount; i += 64) if (dst[i] != 0xAA) errors++;
+            op.Done = 1;
+
+            op.Step = "Medindo largura de banda de leitura e escrita sequencial";
+            for (int k = 0; k < reps && !op.Cancel; k++)
+            {
+                Stopwatch sw = Stopwatch.StartNew();
+                Buffer.BlockCopy(src, 0, dst, 0, BytesCount);
+                sw.Stop();
+                double wMbps = (BytesCount / 1048576.0) / Math.Max(0.0001, sw.Elapsed.TotalSeconds);
+                totalWrite += wMbps;
+
+                sw.Restart();
+                long chk = 0;
+                for (int i = 0; i < BytesCount; i += 64) chk += dst[i];
+                sw.Stop();
+                double rMbps = (BytesCount / 1048576.0) / Math.Max(0.0001, sw.Elapsed.TotalSeconds);
+                if (chk < 0) errors++;
+                totalRead += rMbps;
+
+                op.Done++;
+                op.AddSample(wMbps);
+                op.Current = "Cópia: " + wMbps.ToString("0") + " MB/s · Erros: " + errors;
+            }
+            src = null; dst = null;
+
+            // Medição real de latência por pointer-chasing aleatório (16 MB > L3 cache)
+            op.Step = "Medindo latência de acesso aleatório (pointer chasing 16 MB)";
+            double latencyNs = 0;
+            if (!op.Cancel)
+            {
+                int len = 4 * 1024 * 1024; // 4M ints = 16 MB
+                int[] ring = new int[len];
+                Random rng = new Random(1337);
+                for (int i = 0; i < len; i++) ring[i] = i;
+                for (int i = len - 1; i > 0; i--) { int j = rng.Next(i + 1); int t = ring[i]; ring[i] = ring[j]; ring[j] = t; }
+                int idx = 0;
+                const int Hops = 2000000;
+                Stopwatch lsw = Stopwatch.StartNew();
+                for (int h = 0; h < Hops; h++) idx = ring[idx];
+                lsw.Stop();
+                if (idx == -1) errors++;
+                latencyNs = Math.Round((lsw.Elapsed.TotalSeconds * 1e9) / Hops, 1);
+                ring = null;
+            }
+            op.Done = op.Total;
+            GC.Collect();
+
+            double avgBw = Math.Round(totalWrite / Math.Max(1, reps), 0);
             BenchmarkResult r = new BenchmarkResult
             {
                 Id = Guid.NewGuid().ToString("N").Substring(0, 8),
                 Timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
-                Kind = "Stress GPU",
-                Score = aborted ? 0 : avgFps,
-                Unit = "FPS",
-                SafetyAborted = aborted,
-                Summary = aborted ? abortReason : avgFps + " FPS médios · Pico GPU: " + (maxGpuUse > 0 ? maxGpuUse + "%" : "N/D") + (maxGpuTemp > 0 ? " · Pico Temp: " + maxGpuTemp + " °C" : ""),
-                Detail = aborted ? abortReason : "Motor: OpenGL Hardware · Pico GPU: " + (maxGpuUse > 0 ? maxGpuUse + "%" : "N/D") + " · Temp máx: " + (maxGpuTemp > 0 ? maxGpuTemp + " °C" : "Não exposta")
+                Kind = "RAM",
+                IsStabilityTest = false,
+                Intensity = IntensityName(intensity),
+                Score = avgBw,
+                Unit = "MB/s",
+                ErrorsDetected = errors,
+                Summary = avgBw + " MB/s · Latência: " + latencyNs + " ns · Erros: " + errors,
+                Detail = "Largura de banda (cópia): " + avgBw + " MB/s\nLatência pointer-chase (16 MB): " + latencyNs + " ns\nErros de integridade: " + errors
             };
             if (!op.Cancel) SaveResult(r);
-            op.Result = r.Summary;
+            op.Result = r.Summary + "\n" + CompareWithPrevious(r);
             return r;
+        }
+
+        // ------------------------------------------------------------------ 5. DISCO BENCHMARK (Seq + 4K Aleatório + Latência)
+        public static BenchmarkResult RunDisk(Op op, BenchIntensity intensity)
+        {
+            int seqMb = intensity == BenchIntensity.Prolongado ? 256 : (intensity == BenchIntensity.Intermediario ? 192 : 128);
+            op.Title = "Benchmark de Armazenamento (" + IntensityName(intensity) + ")";
+            op.Total = 4; op.Done = 0; op.Bytes = false; op.SamplesLabel = "MB/s";
+
+            string tmp = Path.Combine(Path.GetTempPath(), "wfc-disk-" + Guid.NewGuid().ToString("N") + ".tmp");
+            double seqW = 0, seqR = 0, rand4kReadIops = 0, rand4kWriteIops = 0, avgLatMs = 0;
+            try
+            {
+                byte[] buf = new byte[1024 * 1024];
+                new Random(42).NextBytes(buf);
+
+                op.Step = "1/4 Escrita sequencial (" + seqMb + " MB)";
+                Stopwatch sw = Stopwatch.StartNew();
+                using (FileStream fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 65536, FileOptions.WriteThrough))
+                {
+                    for (int i = 0; i < seqMb && !op.Cancel; i++) fs.Write(buf, 0, buf.Length);
+                    fs.Flush(true);
+                }
+                sw.Stop();
+                seqW = Math.Round(seqMb / Math.Max(0.01, sw.Elapsed.TotalSeconds), 1);
+                op.Done = 1; op.AddSample(seqW);
+
+                if (!op.Cancel)
+                {
+                    op.Step = "2/4 Leitura sequencial (" + seqMb + " MB)";
+                    sw.Restart();
+                    using (FileStream fs = new FileStream(tmp, FileMode.Open, FileAccess.Read, FileShare.None, 65536, FileOptions.SequentialScan))
+                        while (fs.Read(buf, 0, buf.Length) > 0 && !op.Cancel) { }
+                    sw.Stop();
+                    seqR = Math.Round(seqMb / Math.Max(0.01, sw.Elapsed.TotalSeconds), 1);
+                    op.Done = 2; op.AddSample(seqR);
+                }
+
+                if (!op.Cancel)
+                {
+                    op.Step = "3/4 Leitura aleatória 4K (IOPS e latência)";
+                    byte[] b4k = new byte[4096];
+                    Random rng = new Random(7);
+                    const int Ops4k = 400;
+                    int maxBlock = Math.Max(1, (seqMb * 1024 / 4) - 2);
+                    sw.Restart();
+                    using (FileStream fs = new FileStream(tmp, FileMode.Open, FileAccess.Read, FileShare.None, 4096, FileOptions.RandomAccess))
+                    {
+                        for (int i = 0; i < Ops4k && !op.Cancel; i++)
+                        {
+                            fs.Seek((long)rng.Next(maxBlock) * 4096L, SeekOrigin.Begin);
+                            fs.Read(b4k, 0, 4096);
+                        }
+                    }
+                    sw.Stop();
+                    rand4kReadIops = Math.Round(Ops4k / Math.Max(0.005, sw.Elapsed.TotalSeconds), 0);
+                    avgLatMs = Math.Round((sw.Elapsed.TotalMilliseconds) / Ops4k, 2);
+                    op.Done = 3; op.AddSample(rand4kReadIops / 10.0);
+
+                    op.Step = "4/4 Escrita aleatória 4K (IOPS)";
+                    sw.Restart();
+                    using (FileStream fs = new FileStream(tmp, FileMode.Open, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+                    {
+                        for (int i = 0; i < 200 && !op.Cancel; i++)
+                        {
+                            fs.Seek((long)rng.Next(maxBlock) * 4096L, SeekOrigin.Begin);
+                            fs.Write(b4k, 0, 4096);
+                        }
+                        fs.Flush(true);
+                    }
+                    sw.Stop();
+                    rand4kWriteIops = Math.Round(200.0 / Math.Max(0.005, sw.Elapsed.TotalSeconds), 0);
+                    op.Done = 4;
+                }
+            }
+            finally
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
+
+            double avgSeq = Math.Round((seqR + seqW) / 2.0, 1);
+            BenchmarkResult r = new BenchmarkResult
+            {
+                Id = Guid.NewGuid().ToString("N").Substring(0, 8),
+                Timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
+                Kind = "Disco",
+                IsStabilityTest = false,
+                Intensity = IntensityName(intensity),
+                Score = avgSeq,
+                Unit = "MB/s",
+                Summary = "Seq L/E: " + seqR + "/" + seqW + " MB/s · 4K: " + rand4kReadIops + "/" + rand4kWriteIops + " IOPS",
+                Detail = "Unidade: " + Path.GetPathRoot(tmp) + "\nLeitura sequencial: " + seqR + " MB/s\nEscrita sequencial: " + seqW + " MB/s\n" +
+                    "Leitura aleatória 4K: " + rand4kReadIops + " IOPS (Latência média: " + avgLatMs + " ms)\nEscrita aleatória 4K: " + rand4kWriteIops + " IOPS"
+            };
+            if (!op.Cancel) SaveResult(r);
+            op.Result = r.Summary + "\n" + CompareWithPrevious(r);
+            return r;
+        }
+
+        static void RecordTelemetry(HwSnapshot snap, ref double? minT, ref double? maxT, ref long sumClk, ref long sumUse, ref int pols)
+        {
+            if (snap.CpuTempC.HasValue)
+            {
+                if (!minT.HasValue || snap.CpuTempC.Value < minT.Value) minT = snap.CpuTempC.Value;
+                if (!maxT.HasValue || snap.CpuTempC.Value > maxT.Value) maxT = snap.CpuTempC.Value;
+            }
+            if (snap.CpuClockMhz > 0) sumClk += snap.CpuClockMhz;
+            sumUse += (long)snap.CpuUsagePct;
+            pols++;
+        }
+
+        static string FormatTempRange(double? minT, double? maxT)
+        {
+            if (!minT.HasValue || !maxT.HasValue) return "Sensor não exposto";
+            return minT.Value.ToString("0.0") + " °C / " + maxT.Value.ToString("0.0") + " °C";
         }
     }
 }

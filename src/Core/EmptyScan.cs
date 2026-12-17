@@ -85,6 +85,8 @@ namespace WinFolderCleanerApp
             int n = 0;
             try
             {
+                // reverificação no momento de apagar: o que foi listado pode ter mudado (ou ter sido protegido) desde a busca
+                if (Guard.IsSystem(dir) || Guard.IsRoot(dir) || Protect.Blocks(dir) || Guard.IsLink(dir)) return 0;
                 foreach (string s in Directory.GetDirectories(dir))
                 {
                     try { if ((File.GetAttributes(s) & FileAttributes.ReparsePoint) != 0) continue; } catch { continue; }

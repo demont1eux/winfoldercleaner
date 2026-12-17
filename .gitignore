@@ -1,19 +1,18 @@
-﻿# OS
-Thumbs.db
-Desktop.ini
-.DS_Store
 
 # Logs/temp
-*.log
-*.tmp
-
 # Visual Studio / .NET 
+# arquivo temporário do build
+*.log
+*.suo
+*.tmp
+*.user
+.DS_Store
 .vs/
+Desktop.ini
+Thumbs.db
 bin/Debug/
 bin/Release/
-obj/
-*.user
-*.suo
-
-# arquivo temporário do build
 bin/WinFolderCleaner.novo.exe
+obj/
+out/
+﻿# OS

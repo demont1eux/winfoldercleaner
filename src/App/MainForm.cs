@@ -12,8 +12,8 @@ namespace WinFolderCleanerApp
     public class MainForm : Form
     {
         readonly Panel nav = new Panel(); readonly ProgressPanel progress = new ProgressPanel();
-        readonly FlatBtn[] tabs; readonly ListPage[] pages; readonly bool[] started = new bool[11];
-        readonly DateTime[] lastRefresh = new DateTime[11];
+        readonly FlatBtn[] tabs; readonly ListPage[] pages; readonly bool[] started = new bool[12];
+        readonly DateTime[] lastRefresh = new DateTime[12];
         readonly FolderPage folders, scanner;
         readonly CleanPage clean = new CleanPage();
         readonly StartupPage startup = new StartupPage();
@@ -22,6 +22,7 @@ namespace WinFolderCleanerApp
         readonly PcInfoPage pc = new PcInfoPage();
         readonly OptPage opt = new OptPage();
         readonly PerfPage perf = new PerfPage();
+        readonly HudPage hud = new HudPage();
         readonly HealthPage health = new HealthPage();
         readonly HistoryPage history = new HistoryPage();
         readonly FlatBtn btnUpdate;
@@ -35,12 +36,12 @@ namespace WinFolderCleanerApp
             BackColor = Theme.Bg; ForeColor = Theme.Text; Font = Theme.F(9.5f, FontStyle.Regular);
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(Theme.Px(1320), Theme.Px(800));
-            MinimumSize = new Size(Theme.Px(1160), Theme.Px(640));
+            ClientSize = new Size(Theme.Px(1340), Theme.Px(800));
+            MinimumSize = new Size(Theme.Px(1180), Theme.Px(640));
             initial = initialRoots;
 
             folders = new FolderPage(this, false); scanner = new FolderPage(this, true);
-            pages = new ListPage[] { folders, scanner, clean, startup, gpu, procs, pc, opt, perf, health, history };
+            pages = new ListPage[] { folders, scanner, clean, startup, gpu, procs, pc, opt, perf, hud, health, history };
 
             nav.BackColor = Theme.Panel; nav.Dock = DockStyle.Top; nav.Height = Theme.Px(54);
             nav.Paint += delegate(object s, PaintEventArgs pe)
@@ -49,51 +50,56 @@ namespace WinFolderCleanerApp
             };
 
             PictureBox pic = new PictureBox(); pic.BackColor = Theme.Panel; pic.SizeMode = PictureBoxSizeMode.StretchImage;
-            pic.SetBounds(Theme.Px(14), Theme.Px(16), Theme.Px(20), Theme.Px(20));
+            pic.SetBounds(Theme.Px(12), Theme.Px(16), Theme.Px(20), Theme.Px(20));
             try { if (Icon != null) pic.Image = Icon.ToBitmap(); } catch { }
             nav.Controls.Add(pic);
 
             Label logo = new Label();
             logo.Text = "WinFolderCleaner";
-            logo.Font = Theme.F(11.2f, FontStyle.Bold); logo.ForeColor = Theme.Text; logo.BackColor = Theme.Panel;
-            logo.SetBounds(Theme.Px(40), 0, Theme.Px(136), Theme.Px(53));
+            logo.Font = Theme.F(11f, FontStyle.Bold); logo.ForeColor = Theme.Text; logo.BackColor = Theme.Panel;
+            logo.SetBounds(Theme.Px(38), 0, Theme.Px(132), Theme.Px(53));
             logo.TextAlign = ContentAlignment.MiddleLeft;
             nav.Controls.Add(logo);
 
             Label verLbl = new Label();
             verLbl.Text = "v" + ver;
-            verLbl.Font = Theme.F(8.2f, FontStyle.Bold); verLbl.ForeColor = Theme.Accent; verLbl.BackColor = Theme.Panel;
-            verLbl.SetBounds(Theme.Px(176), Theme.Px(1), Theme.Px(46), Theme.Px(52));
+            verLbl.Font = Theme.F(8f, FontStyle.Bold); verLbl.ForeColor = Theme.Accent; verLbl.BackColor = Theme.Panel;
+            verLbl.SetBounds(Theme.Px(170), Theme.Px(1), Theme.Px(44), Theme.Px(52));
             verLbl.TextAlign = ContentAlignment.MiddleLeft;
             nav.Controls.Add(verLbl);
 
-            string[] names = new string[] { "Pastas", "Scanner", "Limpeza", "Inicialização", "GPU", "Processos", "Meu PC", "Otimização", "Desempenho", "Saúde", "Histórico" };
-            int[] icons = new int[] { Ico.Folder, Ico.Search, Ico.Sparkle, Ico.Power, Ico.Chip, Ico.Activity, Ico.Monitor, Ico.Sparkle, Ico.Activity, Ico.Shield, Ico.Sort };
+            string[] names = new string[] { "Pastas", "Scanner", "Limpeza", "Inicialização", "GPU", "Processos", "Meu PC", "Otimização", "Desempenho", "HUD", "Saúde", "Histórico" };
+            int[] icons = new int[] { Ico.Folder, Ico.Search, Ico.Sparkle, Ico.Power, Ico.Chip, Ico.Activity, Ico.Monitor, Ico.Sparkle, Ico.Activity, Ico.Monitor, Ico.Shield, Ico.Sort };
             tabs = new FlatBtn[names.Length];
-            int x = Theme.Px(224);
+            tabNatural = new int[names.Length];
+            tabIcons = icons;
+            int x = Theme.Px(216);
             for (int i = 0; i < names.Length; i++)
             {
                 int k = i;
                 FlatBtn b = new FlatBtn(names[i], 5, icons[i]);
-                b.Font = Theme.F(8.8f, FontStyle.Regular);
+                b.Font = Theme.F(8.6f, FontStyle.Regular);
                 b.Height = Theme.Px(38);
-                b.Width = Math.Max(Theme.Px(74), b.Measure() - Theme.Px(6));
+                b.Width = Math.Max(Theme.Px(64), b.Measure() - Theme.Px(9));
                 b.Location = new Point(x, Theme.Px(8));
                 x += b.Width + Theme.Px(2);
                 b.Click += delegate { ShowTab(k); };
                 tabs[i] = b;
+                tabNatural[i] = b.Width;
                 nav.Controls.Add(b);
             }
 
             btnUpdate = new FlatBtn("Atualizações", 0, Ico.Refresh);
-            btnUpdate.Font = Theme.F(8.4f, FontStyle.Regular);
+            btnUpdate.Font = Theme.F(8.3f, FontStyle.Regular);
             btnUpdate.Height = Theme.Px(30);
             btnUpdate.Width = Theme.Px(104);
             btnUpdate.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnUpdate.Location = new Point(ClientSize.Width - btnUpdate.Width - Theme.Px(12), Theme.Px(12));
-            btnUpdate.Tip = "Verificar atualizações no GitHub Releases";
-            btnUpdate.Click += delegate { OnUpdateClick(); };
+            btnUpdate.Location = new Point(ClientSize.Width - btnUpdate.Width - Theme.Px(10), Theme.Px(12));
+            btnUpdate.Tip = "Central de Atualizações e Changelog (GitHub)";
+            btnUpdate.Click += delegate { OpenUpdateCenter(); };
             nav.Controls.Add(btnUpdate);
+            nav.Resize += delegate { LayoutTabs(); };
+            LayoutTabs();
 
             foreach (ListPage p in pages) { p.Dock = DockStyle.Fill; p.Visible = false; Controls.Add(p); }
             progress.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
@@ -119,87 +125,95 @@ namespace WinFolderCleanerApp
                 Work.Post(this, delegate
                 {
                     latestUpdate = info;
-                    if (info != null && info.HasUpdate)
+                    if (info != null && info.HasUpdate && info.Latest != null && !Updater.IsSnoozed())
                     {
-                        btnUpdate.Text = "Nova v" + info.LatestVersion;
+                        btnUpdate.Text = "Nova v" + info.Latest.VersionStr;
                         btnUpdate.Style = 4;
                         btnUpdate.Width = Math.Max(Theme.Px(104), btnUpdate.Measure());
-                        btnUpdate.Location = new Point(ClientSize.Width - btnUpdate.Width - Theme.Px(12), Theme.Px(12));
+                        btnUpdate.Location = new Point(ClientSize.Width - btnUpdate.Width - Theme.Px(10), Theme.Px(12));
                         btnUpdate.Invalidate();
                     }
                 });
             });
         }
 
-        void OnUpdateClick()
+        void OpenUpdateCenter()
         {
-            if (latestUpdate != null && latestUpdate.HasUpdate)
+            if (latestUpdate == null)
+            {
+                btnUpdate.Enabled = false;
+                btnUpdate.Text = "Buscando...";
+                Updater.CheckAsync(true, delegate(UpdateInfo info)
+                {
+                    Work.Post(this, delegate
+                    {
+                        btnUpdate.Enabled = true;
+                        btnUpdate.Text = "Atualizações";
+                        latestUpdate = info;
+                        ShowUpdateDialog(info);
+                    });
+                });
+            }
+            else
             {
                 ShowUpdateDialog(latestUpdate);
-                return;
             }
-            btnUpdate.Enabled = false;
-            btnUpdate.Text = "Buscando...";
-            Updater.CheckAsync(true, delegate(UpdateInfo info)
-            {
-                Work.Post(this, delegate
-                {
-                    btnUpdate.Enabled = true;
-                    latestUpdate = info;
-                    if (info == null || info.Offline)
-                    {
-                        btnUpdate.Text = "Atualizações";
-                        MessageBox.Show(this, (info != null && info.Error != "" ? info.Error : "Sem conexão com o GitHub.") + "\n\nO programa continua funcionando normalmente offline.", "Atualizações", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        return;
-                    }
-                    if (info.HasUpdate)
-                    {
-                        btnUpdate.Text = "Nova v" + info.LatestVersion;
-                        btnUpdate.Style = 4;
-                        btnUpdate.Width = Math.Max(Theme.Px(104), btnUpdate.Measure());
-                        btnUpdate.Location = new Point(ClientSize.Width - btnUpdate.Width - Theme.Px(12), Theme.Px(12));
-                        ShowUpdateDialog(info);
-                    }
-                    else
-                    {
-                        btnUpdate.Text = "Atualizado";
-                        MessageBox.Show(this, "Você já está na versão mais recente (v" + Updater.CurrentVersion() + ").", "Atualizações", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    }
-                });
-            });
         }
 
         void ShowUpdateDialog(UpdateInfo info)
         {
-            string notes = string.IsNullOrEmpty(info.Notes) ? "Sem notas detalhadas nesta release." : info.Notes;
-            if (notes.Length > 1200) notes = notes.Substring(0, 1200) + "\n...";
-            string msg = "Nova versão disponível no GitHub!\n\n" +
-                "Versão instalada: v" + info.CurrentVersion + "\n" +
-                "Nova versão: v" + info.LatestVersion + (info.FileSize > 0 ? " (" + Fmt.Size(info.FileSize) + ")" : "") + "\n\n" +
-                "Novidades:\n" + notes + "\n\n" +
-                "Deseja baixar, verificar integridade e instalar agora?";
-
-            if (MessageBox.Show(this, msg, "Atualização do WinFolderCleaner", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes)
-                return;
-
-            if (string.IsNullOrEmpty(info.DownloadUrl))
+            using (UpdateDialog dlg = new UpdateDialog(info))
             {
-                if (!string.IsNullOrEmpty(info.PageUrl))
-                    try { Process.Start(new ProcessStartInfo(info.PageUrl) { UseShellExecute = true }); } catch { }
-                return;
+                if (dlg.ShowDialog(this) == DialogResult.OK && dlg.SelectedToInstall != null)
+                {
+                    ReleaseItem rel = dlg.SelectedToInstall;
+                    bool restart = false;
+                    Op op = new Op { Title = "Atualizando WinFolderCleaner", Cancellable = true };
+                    ProgressPanel.Go(op, delegate(Op o)
+                    {
+                        string res = Updater.DownloadAndInstall(rel, o);
+                        if (res == "::RESTART::") restart = true;
+                        else if (res != null) o.Error = res;
+                    }, delegate
+                    {
+                        if (restart) Application.Exit();
+                    });
+                }
             }
+        }
 
-            bool restart = false;
-            Op op = new Op { Title = "Atualizando WinFolderCleaner", Cancellable = true };
-            ProgressPanel.Go(op, delegate(Op o)
+        int[] tabNatural, tabIcons;
+
+        // As 12 abas não cabiam na largura mínima (a última ficava cortada por baixo do botão Atualizações):
+        // quando falta espaço, todas encolhem juntas (e a fonte diminui um pouco) em vez de estourar.
+        void LayoutTabs()
+        {
+            if (tabs == null || tabNatural == null || btnUpdate == null) return;
+            int x0 = Theme.Px(216), gap = Theme.Px(2);
+            int avail = nav.Width - x0 - btnUpdate.Width - Theme.Px(24);
+            int sum = 0; foreach (int w in tabNatural) sum += w + gap;
+            bool icons = sum <= avail;                       // sem espaço: tira os ícones antes de apertar o texto
+            int[] widths = new int[tabs.Length];
+            for (int i = 0; i < tabs.Length; i++)
             {
-                string res = Updater.DownloadAndInstall(info, o);
-                if (res == "::RESTART::") restart = true;
-                else if (res != null) o.Error = res;
-            }, delegate
+                tabs[i].Font = Theme.F(8.6f, FontStyle.Regular);
+                tabs[i].BtnIcon = icons ? tabIcons[i] : 0;
+                widths[i] = icons ? tabNatural[i] : Math.Max(Theme.Px(48), tabs[i].Measure() - Theme.Px(9));
+            }
+            int tot = 0; foreach (int w in widths) tot += w + gap;
+            if (tot > avail && avail > 0)
             {
-                if (restart) Application.Exit();
-            });
+                double scale = (double)avail / tot;
+                for (int i = 0; i < tabs.Length; i++) { tabs[i].Font = Theme.F(8.0f, FontStyle.Regular); widths[i] = Math.Max(Theme.Px(44), (int)(Math.Max(Theme.Px(48), tabs[i].Measure() - Theme.Px(9)) * Math.Min(1.0, scale * 1.05))); }
+            }
+            int x = x0;
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                tabs[i].Width = widths[i];
+                tabs[i].Location = new Point(x, Theme.Px(8));
+                tabs[i].Invalidate();
+                x += widths[i] + gap;
+            }
         }
 
         public void ShowTab(int i)
@@ -222,8 +236,9 @@ namespace WinFolderCleanerApp
                 case 6: if (first) pc.Load(); break;
                 case 7: if (first) opt.Load(); break;
                 case 8: if (first || stale) perf.Load(); break;
-                case 9: if (first) health.Load(); break;
-                case 10: if (first || stale) history.Load(); break;
+                case 9: if (first) hud.Load(); break;
+                case 10: if (first) health.Load(); break;
+                case 11: if (first || stale) history.Load(); break;
             }
         }
 

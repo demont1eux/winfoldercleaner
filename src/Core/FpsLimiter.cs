@@ -15,6 +15,44 @@ namespace WinFolderCleanerApp
         public int MonitorHz;
     }
 
+    // Leitura/escrita do perfil do RTSS (formato INI). A chave "Limit=" só vale dentro de [Framerate]:
+    // antes, a leitura aceitava qualquer "Limit=" do arquivo e a escrita só a de [Framerate] (inconsistente).
+    public static class RtssProfile
+    {
+        public static int ParseLimit(IList<string> lines)
+        {
+            bool inFramerate = false;
+            foreach (string raw in lines)
+            {
+                string t = raw.Trim();
+                if (t.StartsWith("[")) { inFramerate = t.Equals("[Framerate]", StringComparison.OrdinalIgnoreCase); continue; }
+                if (inFramerate && t.StartsWith("Limit=", StringComparison.OrdinalIgnoreCase))
+                {
+                    int v; if (int.TryParse(t.Substring(6).Trim(), out v)) return Math.Max(0, v);
+                    return 0;
+                }
+            }
+            return 0;
+        }
+
+        public static List<string> WithLimit(IList<string> lines, int fps)
+        {
+            List<string> r = new List<string>(lines);
+            string val = "Limit=" + Math.Max(0, fps);
+            bool inFramerate = false;
+            for (int i = 0; i < r.Count; i++)
+            {
+                string t = r[i].Trim();
+                if (t.StartsWith("[")) { inFramerate = t.Equals("[Framerate]", StringComparison.OrdinalIgnoreCase); continue; }
+                if (inFramerate && t.StartsWith("Limit=", StringComparison.OrdinalIgnoreCase)) { r[i] = val; return r; }
+            }
+            int idx = r.FindIndex(l => l.Trim().Equals("[Framerate]", StringComparison.OrdinalIgnoreCase));
+            if (idx >= 0) r.Insert(idx + 1, val);
+            else { r.Add("[Framerate]"); r.Add(val); }
+            return r;
+        }
+    }
+
     // Gerenciador seguro de limite de FPS:
     // Integra-se com o RivaTuner Statistics Server (RTSS) quando instalado (sem injetar DLLs próprias
     // que causariam conflito com anti-cheats) e lê a taxa de atualização nativa do monitor.
@@ -66,18 +104,7 @@ namespace WinFolderCleanerApp
             {
                 st.RtssInstalled = true;
                 st.RtssProfilePath = p;
-                try
-                {
-                    foreach (string line in File.ReadAllLines(p))
-                    {
-                        if (line.StartsWith("Limit=", StringComparison.OrdinalIgnoreCase))
-                        {
-                            int val;
-                            if (int.TryParse(line.Substring(6).Trim(), out val)) st.CurrentRtssLimit = val;
-                            break;
-                        }
-                    }
-                }
+                try { st.CurrentRtssLimit = RtssProfile.ParseLimit(File.ReadAllLines(p, Encoding.Default)); }
                 catch { }
             }
             return st;
@@ -91,26 +118,8 @@ namespace WinFolderCleanerApp
 
             try
             {
-                List<string> lines = new List<string>(File.ReadAllLines(st.RtssProfilePath, Encoding.Default));
                 int oldLimit = st.CurrentRtssLimit;
-                bool found = false, inFramerate = false;
-                for (int i = 0; i < lines.Count; i++)
-                {
-                    string t = lines[i].Trim();
-                    if (t.StartsWith("[")) inFramerate = t.Equals("[Framerate]", StringComparison.OrdinalIgnoreCase);
-                    if (inFramerate && t.StartsWith("Limit=", StringComparison.OrdinalIgnoreCase))
-                    {
-                        lines[i] = "Limit=" + Math.Max(0, fps);
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found)
-                {
-                    int idx = lines.FindIndex(l => l.Trim().Equals("[Framerate]", StringComparison.OrdinalIgnoreCase));
-                    if (idx >= 0) lines.Insert(idx + 1, "Limit=" + Math.Max(0, fps));
-                    else { lines.Add("[Framerate]"); lines.Add("Limit=" + Math.Max(0, fps)); }
-                }
+                List<string> lines = RtssProfile.WithLimit(File.ReadAllLines(st.RtssProfilePath, Encoding.Default), fps);
                 File.WriteAllLines(st.RtssProfilePath, lines.ToArray(), Encoding.Default);
                 HistoryLog.Add("Modo Gamer", "Limite de FPS (RTSS)", "Perfil Global RTSS", "Sucesso", oldLimit + " FPS", fps == 0 ? "Ilimitado" : fps + " FPS", false, "");
                 return null;

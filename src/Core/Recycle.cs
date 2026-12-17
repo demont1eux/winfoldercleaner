@@ -27,6 +27,7 @@ namespace WinFolderCleanerApp
             {
                 if (!Directory.Exists(path) && !File.Exists(path)) return null;
                 if (Guard.IsSystem(path) || Guard.IsRoot(path)) return "bloqueado: o Windows precisa desta pasta";
+                if (Protect.Blocks(path)) return "bloqueado: você protegeu esta pasta (ou algo dentro dela)";
                 if (!Ctx.IsWindows)
                 {
                     if (Directory.Exists(path)) Directory.Delete(path, true); else File.Delete(path);

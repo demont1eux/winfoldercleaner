@@ -49,7 +49,20 @@ namespace WinFolderCleanerApp
                 return f;
             }
         }
-        public static Font Mono(float pt) { try { return new Font("Consolas", pt, FontStyle.Regular, GraphicsUnit.Point); } catch { return F(pt, FontStyle.Regular); } }
+        public static Font Mono(float pt)
+        {
+            string key = "MONO|" + pt;
+            lock (fonts)
+            {
+                Font f;
+                if (!fonts.TryGetValue(key, out f))
+                {
+                    try { f = new Font("Consolas", pt, FontStyle.Regular, GraphicsUnit.Point); } catch { f = F(pt, FontStyle.Regular); }
+                    fonts[key] = f;
+                }
+                return f;
+            }
+        }
 
         public static Color BucketColor(Bucket b) { switch (b) { case Bucket.Useless: return Green; case Bucket.Review: return Amber; case Bucket.InUse: return Accent; default: return Red; } }
         public static string BucketName(Bucket b) { switch (b) { case Bucket.Useless: return "Pode apagar"; case Bucket.Review: return "Revisar"; case Bucket.InUse: return "Em uso"; default: return "Não mexa"; } }
@@ -76,13 +89,17 @@ namespace WinFolderCleanerApp
         }
         public static void Draw(Graphics g, string s, Font f, Color c, Rectangle r, StringAlignment h, StringAlignment v)
         {
-            if (r.Width <= 0 || r.Height <= 0) return;
-            using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap))
-            using (SolidBrush b = new SolidBrush(c))
+            if (g == null || f == null || r.Width <= 0 || r.Height <= 0) return;
+            try
             {
-                sf.Alignment = h; sf.LineAlignment = v; sf.Trimming = StringTrimming.EllipsisCharacter;
-                g.DrawString(s ?? "", f, b, r, sf);
+                using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap))
+                using (SolidBrush b = new SolidBrush(c))
+                {
+                    sf.Alignment = h; sf.LineAlignment = v; sf.Trimming = StringTrimming.EllipsisCharacter;
+                    g.DrawString(s ?? "", f, b, r, sf);
+                }
             }
+            catch { }
         }
         public static float Wrapped(Graphics g, string s, Font f, Color c, float x, float y, float w)
         {

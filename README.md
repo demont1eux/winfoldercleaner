@@ -5,6 +5,8 @@ Mostra o que está ocupando espaço no disco, explica o que cada pasta é (e se 
 
 ![Screenshot do WinFolderCleaner](docs/screenshot.png)
 
+> **Versão 2.2** — FPS real na HUD (ETW), HUD em processo independente, benchmark de GPU reescrito, diagnóstico de sensores e verificação de pastas mais rigorosa. Veja o [CHANGELOG](CHANGELOG.md). O FPS real precisa de administrador e deve ser validado no seu hardware: [docs/VALIDACAO-WINDOWS.md](docs/VALIDACAO-WINDOWS.md).
+
 ## O que o programa faz
 
 | Aba | Para que serve |
@@ -17,7 +19,8 @@ Mostra o que está ocupando espaço no disco, explica o que cada pasta é (e se 
 | **Processos** | Processos em segundo plano. |
 | **Meu PC** | Resumo de hardware e sistema. |
 | **Otimização** | Ajustes reversíveis, restauração de recursos (Widgets/Clima), Modo Gamer, Internet, Manutenção, Duplicados/Órfãos e Analisador GitHub. |
-| **Desempenho** | Monitoramento em tempo real (CPU, GPU, RAM, VRAM, temperaturas), benchmarks e teste de estabilidade com corte térmico. |
+| **Desempenho** | Monitoramento em tempo real (CPU, GPU, RAM, VRAM, temperaturas), benchmarks reais (Single/Multi CPU, OpenGL GPU, RAM latência/integridade, Disco 4K) e stress tests com corte em 90 °C. |
+| **HUD** | Aba exclusiva para sobreposição configurável em tela (estilo MSI Afterburner), prévia ao vivo, perfis salvos, arrastar livremente e limitador de FPS (RTSS). |
 | **Saúde** | PC Health Score (0 a 100) transparente, histórico de evolução, diagnóstico de drivers/logs e correções guiadas. |
 | **Histórico** | Central de histórico e reversão com comparação antes/depois e exportação CSV. |
 
@@ -37,7 +40,7 @@ Mais recursos:
 3. Veja o que mais ocupa espaço na aba **Pastas** e use **Scanner** para qualquer outra pasta.
 4. Marque o que quer remover e confirme.
 
-Parâmetros opcionais: `WinFolderCleaner.exe "C:\Pasta"` (já escaneia essa pasta) e `--tab N` (abre na aba N, de 0 a 10).
+Parâmetros opcionais: `WinFolderCleaner.exe "C:\Pasta"` (já escaneia essa pasta) e `--tab N` (abre na aba N, de 0 a 11).
 
 ## Requisitos
 

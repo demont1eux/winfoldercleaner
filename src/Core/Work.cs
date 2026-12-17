@@ -23,16 +23,61 @@ namespace WinFolderCleanerApp
             try { return AppPaths.File("erro.log"); } catch { return Path.Combine(Path.GetTempPath(), "WinFolderCleaner-erro.log"); }
         }
 
-        // só grava no log (usado quando a própria tela já mostra o erro)
-        public static void Log(Exception ex)
+        public static string AppLogPath()
+        {
+            try { return AppPaths.File("app.log"); } catch { return Path.Combine(Path.GetTempPath(), "WinFolderCleaner-app.log"); }
+        }
+
+        static void RotateIfLarge(string path)
         {
             try
             {
-                string path = LogPath();
-                Directory.CreateDirectory(Path.GetDirectoryName(path));
-                File.AppendAllText(path, DateTime.Now + "\r\n" + (ex == null ? "erro desconhecido" : ex.ToString()) + "\r\n\r\n");
+                FileInfo fi = new FileInfo(path);
+                if (fi.Exists && fi.Length > 1048576)
+                {
+                    string bak = path + ".old";
+                    if (File.Exists(bak)) File.Delete(bak);
+                    File.Move(path, bak);
+                }
             }
             catch { }
+        }
+
+        static readonly object logLock = new object();
+
+        public static void Info(string module, string operation, string message)
+        {
+            lock (logLock)
+            {
+                try
+                {
+                    string path = AppLogPath();
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    RotateIfLarge(path);
+                    File.AppendAllText(path, string.Format("[{0:yyyy-MM-dd HH:mm:ss}] [INFO] [{1}] {2} — {3}\r\n", DateTime.Now, module, operation, message));
+                }
+                catch { }
+            }
+        }
+
+        // só grava no log (usado quando a própria tela já mostra o erro ou em módulos em segundo plano)
+        public static void Log(Exception ex) { Log("Geral", "Operação", ex); }
+
+        public static void Log(string module, string operation, Exception ex)
+        {
+            lock (logLock)
+            {
+                try
+                {
+                    string path = LogPath();
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    RotateIfLarge(path);
+                    string line = string.Format("[{0:yyyy-MM-dd HH:mm:ss}] [ERROR] [{1}] {2}\r\n{3}\r\n\r\n",
+                        DateTime.Now, module, operation, ex == null ? "erro desconhecido" : ex.ToString());
+                    File.AppendAllText(path, line);
+                }
+                catch { }
+            }
         }
 
         public static void Report(Exception ex)

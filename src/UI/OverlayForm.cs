@@ -3,22 +3,46 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace WinFolderCleanerApp
 {
-    // Sobreposição (HUD) flutuante transparente e click-through (estilo MSI Afterburner).
-    // Nunca injeta DLL em jogos (100% seguro contra anti-cheats).
+    public class HudLine
+    {
+        public string Key = "";
+        public string Value = "";
+        public Color Color = Theme.Text;
+        public double[] Graph;   // frame times (ms) reais; quando preenchido a linha é desenhada como gráfico
+    }
+
+    // Sobreposição (HUD) flutuante transparente. Roda no processo próprio da HUD (HudHost), independente da janela principal.
+    // Modo normal: click-through (WS_EX_TRANSPARENT) sobre jogos/apps, sem injetar DLL.
+    // Modo desbloqueado: permite arrastar livremente para qualquer ponto da tela.
     public class OverlayForm : Form
     {
-        static OverlayForm instance;
-        public static bool IsActive { get { return instance != null && !instance.IsDisposed && instance.Visible; } }
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+        [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        const int GWL_EXSTYLE = -20;
+        const int WS_EX_TRANSPARENT = 0x20, WS_EX_LAYERED = 0x80000, WS_EX_TOPMOST = 0x8, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
+        static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOACTIVATE = 0x10;
 
         OverlayConfig cfg;
         HwSnapshot snap;
         FpsLimiterStatus fpsSt;
+        FpsReading fps = new FpsReading();
+        string fpsError = "";
+        DateTime lastRtss = DateTime.MinValue;
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
-        readonly List<KeyValuePair<string, KeyValuePair<string, Color>>> items = new List<KeyValuePair<string, KeyValuePair<string, Color>>>();
+        readonly List<HudLine> lines = new List<HudLine>();
+        readonly DateTime hudStart = DateTime.Now;
+        volatile bool busy;
+        bool dragging;
+        Point dragStart;
+
+        public event Action<HudStatus> StatusChanged;
 
         protected override bool ShowWithoutActivation { get { return true; } }
         protected override CreateParams CreateParams
@@ -26,76 +50,125 @@ namespace WinFolderCleanerApp
             get
             {
                 CreateParams cp = base.CreateParams;
-                cp.ExStyle |= 0x80000 | 0x20 | 0x08 | 0x80; // WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW
+                cp.ExStyle |= WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+                if (cfg == null || !cfg.UnlockedDrag) cp.ExStyle |= WS_EX_TRANSPARENT;
                 return cp;
             }
         }
 
-        public static void Toggle(OverlayConfig config)
+        public OverlayForm(OverlayConfig config)
         {
-            if (IsActive) { HideOverlay(); return; }
-            ShowOverlay(config);
-        }
-
-        public static void ShowOverlay(OverlayConfig config)
-        {
-            if (instance == null || instance.IsDisposed) instance = new OverlayForm();
-            instance.ApplyConfig(config ?? OverlayConfig.Load());
-            instance.Show();
-            instance.RefreshData();
-        }
-
-        public static void HideOverlay()
-        {
-            if (instance != null && !instance.IsDisposed)
-            {
-                instance.timer.Stop();
-                instance.Close();
-                instance.Dispose();
-            }
-            instance = null;
-        }
-
-        public static void UpdateIfActive(OverlayConfig config)
-        {
-            if (IsActive) instance.ApplyConfig(config);
-        }
-
-        OverlayForm()
-        {
+            cfg = config ?? OverlayConfig.Load();
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             TopMost = true;
             StartPosition = FormStartPosition.Manual;
-            BackColor = Color.FromArgb(12, 14, 20);
+            BackColor = Color.FromArgb(11, 13, 18);
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-            timer.Interval = 1000;
-            timer.Tick += delegate { RefreshData(); };
+            timer.Tick += delegate { Tick(); };
         }
+
+        public OverlayConfig Config { get { return cfg; } }
+        public bool NeedsFps(OverlayConfig c) { return c.ShowFps || c.ShowFpsLow || c.ShowFrameTime || c.ShowFrameGraph; }
 
         public void ApplyConfig(OverlayConfig c)
         {
+            bool needFpsBefore = cfg != null && NeedsFps(cfg);
             cfg = c;
-            Opacity = Math.Max(0.45, Math.Min(0.96, cfg.OpacityPct / 100.0));
-            timer.Start();
-            RefreshData();
+            cfg.Sanitize();
+            Opacity = cfg.OpacityPct / 100.0;
+            Cursor = cfg.UnlockedDrag ? Cursors.SizeAll : Cursors.Default;
+            ApplyClickThrough();
+            timer.Interval = cfg.RefreshMs;
+            if (NeedsFps(cfg)) StartFps(); else if (needFpsBefore) { FpsMonitor.Stop(); fps = new FpsReading(); }
+            if (!timer.Enabled) timer.Start();
+            Tick();
         }
 
-        void RefreshData()
+        // ocultar pausa a amostragem e a coleta de FPS (a HUD escondida não consome recursos)
+        public void SetShown(bool shown)
         {
+            if (shown) { Show(); ApplyConfig(cfg); }
+            else { timer.Stop(); try { FpsMonitor.Stop(); } catch { } fps = new FpsReading(); Hide(); }
+        }
+
+        void StartFps()
+        {
+            if (FpsMonitor.Running) { fpsError = ""; return; }
+            fpsError = FpsMonitor.Start() ?? "";
+        }
+
+        // alterna click-through sem recriar a janela
+        void ApplyClickThrough()
+        {
+            if (!IsHandleCreated) return;
+            int ex = GetWindowLong(Handle, GWL_EXSTYLE);
+            ex = cfg.UnlockedDrag ? (ex & ~WS_EX_TRANSPARENT) : (ex | WS_EX_TRANSPARENT);
+            SetWindowLong(Handle, GWL_EXSTYLE, ex);
+        }
+
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); ApplyClickThrough(); }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            timer.Stop();
+            try { FpsMonitor.Stop(); } catch { }
+            base.OnFormClosed(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (cfg != null && cfg.UnlockedDrag && e.Button == MouseButtons.Left) { dragging = true; dragStart = e.Location; }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (dragging && cfg != null && cfg.UnlockedDrag)
+            {
+                Location = new Point(Left + e.X - dragStart.X, Top + e.Y - dragStart.Y);
+                cfg.Corner = "Custom"; cfg.PosX = Left; cfg.PosY = Top;
+                cfg.MonitorIndex = Math.Max(0, Array.IndexOf(Screen.AllScreens, Screen.FromControl(this)));
+            }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (dragging && cfg != null) { dragging = false; cfg.Save(); }
+            base.OnMouseUp(e);
+        }
+
+        void Tick()
+        {
+            if (busy || cfg == null) return;
+            busy = true;
+            bool needFps = NeedsFps(cfg);
             Work.Run(delegate
             {
-                HwSnapshot s = HwMonitor.Capture(false);
-                FpsLimiterStatus f = FpsLimiter.GetStatus();
-                Work.Post(this, delegate
+                try
                 {
-                    if (IsDisposed) return;
-                    snap = s;
-                    fpsSt = f;
-                    BuildItems();
-                    ResizeAndPlace();
-                    Invalidate();
-                });
+                    HwSnapshot s = HwMonitor.Capture(false);
+                    FpsLimiterStatus f = fpsSt;
+                    if (f == null || (DateTime.Now - lastRtss).TotalSeconds > 5) { f = FpsLimiter.GetStatus(); lastRtss = DateTime.Now; }
+                    FpsReading r = needFps ? FpsMonitor.Read(120) : new FpsReading();
+                    Work.Post(this, delegate
+                    {
+                        busy = false;
+                        if (IsDisposed) return;
+                        snap = s; fpsSt = f; fps = r;
+                        BuildLines(cfg, snap, fpsSt, fps, fpsError, DateTime.Now - hudStart, lines);
+                        ResizeAndPlace();
+                        Invalidate();
+                        // mantém a HUD acima de janelas que se promovem a topmost depois dela
+                        try { SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } catch { }
+                        if (StatusChanged != null)
+                            StatusChanged(new HudStatus { FpsActive = FpsMonitor.Running, FpsError = fpsError, FpsValid = fps.Valid, Target = fps.Process,
+                                Fps = fps.Valid ? fps.Fps : 0, Low1Pct = fps.Valid ? fps.Low1PctFps : 0, AvgMs = fps.Valid ? fps.AvgFrameMs : 0, MaxMs = fps.Valid ? fps.MaxFrameMs : 0,
+                                Graph = fps.Valid ? fps.RecentFrameMs : new double[0] });
+                    });
+                }
+                catch (Exception ex) { busy = false; Crash.Log("HUD", "Tick", ex); }
             });
         }
 
@@ -107,151 +180,239 @@ namespace WinFolderCleanerApp
             return Theme.Green;
         }
 
-        void BuildItems()
+        public static Color FpsColor(double fps)
         {
-            items.Clear();
-            if (cfg == null || snap == null) return;
-            Color acc = cfg.AccentColor();
+            if (fps >= 55) return Theme.Green;
+            if (fps >= 30) return Theme.Amber;
+            return Theme.Red;
+        }
 
-            if (cfg.ShowRefreshFps)
+        public static string FpsUnavailableText(string fpsError)
+        {
+            if (!string.IsNullOrEmpty(fpsError))
+                return fpsError.IndexOf("administrador", StringComparison.OrdinalIgnoreCase) >= 0 || fpsError.IndexOf("permiss", StringComparison.OrdinalIgnoreCase) >= 0 ? "N/D (requer admin)" : "N/D (indisponível)";
+            return "N/D (sem jogo ativo)";
+        }
+
+        // Monta as linhas da HUD. FPS, 1% low e frame time só aparecem com número quando existe medição real;
+        // sem medição o texto é "N/D" com o motivo — nunca um valor estimado a partir da taxa do monitor.
+        public static void BuildLines(OverlayConfig cfg, HwSnapshot snap, FpsLimiterStatus fpsSt, FpsReading fps, string fpsError, TimeSpan uptime, List<HudLine> outLines)
+        {
+            outLines.Clear();
+            if (cfg == null) return;
+            Color acc = cfg.AccentColor();
+            bool ok = fps != null && fps.Valid;
+
+            if (cfg.ShowFps)
             {
-                string fpsVal = (fpsSt != null && fpsSt.RtssInstalled && fpsSt.CurrentRtssLimit > 0)
-                    ? fpsSt.CurrentRtssLimit + " FPS (RTSS) / " + fpsSt.MonitorHz + " Hz"
-                    : (fpsSt != null ? fpsSt.MonitorHz + " Hz" : "60 Hz");
-                items.Add(new KeyValuePair<string, KeyValuePair<string, Color>>("TELA", new KeyValuePair<string, Color>(fpsVal, acc)));
+                if (ok)
+                    outLines.Add(new HudLine { Key = "FPS", Value = fps.Fps.ToString("0") + (cfg.ShowTarget && fps.Process != "" ? " · " + fps.Process : ""), Color = FpsColor(fps.Fps) });
+                else
+                    outLines.Add(new HudLine { Key = "FPS", Value = FpsUnavailableText(fpsError), Color = Theme.Muted });
             }
-            if (cfg.ShowGpu)
+            if (cfg.ShowFpsLow)
+                outLines.Add(new HudLine { Key = "1% LOW", Value = ok && fps.Low1PctFps > 0 ? fps.Low1PctFps.ToString("0") : "N/D", Color = ok && fps.Low1PctFps > 0 ? FpsColor(fps.Low1PctFps) : Theme.Muted });
+            if (cfg.ShowFrameTime)
+                outLines.Add(new HudLine { Key = "FRAME", Value = ok && fps.AvgFrameMs > 0 ? fps.AvgFrameMs.ToString("0.0") + " ms (máx " + fps.MaxFrameMs.ToString("0") + ")" : "N/D", Color = ok ? Theme.Text : Theme.Muted });
+            if (cfg.ShowFrameGraph && !cfg.Horizontal)
+                outLines.Add(new HudLine { Key = "", Value = "", Graph = ok ? fps.RecentFrameMs : new double[0] });
+            if (cfg.ShowRefreshFps && fpsSt != null)
+                outLines.Add(new HudLine { Key = "TELA", Value = fpsSt.MonitorHz + " Hz" + (fpsSt.RtssInstalled && fpsSt.CurrentRtssLimit > 0 ? " · limite " + fpsSt.CurrentRtssLimit : ""), Color = acc });
+
+            if (snap == null) return;
+
+            if (cfg.ShowGpu || cfg.ShowGpuTemp || cfg.ShowGpuClock)
             {
-                string g = snap.GpuUsagePct.HasValue ? snap.GpuUsagePct.Value.ToString("0") + "%" : "N/D";
-                if (cfg.ShowGpuTemp && snap.GpuTempC.HasValue) g += " · " + snap.GpuTempC.Value.ToString("0") + "°C";
-                items.Add(new KeyValuePair<string, KeyValuePair<string, Color>>("GPU", new KeyValuePair<string, Color>(g, TempColor(snap.GpuTempC, acc))));
-            }
-            else if (cfg.ShowGpuTemp && snap.GpuTempC.HasValue)
-            {
-                items.Add(new KeyValuePair<string, KeyValuePair<string, Color>>("GPU °C", new KeyValuePair<string, Color>(snap.GpuTempC.Value.ToString("0") + "°C", TempColor(snap.GpuTempC, acc))));
+                List<string> parts = new List<string>();
+                if (cfg.ShowGpu) parts.Add(snap.GpuUsagePct.HasValue ? snap.GpuUsagePct.Value.ToString("0") + "%" : "N/D");
+                if (cfg.ShowGpuClock && snap.GpuClockMhz > 0) parts.Add(snap.GpuClockMhz + " MHz");
+                if (cfg.ShowGpuTemp && snap.GpuTempC.HasValue) parts.Add(snap.GpuTempC.Value.ToString("0") + "°C");
+                if (parts.Count > 0)
+                    outLines.Add(new HudLine { Key = "GPU", Value = string.Join(" · ", parts.ToArray()), Color = TempColor(snap.GpuTempC, acc) });
             }
 
             if (cfg.ShowVram && snap.VramTotalBytes > 0)
-            {
-                string v = Fmt.Size(snap.VramUsedBytes) + " / " + Fmt.Size(snap.VramTotalBytes);
-                items.Add(new KeyValuePair<string, KeyValuePair<string, Color>>("VRAM", new KeyValuePair<string, Color>(v, Theme.Text)));
-            }
+                outLines.Add(new HudLine { Key = "VRAM", Value = Fmt.Size(snap.VramUsedBytes) + " / " + Fmt.Size(snap.VramTotalBytes), Color = Theme.Text });
 
-            if (cfg.ShowCpu)
+            if (cfg.ShowCpu || cfg.ShowCpuTemp || cfg.ShowCpuClock)
             {
-                string c = snap.CpuUsagePct.ToString("0") + "%";
-                if (cfg.ShowCpuClock && snap.CpuClockMhz > 0) c += " · " + snap.CpuClockMhz + "MHz";
-                if (cfg.ShowCpuTemp && snap.CpuTempC.HasValue) c += " · " + snap.CpuTempC.Value.ToString("0") + "°C";
-                items.Add(new KeyValuePair<string, KeyValuePair<string, Color>>("CPU", new KeyValuePair<string, Color>(c, TempColor(snap.CpuTempC, acc))));
-            }
-            else if (cfg.ShowCpuTemp && snap.CpuTempC.HasValue)
-            {
-                items.Add(new KeyValuePair<string, KeyValuePair<string, Color>>("CPU °C", new KeyValuePair<string, Color>(snap.CpuTempC.Value.ToString("0") + "°C", TempColor(snap.CpuTempC, acc))));
+                List<string> parts = new List<string>();
+                if (cfg.ShowCpu) parts.Add(snap.CpuUsagePct.ToString("0") + "%");
+                if (cfg.ShowCpuClock && snap.CpuClockMhz > 0) parts.Add(snap.CpuClockMhz + " MHz");
+                if (cfg.ShowCpuTemp && snap.CpuTempC.HasValue) parts.Add(snap.CpuTempC.Value.ToString("0") + "°C");
+                if (parts.Count > 0)
+                    outLines.Add(new HudLine { Key = "CPU", Value = string.Join(" · ", parts.ToArray()), Color = TempColor(snap.CpuTempC, acc) });
             }
 
             if (cfg.ShowRam)
-            {
-                items.Add(new KeyValuePair<string, KeyValuePair<string, Color>>("RAM", new KeyValuePair<string, Color>(Fmt.Size(snap.RamUsedBytes) + " (" + snap.RamUsagePct + "%)", snap.RamUsagePct >= 88 ? Theme.Red : Theme.Text)));
-            }
+                outLines.Add(new HudLine { Key = "RAM", Value = Fmt.Size(snap.RamUsedBytes) + " (" + snap.RamUsagePct + "%)", Color = snap.RamUsagePct >= 88 ? Theme.Red : Theme.Text });
 
             if (cfg.ShowDiskTemp)
             {
                 foreach (DiskTempInfo d in snap.Disks)
-                {
                     if (d.TempC.HasValue)
                     {
-                        items.Add(new KeyValuePair<string, KeyValuePair<string, Color>>("SSD", new KeyValuePair<string, Color>(d.TempC.Value.ToString("0") + "°C", TempColor(d.TempC, Theme.Green))));
+                        outLines.Add(new HudLine { Key = "SSD", Value = d.TempC.Value.ToString("0") + "°C", Color = TempColor(d.TempC, Theme.Green) });
                         break;
                     }
-                }
             }
 
+            if (cfg.ShowUptime)
+                outLines.Add(new HudLine { Key = "TEMPO", Value = string.Format("{0:00}:{1:00}:{2:00}", (int)uptime.TotalHours, uptime.Minutes, uptime.Seconds), Color = Theme.Muted });
+
             if (cfg.ShowClock)
-                items.Add(new KeyValuePair<string, KeyValuePair<string, Color>>("HORA", new KeyValuePair<string, Color>(DateTime.Now.ToString("HH:mm:ss"), Theme.Muted)));
+                outLines.Add(new HudLine { Key = "HORA", Value = DateTime.Now.ToString("HH:mm:ss"), Color = Theme.Muted });
+        }
+
+        Screen TargetScreen()
+        {
+            Screen[] all = Screen.AllScreens;
+            if (cfg != null && cfg.MonitorIndex > 0 && cfg.MonitorIndex < all.Length) return all[cfg.MonitorIndex];
+            return Screen.PrimaryScreen;
         }
 
         void ResizeAndPlace()
         {
             if (cfg == null) return;
-            float fs = Math.Max(8.5f, Math.Min(15f, cfg.FontSize));
-            int pad = Theme.Px(10);
-            int rowH = (int)(fs * 2.1f);
-            int w, h;
+            Size sz = MeasureHudSize(this, cfg, lines);
+            Size = sz;
+            if (dragging) return;
 
-            if (cfg.Horizontal)
+            Rectangle area = TargetScreen().WorkingArea;
+            if (cfg.Corner == "Custom")
             {
-                using (Graphics g = CreateGraphics())
-                using (Font f = Theme.Mono(fs))
-                {
-                    int totW = pad * 2;
-                    foreach (var it in items)
-                    {
-                        string s = it.Key + " " + it.Value.Key + "   ";
-                        totW += (int)Math.Ceiling(g.MeasureString(s, f).Width);
-                    }
-                    w = Math.Max(Theme.Px(220), totW);
-                }
-                h = rowH + pad;
-            }
-            else
-            {
-                w = Theme.Px((int)(210 + (fs - 9) * 18));
-                h = Math.Max(Theme.Px(40), pad * 2 + items.Count * rowH);
+                int cx = Math.Max(area.Left, Math.Min(area.Right - sz.Width, cfg.PosX));
+                int cy = Math.Max(area.Top, Math.Min(area.Bottom - sz.Height, cfg.PosY));
+                Location = new Point(cx, cy);
+                return;
             }
 
-            Size = new Size(w, h);
-            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
             int m = Theme.Px(14);
-            int x = (cfg.Corner == "TopRight" || cfg.Corner == "BottomRight") ? wa.Right - w - m : wa.Left + m;
-            int y = (cfg.Corner == "BottomLeft" || cfg.Corner == "BottomRight") ? wa.Bottom - h - m : wa.Top + m;
+            int x = (cfg.Corner == "TopRight" || cfg.Corner == "BottomRight") ? area.Right - sz.Width - m : area.Left + m;
+            int y = (cfg.Corner == "BottomLeft" || cfg.Corner == "BottomRight") ? area.Bottom - sz.Height - m : area.Top + m;
             Location = new Point(x, y);
         }
 
-        protected override void OnPaint(PaintEventArgs e)
+        public static Size MeasureHudSize(Control c, OverlayConfig cfg, List<HudLine> lines)
         {
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            g.Clear(BackColor);
-            if (cfg == null) return;
+            float fs = Math.Max(8f, Math.Min(16f, cfg.FontSize));
+            int pad = Theme.Px(Math.Max(4, cfg.Padding));
+            int sp = Theme.Px(Math.Max(0, cfg.Spacing));
+            int rowH = (int)(fs * 1.9f) + sp;
 
-            Color acc = cfg.AccentColor();
-            using (Pen border = new Pen(Color.FromArgb(90, acc), 1f))
-                g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
-
-            float fs = Math.Max(8.5f, Math.Min(15f, cfg.FontSize));
-            int pad = Theme.Px(10);
-            int rowH = (int)(fs * 2.1f);
-
-            using (Font fKey = Theme.F(fs - 1f, FontStyle.Bold))
-            using (Font fVal = Theme.Mono(fs))
+            if (cfg.Horizontal)
             {
+                int totW = pad * 2;
+                try
+                {
+                    using (Graphics g = c.CreateGraphics())
+                    {
+                        Font fVal = cfg.FontFamily == "Segoe UI" ? Theme.F(fs, FontStyle.Regular) : Theme.Mono(fs);
+                        foreach (HudLine it in lines)
+                        {
+                            if (it.Graph != null) continue;
+                            string s = it.Key + " " + it.Value + "   ";
+                            totW += (int)Math.Ceiling(g.MeasureString(s, fVal).Width);
+                        }
+                    }
+                }
+                catch { totW = Theme.Px(420); }
+                return new Size(Math.Max(Theme.Px(220), totW), rowH + pad);
+            }
+            else
+            {
+                int w = Theme.Px((int)(230 + (fs - 9) * 20));
+                int h = pad * 2;
+                foreach (HudLine it in lines) h += it.Graph != null ? GraphHeight(rowH) : rowH;
+                return new Size(w, Math.Max(Theme.Px(36), h));
+            }
+        }
+
+        static int GraphHeight(int rowH) { return (int)(rowH * 2.2f); }
+
+        static void PaintGraph(Graphics g, Rectangle r, double[] ms, Color acc)
+        {
+            using (SolidBrush bg = new SolidBrush(Color.FromArgb(40, acc))) g.FillRectangle(bg, r);
+            if (ms == null || ms.Length < 2) return;
+            double max = 0; foreach (double v in ms) if (v > max) max = v;
+            double scale = Math.Max(33.3, Math.Min(100.0, max));       // escala 0..máx (mínimo 33 ms) — picos acima de 100 ms são cortados
+            PointF[] pts = new PointF[ms.Length];
+            for (int i = 0; i < ms.Length; i++)
+            {
+                float x = r.X + (float)i / (ms.Length - 1) * (r.Width - 1);
+                float y = r.Bottom - 1 - (float)(Math.Min(ms[i], scale) / scale) * (r.Height - 2);
+                pts[i] = new PointF(x, y);
+            }
+            using (Pen refPen = new Pen(Color.FromArgb(70, 255, 255, 255)) { DashStyle = DashStyle.Dot })
+            {
+                float y60 = r.Bottom - 1 - (float)(16.7 / scale) * (r.Height - 2);   // linha de 60 FPS (16,7 ms)
+                g.DrawLine(refPen, r.X, y60, r.Right, y60);
+            }
+            using (Pen p = new Pen(acc, 1.4f)) g.DrawLines(p, pts);
+        }
+
+        public static void PaintHud(Graphics g, Rectangle bounds, OverlayConfig cfg, List<HudLine> lines)
+        {
+            if (g == null || cfg == null) return;
+            try
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                Color acc = cfg.AccentColor();
+
+                Theme.FillRound(g, new Rectangle(bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1), Theme.Px(6), Color.FromArgb(14, 17, 24), Color.FromArgb(110, acc));
+
+                float fs = Math.Max(8f, Math.Min(16f, cfg.FontSize));
+                int pad = Theme.Px(Math.Max(4, cfg.Padding));
+                int sp = Theme.Px(Math.Max(0, cfg.Spacing));
+                int rowH = (int)(fs * 1.9f) + sp;
+
+                // IMPORTANTE: nunca usar 'using' em fontes cacheadas de Theme.F / Theme.Mono!
+                Font fKey = Theme.F(Math.Max(7.5f, fs - 1f), FontStyle.Bold);
+                Font fVal = cfg.FontFamily == "Segoe UI" ? Theme.F(fs, FontStyle.Bold) : Theme.Mono(fs);
+
                 if (cfg.Horizontal)
                 {
-                    int x = pad;
-                    int y = (Height - rowH) / 2;
-                    foreach (var it in items)
+                    int x = bounds.X + pad;
+                    int y = bounds.Y + (bounds.Height - rowH) / 2;
+                    foreach (HudLine it in lines)
                     {
+                        if (it.Graph != null) continue;
                         string kTxt = it.Key + " ";
-                        string vTxt = it.Value.Key + "   ";
+                        string vTxt = it.Value + "   ";
                         int kw = (int)Math.Ceiling(g.MeasureString(kTxt, fKey).Width);
                         int vw = (int)Math.Ceiling(g.MeasureString(vTxt, fVal).Width);
                         Theme.Draw(g, kTxt, fKey, acc, new Rectangle(x, y, kw + 4, rowH), StringAlignment.Near, StringAlignment.Center);
-                        Theme.Draw(g, vTxt, fVal, it.Value.Value, new Rectangle(x + kw, y, vw + 4, rowH), StringAlignment.Near, StringAlignment.Center);
+                        Theme.Draw(g, vTxt, fVal, it.Color, new Rectangle(x + kw, y, vw + 4, rowH), StringAlignment.Near, StringAlignment.Center);
                         x += kw + vw;
                     }
                 }
                 else
                 {
-                    int y = pad;
-                    foreach (var it in items)
+                    int y = bounds.Y + pad;
+                    int keyW = Theme.Px(74);
+                    foreach (HudLine it in lines)
                     {
-                        Theme.Draw(g, it.Key, fKey, acc, new Rectangle(pad, y, Theme.Px(68), rowH), StringAlignment.Near, StringAlignment.Center);
-                        Theme.Draw(g, it.Value.Key, fVal, it.Value.Value, new Rectangle(pad + Theme.Px(66), y, Width - pad * 2 - Theme.Px(66), rowH), StringAlignment.Far, StringAlignment.Center);
+                        if (it.Graph != null)
+                        {
+                            int gh = GraphHeight(rowH);
+                            PaintGraph(g, new Rectangle(bounds.X + pad, y + 2, bounds.Width - pad * 2, gh - 4), it.Graph, acc);
+                            y += gh;
+                            continue;
+                        }
+                        Theme.Draw(g, it.Key, fKey, acc, new Rectangle(bounds.X + pad, y, keyW, rowH), StringAlignment.Near, StringAlignment.Center);
+                        Theme.Draw(g, it.Value, fVal, it.Color, new Rectangle(bounds.X + pad + keyW, y, Math.Max(20, bounds.Width - pad * 2 - keyW), rowH), StringAlignment.Far, StringAlignment.Center);
                         y += rowH;
                     }
                 }
             }
+            catch (Exception ex) { Crash.Log("HUD", "PaintHud", ex); }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.Clear(BackColor);
+            PaintHud(e.Graphics, new Rectangle(0, 0, Width, Height), cfg, lines);
         }
     }
 }

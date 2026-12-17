@@ -1,5 +1,28 @@
 ﻿# Changelog
 
+## 2.2.0
+
+**FPS e HUD**
+- **FPS real.** Antes, o "FPS" da HUD era a taxa de atualização do monitor (ou o limite do RTSS) e o "FRAME" era `1000/Hz`: números que não eram medidos. Agora o FPS vem dos eventos `Present` do DXGI/D3D9 via ETW (mesmo princípio do PresentMon, sem injetar DLL em jogos), com **1% low**, frame time médio/pior quadro e gráfico de frame time. Sem medição a HUD mostra `N/D` e o motivo (ex.: `requer admin`), nunca um valor estimado. A taxa do monitor continua disponível como item separado, rotulado **TELA**.
+- **HUD independente.** A HUD roda em processo próprio (`WinFolderCleaner.exe --hud`), com ícone na bandeja, atalho global configurável (padrão `Ctrl+Alt+F10`), escolha de monitor, intervalo de atualização (250 ms a 2 s), início opcional com o Windows (com opção administrador via Tarefa Agendada) e sobrevive ao fechamento da janela principal. Alterações na aba HUD são aplicadas ao vivo (o processo observa o `overlay.json`, gravado de forma atômica).
+- Configurações da HUD da 2.1 são migradas automaticamente. O diálogo antigo `OverlayDialog` (duplicado e sem uso) foi removido.
+- Limitador RTSS: a leitura do limite agora só considera a chave `Limit=` da seção `[Framerate]` (leitura e escrita eram inconsistentes).
+
+**Benchmark e diagnóstico de hardware**
+- **Benchmark de GPU reescrito.** O tempo de telemetria entrava no divisor do FPS (resultado subestimado) e a cena antiga media o custo de ~10 mil chamadas P/Invoke por quadro, não a GPU. Agora: vertex arrays + blending (1 chamada de desenho por quadro), `glFinish` por quadro, V-Sync desativado quando possível, aviso quando o resultado ficou preso ao V-Sync, **1% low** por quadro e recusa de renderizador por software (antes caía para GDI+ e mostrava um número como se fosse da GPU). Resultados da 2.1 não são comparáveis e não entram na comparação com o anterior.
+- **Diagnóstico de hardware** (Desempenho > Benchmarks): lista cada sensor com valor, fonte e, quando indisponível, o motivo real.
+- Monitor de hardware reescrito: contadores PDH persistentes (o uso da GPU ficava sempre em 0% porque o contador era recriado a cada leitura), uso de GPU como o Gerenciador de Tarefas (3D/Compute por adaptador), **VRAM acima de 4 GB** lida do registro (WMI limitava a 32 bits), temperatura de disco via `MSFT_StorageReliabilityCounter` (a consulta anterior era inválida e zerava a lista), clock da CPU real (frequência base × % Performance), temperatura de CPU/GPU também via LibreHardwareMonitor/OpenHardwareMonitor quando abertos, `nvidia-smi` com timeout e acesso serializado entre HUD, Desempenho e benchmarks. Sensor indisponível = `N/D`, nunca `0`.
+
+**Verificação de pastas**
+- Uma pasta só é "vazia / pode apagar" se foi lida por inteiro. Pastas com acesso negado, com atalhos/junções/arquivos de nuvem não contados, ou ainda não medidas passam a ir para **Revisar**. Antes eram classificadas como vazias.
+- A exclusão de pastas vazias e a Lixeira reverificam proteção do sistema, proteção do usuário e atalhos no momento de apagar (defesa em profundidade além do filtro da tela).
+
+**Interface**
+- Barra de abas não estoura mais na largura mínima (remove ícones e ajusta antes de cortar texto). Aba HUD: faixa vazia cobrindo o topo das opções, controles deslizantes sobrepondo títulos e botões cortados corrigidos.
+
+**Qualidade**
+- Suíte de testes automatizados (`scripts/test.sh` e `scripts/test.ps1`) compilada junto com o código real; `scripts/build-mono.sh` para compilar em Linux/CI.
+
 ## 2.1.0
 
 - **Stress Máximo Seguro de CPU e GPU**: novos testes dedicados na aba **Desempenho** para levar CPU (todos os núcleos) e GPU (renderização OpenGL 3D em hardware) ao máximo com **corte térmico automático em 90 °C** e monitoramento de clock, uso e temperatura.
