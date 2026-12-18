@@ -99,5 +99,102 @@ namespace WinFolderCleanerApp
             }
             return failed;
         }
+
+        // ---------------- Perfis individuais de jogos, detecção automática e sessões ----------------
+        public class GameProfile
+        {
+            public string Name = "", Exe = "", HudPreset = "Completa";
+            public bool CloseBgApps = true, HighPerfPower = true;
+            public int TargetFps;
+        }
+
+        public class GameSession
+        {
+            public string GameName = "", Exe = "", StartedAt = "";
+            public int DurationSec;
+            public double AvgCpuPct, PeakCpuTempC, PeakGpuTempC;
+            public int PeakRamPct;
+            public long PeakVramBytes;
+        }
+
+        public class DetectedGame
+        {
+            public string Name = "", Exe = "", Path = "";
+            public long MemBytes, VramBytes;
+            public bool HasProfile;
+        }
+
+        static string ProfilesPath() { return AppPaths.File("game-profiles.json"); }
+        static string SessionsPath() { return AppPaths.File("game-sessions.json"); }
+
+        public static List<GameProfile> LoadProfiles()
+        {
+            try
+            {
+                string f = ProfilesPath();
+                if (!File.Exists(f)) return new List<GameProfile>();
+                return new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<List<GameProfile>>(File.ReadAllText(f)) ?? new List<GameProfile>();
+            }
+            catch { return new List<GameProfile>(); }
+        }
+
+        public static void SaveProfile(GameProfile p)
+        {
+            if (p == null || string.IsNullOrWhiteSpace(p.Exe)) return;
+            List<GameProfile> list = LoadProfiles();
+            list.RemoveAll(x => string.Equals(x.Exe, p.Exe, StringComparison.OrdinalIgnoreCase));
+            list.Insert(0, p);
+            string f = ProfilesPath();
+            Directory.CreateDirectory(Path.GetDirectoryName(f));
+            File.WriteAllText(f, new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(list));
+        }
+
+        public static List<GameSession> LoadSessions()
+        {
+            try
+            {
+                string f = SessionsPath();
+                if (!File.Exists(f)) return new List<GameSession>();
+                return new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<List<GameSession>>(File.ReadAllText(f)) ?? new List<GameSession>();
+            }
+            catch { return new List<GameSession>(); }
+        }
+
+        public static void RecordSession(GameSession s)
+        {
+            if (s == null) return;
+            List<GameSession> list = LoadSessions();
+            list.Insert(0, s);
+            if (list.Count > 50) list = list.Take(50).ToList();
+            string f = SessionsPath();
+            Directory.CreateDirectory(Path.GetDirectoryName(f));
+            File.WriteAllText(f, new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(list));
+        }
+
+        public static List<DetectedGame> DetectRunningGames()
+        {
+            List<DetectedGame> res = new List<DetectedGame>();
+            List<GameProfile> profs = LoadProfiles();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (GpuRow g in SysInfo.Gpu())
+                {
+                    if (!g.Running || g.Category != "game") continue;
+                    string exe = Path.GetFileNameWithoutExtension(g.Name);
+                    if (string.IsNullOrEmpty(exe) || !seen.Add(exe)) continue;
+                    res.Add(new DetectedGame
+                    {
+                        Name = string.IsNullOrEmpty(g.Desc) ? exe : g.Desc,
+                        Exe = exe,
+                        Path = g.Path,
+                        VramBytes = g.Vram,
+                        HasProfile = profs.Any(p => string.Equals(p.Exe, exe, StringComparison.OrdinalIgnoreCase))
+                    });
+                }
+            }
+            catch { }
+            return res;
+        }
     }
 }

@@ -38,6 +38,7 @@ namespace WinFolderCleanerApp
         // v2.3
         public bool ShowCoreBars, ShowCoreList, ShowCoreTemp;     // por thread lógica (uso/clock) e por núcleo físico (temperatura)
         public bool ShowGpuPower, ShowGpuFan, ShowNet, ShowDiskActivity;
+        public string MetricOrder = "FPS,GPU,VRAM,CPU,RAM,DISCO,REDE,SSD,TEMPO,HORA";
         public bool NeedsDetail() { return ShowCoreBars || ShowCoreList || ShowCoreTemp || ShowGpuPower || ShowGpuFan || ShowNet || ShowDiskActivity; }
 
         static string FilePath() { return AppPaths.File("overlay.json"); }
