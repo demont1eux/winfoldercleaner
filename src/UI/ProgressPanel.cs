@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace WinFolderCleanerApp
@@ -64,40 +65,91 @@ namespace WinFolderCleanerApp
             if (w < 64 || h < 64) return;
             try
             {
-                using (Bitmap full = new Bitmap(w, h))
+                using (Bitmap full = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
                 {
                     Parent.DrawToBitmap(full, new Rectangle(0, 0, w, h));
-                    int sw = Math.Max(48, w / 4), sh = Math.Max(36, h / 4);
-                    Bitmap cur = new Bitmap(sw, sh);
-                    using (Graphics gs = Graphics.FromImage(cur))
+                    int sw = Math.Max(64, w / 2), sh = Math.Max(48, h / 2);
+                    Bitmap bmp = new Bitmap(sw, sh, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                    using (Graphics gs = Graphics.FromImage(bmp))
                     {
-                        gs.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        gs.InterpolationMode = InterpolationMode.Bilinear;
                         gs.DrawImage(full, new Rectangle(0, 0, sw, sh), new Rectangle(0, 0, w, h), GraphicsUnit.Pixel);
                     }
-                    // Blur multi-passagem suave (downscale progressivo + upscale bicúbico) sem aspecto pixelado
-                    int[] steps = { 2, 2 };
-                    foreach (int div in steps)
-                    {
-                        int nw = Math.Max(24, cur.Width / div), nh = Math.Max(18, cur.Height / div);
-                        Bitmap next = new Bitmap(nw, nh);
-                        using (Graphics gn = Graphics.FromImage(next))
-                        {
-                            gn.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                            gn.DrawImage(cur, new Rectangle(0, 0, nw, nh));
-                        }
-                        cur.Dispose();
-                        cur = next;
-                    }
-                    blurBg = new Bitmap(sw, sh);
-                    using (Graphics gm = Graphics.FromImage(blurBg))
-                    {
-                        gm.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        gm.DrawImage(cur, new Rectangle(0, 0, sw, sh));
-                    }
-                    cur.Dispose();
+                    // Box-blur separável em 2 passagens (horizontal + vertical) via LockBits: liso e sem blocos
+                    BoxBlur(bmp, 6);
+                    BoxBlur(bmp, 4);
+                    blurBg = bmp;
                 }
             }
             catch { if (blurBg != null) { blurBg.Dispose(); blurBg = null; } }
+        }
+
+        static void BoxBlur(Bitmap bmp, int radius)
+        {
+            int w = bmp.Width, h = bmp.Height;
+            var rect = new Rectangle(0, 0, w, h);
+            var bd = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadWrite, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                int stride = Math.Abs(bd.Stride);
+                byte[] src = new byte[stride * h];
+                byte[] tmp = new byte[stride * h];
+                System.Runtime.InteropServices.Marshal.Copy(bd.Scan0, src, 0, src.Length);
+                int div = radius * 2 + 1;
+
+                // Horizontal
+                for (int y = 0; y < h; y++)
+                {
+                    int row = y * stride;
+                    int rSum = 0, gSum = 0, bSum = 0;
+                    for (int k = -radius; k <= radius; k++)
+                    {
+                        int xk = Math.Max(0, Math.Min(w - 1, k)) * 4 + row;
+                        bSum += src[xk]; gSum += src[xk + 1]; rSum += src[xk + 2];
+                    }
+                    for (int x = 0; x < w; x++)
+                    {
+                        int dst = row + x * 4;
+                        tmp[dst] = (byte)(bSum / div);
+                        tmp[dst + 1] = (byte)(gSum / div);
+                        tmp[dst + 2] = (byte)(rSum / div);
+                        tmp[dst + 3] = 255;
+                        int xOut = Math.Max(0, x - radius) * 4 + row;
+                        int xIn = Math.Min(w - 1, x + radius + 1) * 4 + row;
+                        bSum += src[xIn] - src[xOut];
+                        gSum += src[xIn + 1] - src[xOut + 1];
+                        rSum += src[xIn + 2] - src[xOut + 2];
+                    }
+                }
+
+                // Vertical
+                for (int x = 0; x < w; x++)
+                {
+                    int col = x * 4;
+                    int rSum = 0, gSum = 0, bSum = 0;
+                    for (int k = -radius; k <= radius; k++)
+                    {
+                        int yk = Math.Max(0, Math.Min(h - 1, k)) * stride + col;
+                        bSum += tmp[yk]; gSum += tmp[yk + 1]; rSum += tmp[yk + 2];
+                    }
+                    for (int y = 0; y < h; y++)
+                    {
+                        int dst = y * stride + col;
+                        src[dst] = (byte)(bSum / div);
+                        src[dst + 1] = (byte)(gSum / div);
+                        src[dst + 2] = (byte)(rSum / div);
+                        src[dst + 3] = 255;
+                        int yOut = Math.Max(0, y - radius) * stride + col;
+                        int yIn = Math.Min(h - 1, y + radius + 1) * stride + col;
+                        bSum += tmp[yIn] - tmp[yOut];
+                        gSum += tmp[yIn + 1] - tmp[yOut + 1];
+                        rSum += tmp[yIn + 2] - tmp[yOut + 2];
+                    }
+                }
+
+                System.Runtime.InteropServices.Marshal.Copy(src, 0, bd.Scan0, src.Length);
+            }
+            finally { bmp.UnlockBits(bd); }
         }
 
         void Press()
@@ -199,10 +251,10 @@ namespace WinFolderCleanerApp
             else if (o.Total > 0) big = Math.Floor(f * 100) + "%";
             else big = "";
             double[] samples = o.SampleCopy();
-            bool spark = samples.Length > 2;
+            bool spark = !(fail && done) && samples.Length > 2 && samples.Any(v => v > 0);
             int bigW = spark ? w * 45 / 100 : w;
             Theme.Draw(g, big, Theme.F(46f, FontStyle.Bold), accent, new Rectangle(x, c.Y + Theme.Px(92), bigW, Theme.Px(78)), StringAlignment.Near, StringAlignment.Center);
-            if (bigLabel != "") Theme.Draw(g, bigLabel, Theme.F(10f, FontStyle.Regular), Theme.Muted, new Rectangle(x, c.Y + Theme.Px(166), bigW, Theme.Px(20)), StringAlignment.Near, StringAlignment.Center);
+            if (!(fail && done) && bigLabel != "") Theme.Draw(g, bigLabel, Theme.F(10f, FontStyle.Regular), Theme.Muted, new Rectangle(x, c.Y + Theme.Px(166), bigW, Theme.Px(20)), StringAlignment.Near, StringAlignment.Center);
             if (spark) DrawSpark(g, new Rectangle(x + bigW + Theme.Px(8), c.Y + Theme.Px(96), w - bigW - Theme.Px(8), Theme.Px(80)), samples, accent, o.SamplesLabel);
 
             // barra

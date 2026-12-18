@@ -168,24 +168,37 @@ namespace WinFolderCleanerApp
                 return;
             }
 
-            Font fName = Theme.F(8.5f, FontStyle.Bold);
+            Font fName = Theme.F(8.6f, FontStyle.Bold);
             Font fSize = Theme.F(7.8f, FontStyle.Regular);
             foreach (TreemapNode n in nodes)
             {
                 Rectangle r = new Rectangle((int)Math.Round(n.Rect.X) + 1, (int)Math.Round(n.Rect.Y) + 1, Math.Max(1, (int)Math.Round(n.Rect.Width) - 2), Math.Max(1, (int)Math.Round(n.Rect.Height) - 2));
                 if (r.Width < 3 || r.Height < 3) continue;
                 bool isSel = n == selected, isHov = n == hover;
-                int alpha = isSel ? 95 : (isHov ? 78 : 52);
-                Color fill = Color.FromArgb(alpha, n.Color);
-                Color border = isSel ? n.Color : (isHov ? Color.FromArgb(200, n.Color) : Color.FromArgb(90, n.Color));
-                Theme.FillRound(g, r, Theme.Px(4), fill, border);
+                int aTop = isSel ? 125 : (isHov ? 105 : 74);
+                int aBot = isSel ? 75 : (isHov ? 60 : 38);
+                Color cTop = Color.FromArgb(aTop, n.Color);
+                Color cBot = Color.FromArgb(aBot, n.Color);
+                Color border = isSel ? n.Color : (isHov ? Color.FromArgb(220, n.Color) : Color.FromArgb(115, n.Color));
 
-                if (r.Width >= Theme.Px(64) && r.Height >= Theme.Px(34))
+                using (GraphicsPath gp = Theme.Round(r, Theme.Px(5)))
                 {
-                    Theme.Draw(g, n.Name, fName, Theme.Text, new Rectangle(r.X + Theme.Px(6), r.Y + Theme.Px(4), r.Width - Theme.Px(12), Theme.Px(16)), StringAlignment.Near, StringAlignment.Center);
-                    Theme.Draw(g, Fmt.Size(n.Size) + " · " + n.Pct.ToString("0.0") + "%", fSize, Theme.Muted, new Rectangle(r.X + Theme.Px(6), r.Y + Theme.Px(20), r.Width - Theme.Px(12), Theme.Px(14)), StringAlignment.Near, StringAlignment.Center);
+                    using (LinearGradientBrush lg = new LinearGradientBrush(r, cTop, cBot, LinearGradientMode.Vertical))
+                        g.FillPath(lg, gp);
+                    using (Pen pen = new Pen(border, isSel ? 1.8f : 1f))
+                        g.DrawPath(pen, gp);
                 }
-                else if (r.Width >= Theme.Px(36) && r.Height >= Theme.Px(18))
+
+                if (r.Width >= Theme.Px(68) && r.Height >= Theme.Px(36))
+                {
+                    if (n.IsDir && r.Height >= Theme.Px(46))
+                        Theme.FillRound(g, new Rectangle(r.X + Theme.Px(6), r.Y + Theme.Px(6), Theme.Px(3), r.Height - Theme.Px(12)), 2, n.Color, null);
+                    int tx = r.X + (n.IsDir && r.Height >= Theme.Px(46) ? Theme.Px(14) : Theme.Px(7));
+                    int tw = Math.Max(10, r.Right - tx - Theme.Px(6));
+                    Theme.Draw(g, n.Name, fName, Theme.Text, new Rectangle(tx, r.Y + Theme.Px(5), tw, Theme.Px(17)), StringAlignment.Near, StringAlignment.Center);
+                    Theme.Draw(g, Fmt.Size(n.Size) + " · " + n.Pct.ToString("0.0") + "%", fSize, Theme.Muted, new Rectangle(tx, r.Y + Theme.Px(22), tw, Theme.Px(14)), StringAlignment.Near, StringAlignment.Center);
+                }
+                else if (r.Width >= Theme.Px(38) && r.Height >= Theme.Px(20))
                 {
                     Theme.Draw(g, n.Name, fSize, Theme.Text, new Rectangle(r.X + Theme.Px(4), r.Y + 1, r.Width - Theme.Px(8), r.Height - 2), StringAlignment.Near, StringAlignment.Center);
                 }

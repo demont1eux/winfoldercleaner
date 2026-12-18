@@ -549,20 +549,20 @@ namespace WinFolderCleanerApp.Tests
             Runner.Check("tag inválida = null", SemVer.Parse("lixo") == null);
 
             string ver = Assembly.GetExecutingAssembly().GetName().Version.ToString();
-            Runner.Eq("AssemblyVersion", ver, "2.6.0.0");
-            Runner.Eq("Updater.CurrentVersion", Updater.CurrentVersion(), "2.6.0");
+            Runner.Eq("AssemblyVersion", ver, "3.0.0.0");
+            Runner.Eq("Updater.CurrentVersion", Updater.CurrentVersion(), "3.0.0");
 
             string ch = Path.Combine(Runner.RepoRoot, "CHANGELOG.md");
             if (File.Exists(ch))
             {
                 string[] lines = File.ReadAllLines(ch, Encoding.UTF8);
                 string first = lines.FirstOrDefault(l => l.StartsWith("## "));
-                Runner.Eq("primeira seção do CHANGELOG", (first ?? "").Trim(), "## 2.6.0");
+                Runner.Eq("primeira seção do CHANGELOG", (first ?? "").Trim(), "## 3.0.0");
             }
             else Runner.Check("CHANGELOG.md existe", false, ch);
 
             string readme = Path.Combine(Runner.RepoRoot, "README.md");
-            if (File.Exists(readme)) Runner.Check("README cita 2.3", File.ReadAllText(readme, Encoding.UTF8).Contains("2.3"));
+            if (File.Exists(readme)) Runner.Check("README cita 3.0", File.ReadAllText(readme, Encoding.UTF8).Contains("3.0"));
         }
     }
 
@@ -609,7 +609,9 @@ namespace WinFolderCleanerApp.Tests
             Runner.Check("Branco é tema claro", Theme.IsLight && Theme.Bg.R > 200);
             Theme.Apply(ThemeMode.Preto, false);
             Runner.Check("Preto é tema escuro", !Theme.IsLight && Theme.Bg.R < 20);
-            Theme.Apply(before, false);
+            Theme.Apply(ThemeMode.Padrao, AccentMode.Roxo, false);
+            Runner.Check("Cor de destaque Roxo aplicada", Theme.CurrentAccent == AccentMode.Roxo && Theme.Accent.R == 168);
+            Theme.Apply(before, AccentMode.Ciano, false);
 
             // 2. Treemap layout
             var nodes = new List<TreemapNode>

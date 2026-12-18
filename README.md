@@ -1,98 +1,53 @@
-﻿# WinFolderCleaner
+﻿# WinFolderCleaner v3.0
 
-Ferramenta Windows portátil para **analisar e limpar pastas com segurança**.
-Mostra o que está ocupando espaço no disco, explica o que cada pasta é (e se dá para apagar), e move para a Lixeira só o que você marcar.
+[![Release](https://img.shields.io/github/v/release/demont1eux/winfoldercleaner?style=flat-square&color=0ea5e9)](https://github.com/demont1eux/winfoldercleaner/releases/latest)
+[![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-1f2937?style=flat-square)](https://github.com/demont1eux/winfoldercleaner)
+[![License](https://img.shields.io/github/license/demont1eux/winfoldercleaner?style=flat-square)](LICENSE)
+
+Utilitário portátil para Windows 10/11 que une **limpeza segura de disco**, **mapa visual Treemap**, **diagnóstico inteligente de hardware**, **otimização reversível**, **benchmarks** e **HUD leve de FPS/telemetria** em um único executável (`~500 KB`, sem instalador).
 
 ![Screenshot do WinFolderCleaner](docs/screenshot.png)
 
-> **Versão 2.6** — 4 temas (Padrão, Branco, Preto, AMOLED `#000000`), nova aba **Armazenamento (Treemap)**, **Diagnóstico Inteligente** (CPU, GPU, temperaturas, RAM, VRAM e drivers), histórico de desempenho com variação %, **Modo Gamer** com detecção/perfis/sessões, editor interativo da **HUD** e correção do `EmptyScan`. Veja o [CHANGELOG](CHANGELOG.md).
->
-> **Versão 2.3** — opções por versão do Windows (10/11) e suporte a Windows modificado (AtlasOS: reparo de Widgets), auditoria de drivers e integridade, análise do computador/disco inteiro e HUD com uso por thread. Veja o [CHANGELOG](CHANGELOG.md).
->
-> **Versão 2.2** — FPS real na HUD (ETW), HUD em processo independente, benchmark de GPU reescrito, diagnóstico de sensores e verificação de pastas mais rigorosa. Veja o [CHANGELOG](CHANGELOG.md). O FPS real precisa de administrador e deve ser validado no seu hardware: [docs/VALIDACAO-WINDOWS.md](docs/VALIDACAO-WINDOWS.md).
+---
 
-## O que o programa faz
+## Principais Recursos
 
-| Aba | Para que serve |
+| Módulo | O que faz |
 |---|---|
-| **Pastas** | Auditoria do `%APPDATA%` / `%LOCALAPPDATA%`: maiores pastas, qual app é dono de cada uma, tamanho de cache limpável e último uso. |
-| **Scanner** | Analisa **qualquer pasta** do PC e classifica cada item em *Pode apagar*, *Revisar*, *Em uso* ou *Não mexa*. Filtros por tempo parado (+30 dias, +90 dias, +1 ano). |
-| **Limpeza** | Alvos conhecidos: Lixeira, Temp, cache de shaders (NVIDIA/AMD/DirectX), Recent, CrashDumps. |
-| **Armazenamento** | Mapa visual **Treemap** interativo de pastas e arquivos grandes com navegação por diretórios. |
-| **Inicialização** | Programas que iniciam com o Windows. |
-| **GPU** | Apps usando a GPU e uso de VRAM. |
-| **Processos** | Processos em segundo plano. |
-| **Meu PC** | Resumo de hardware e sistema. |
-| **Otimização** | Ajustes reversíveis, restauração de recursos (Widgets/Clima), Modo Gamer, Internet, Manutenção, Duplicados/Órfãos e Analisador GitHub. |
-| **Desempenho** | Monitoramento em tempo real (CPU, GPU, RAM, VRAM, temperaturas), benchmarks reais (Single/Multi CPU, OpenGL GPU, RAM latência/integridade, Disco 4K) e stress tests com corte em 90 °C. |
-| **HUD** | Aba exclusiva para sobreposição configurável em tela (estilo MSI Afterburner), prévia ao vivo, perfis salvos, arrastar livremente e limitador de FPS (RTSS). |
-| **Saúde** | PC Health Score (0 a 100) transparente, histórico de evolução, diagnóstico de drivers/logs e correções guiadas. |
-| **Histórico** | Central de histórico e reversão com comparação antes/depois e exportação CSV. |
+| **Scanner & Pastas** | Audita `%APPDATA%`, `%LOCALAPPDATA%` ou qualquer pasta/disco, classifica cada item (*Pode apagar*, *Revisar*, *Em uso*, *Não mexa*) e separa cache de saves/configurações. |
+| **Armazenamento (Treemap)** | Mapa visual proporcional com gradiente, carregamento paralelo multi-thread, ordenação do maior para o menor e navegação por diretórios. |
+| **Limpeza** | Remove com segurança Lixeira, arquivos temporários, cache de shaders (NVIDIA/AMD/DirectX), Recent e CrashDumps. |
+| **Saúde & Diagnóstico** | Pontuação de saúde (0–100) + diagnóstico inteligente de CPU, GPU, temperaturas, RAM, VRAM e drivers com causas e soluções práticas. |
+| **Desempenho & Histórico** | Monitoramento nativo em tempo real, benchmarks de CPU, GPU (OpenGL), RAM e Disco 4K, testes de estabilidade com corte térmico e histórico com variação %. |
+| **Otimização & Modo Gamer** | Ajustes 100% reversíveis (Windows 10/11), detecção de jogos, perfis individuais, gravação de sessões, teste de velocidade de rede, manutenção e auditoria de drivers. |
+| **GPU & Processos** | Controle de preferência de GPU por app, monitoramento de VRAM por processo com guia para reduzir consumo alto (`NVIDIA Overlay`, `dwm.exe`, navegadores) e gerenciador de processos. |
+| **HUD Leve (Overlay)** | Processo independente (`--hud`) com renderização *per-pixel alpha* (sem bordas pretas), baixo consumo de VRAM, editor com prévia arrastável, ordem customizável de métricas e limitador RTSS. |
+| **Temas & Cores** | 4 temas (**Padrão**, **Branco**, **Preto**, **AMOLED `#000000`**) combinados com 7 cores de destaque, troca instantânea e preferência salva. |
 
-Mais recursos:
+---
 
-- Base de conhecimento de apps (Steam, Modrinth, Minecraft, Riot, OBS, emuladores etc.) que separa **cache** de **dados importantes** (saves, perfis, instâncias). Você pode "ensinar" apps novos.
-- Lista de **itens protegidos**: pastas que o programa nunca apaga.
-- Exporta o resultado para CSV.
-- Antes de apagar, tenta fechar processos que estejam usando os arquivos; exclusão vai para a **Lixeira**.
+## Proteção e Segurança
 
-> ⚠️ **Atenção:** limpar pastas pode remover dados de aplicativos. Revise a seleção antes de confirmar e, na dúvida, use a Lixeira.
+- **Nenhuma métrica inventada**: quando um sensor não é exposto pelo BIOS/Windows, o programa informa `N/D` e explica o motivo real.
+- **Proteção contra exclusões acidentais**: travas fixas em `Guard.cs` protegem `Windows`, `Program Files`, `AppData\Local\Microsoft`, `Packages`, pastas-raiz e itens protegidos pelo usuário (`Protect`), além de nunca seguir links simbólicos (`ReparsePoint`).
+- **Exclusões vão para a Lixeira** e alterações de otimização possuem backup automático com botão **Desfazer**.
+
+---
 
 ## Como usar
 
-1. Baixe o `WinFolderCleaner.exe` na [versão mais recente](https://github.com/demont1eux/winfoldercleaner/releases/latest).
-2. Execute no Windows (não precisa instalar).
-3. Veja o que mais ocupa espaço na aba **Pastas** e use **Scanner** para qualquer outra pasta.
-4. Marque o que quer remover e confirme.
+1. Baixe o `WinFolderCleaner.exe` na [última Release](https://github.com/demont1eux/winfoldercleaner/releases/latest).
+2. Execute diretamente no Windows (portátil, não precisa instalar).
+3. Parâmetros opcionais: `WinFolderCleaner.exe "C:\Pasta"` ou `--tab N` (abre diretamente na aba `N`).
 
-Parâmetros opcionais: `WinFolderCleaner.exe "C:\Pasta"` (já escaneia essa pasta) e `--tab N` (abre na aba N, de 0 a 11).
-
-## Requisitos
-
-- Windows 10/11 (x64)
-- .NET Framework 4.x (já vem no Windows 10/11)
-
-## Compilar a partir do código
-
-No Windows, basta rodar o `scripts\build.ps1` (usa o `csc.exe` que já vem com o Windows):
+## Compilar e Testar
 
 ```powershell
+# Compilar bin\WinFolderCleaner.exe (Release x64 via csc.exe nativo do Windows)
 .\scripts\build.ps1
+
+# Rodar suíte de testes automatizados (216 verificações)
+.\scripts\test.ps1
 ```
 
-O executável sai em `bin\WinFolderCleaner.exe`.
-
-## Estrutura do projeto
-
-```
-src/
-  App/      ponto de entrada (Program, MainForm, informações de versão)
-  Core/     lógica: scanner, base de apps (Kb), limpeza, itens protegidos, dados do sistema
-  Pages/    as abas (Pastas, Scanner, Limpeza, Inicialização, GPU, Processos, Meu PC)
-  UI/       tema, ícones, controles e diálogos
-assets/     ícone do programa
-docs/       captura de tela
-scripts/    build.ps1 (compilar) e publicar.ps1 (publicar)
-bin/        WinFolderCleaner.exe compilado
-```
-
-## Migrando do AppData Audit
-
-O programa antigo se chamava **AppData Audit**. Na primeira execução, suas listas (protegidos, apps ensinados e pastas recentes) são copiadas automaticamente de `%APPDATA%\AppDataAudit` para `%APPDATA%\WinFolderCleaner`. A pasta antiga não é apagada.
-
-## Autores
-
-- [Demont1eux](https://github.com/demont1eux)
-- [Claude](https://claude.ai)
-
-## Licença
-
-MIT. Veja [LICENSE](LICENSE).
-
-## Otimização
-
-Ajustes reversíveis do usuário, Modo jogo (só apps opcionais), teste de velocidade da internet, manutenção (DNS, ícones, SFC, DISM...) e análise do PC. Nenhum serviço do Windows é desativado.
-
-Se o programa der algum erro, ele não fecha mais calado: o detalhe fica em `%APPDATA%\WinFolderCleaner\erro.log`.
-
-Para compilar, use `Compilar.bat`. Para publicar, use `Publicar.bat`.
+Veja todas as novidades no [CHANGELOG](CHANGELOG.md).

@@ -142,24 +142,44 @@ namespace WinFolderCleanerApp
                 try
                 {
                     DirectoryInfo di = new DirectoryInfo(dir);
-                    foreach (FileSystemInfo fsi in di.EnumerateFileSystemInfos())
+                    var raw = di.EnumerateFileSystemInfos().ToList();
+                    var dirTasks = new List<FileSystemInfo>();
+                    foreach (FileSystemInfo fsi in raw)
                     {
                         if (myCts.IsCancellationRequested) return;
                         FileAttributes at = 0;
                         try { at = fsi.Attributes; } catch { continue; }
                         if ((at & FileAttributes.ReparsePoint) != 0) continue; // nunca atravessa symlinks/junctions
-                        if ((at & FileAttributes.Directory) != 0)
-                        {
-                            long sz = 0; int fc = 0;
-                            DirSizeSafe(fsi.FullName, myCts.Token, ref sz, ref fc);
-                            items.Add(new MapItem { Name = fsi.Name, Path = fsi.FullName, Size = sz, Files = fc, IsDir = true });
-                        }
+                        if ((at & FileAttributes.Directory) != 0) dirTasks.Add(fsi);
                         else
                         {
                             long sz = 0; try { sz = ((FileInfo)fsi).Length; } catch { }
                             items.Add(new MapItem { Name = fsi.Name, Path = fsi.FullName, Size = sz, Files = 1, IsDir = false });
                         }
                     }
+
+                    // Medição paralela de subpastas (até 6 threads) para carregamento muito mais rápido
+                    int idx = -1;
+                    int workers = Math.Max(1, Math.Min(6, dirTasks.Count));
+                    var threads = new Thread[workers];
+                    for (int w = 0; w < workers; w++)
+                    {
+                        threads[w] = new Thread(delegate()
+                        {
+                            while (!myCts.IsCancellationRequested)
+                            {
+                                int k = Interlocked.Increment(ref idx);
+                                if (k >= dirTasks.Count) break;
+                                FileSystemInfo df = dirTasks[k];
+                                long sz = 0; int fc = 0;
+                                DirSizeSafe(df.FullName, myCts.Token, ref sz, ref fc);
+                                lock (items) items.Add(new MapItem { Name = df.Name, Path = df.FullName, Size = sz, Files = fc, IsDir = true });
+                            }
+                        });
+                        threads[w].IsBackground = true;
+                        threads[w].Start();
+                    }
+                    foreach (Thread th in threads) th.Join();
                 }
                 catch { }
                 if (myCts.IsCancellationRequested) return;
@@ -174,7 +194,8 @@ namespace WinFolderCleanerApp
                     scanning = false;
                     SetBusy(null);
                     currentItems = items;
-                    Sub.Text = dir + "  ·  " + Fmt.Size(items.Sum(x => x.Size)) + " em " + items.Count + " itens (ordenado do maior para o menor)";
+                    MapItem top = items.FirstOrDefault();
+                    Sub.Text = dir + "  ·  " + Fmt.Size(items.Sum(x => x.Size)) + " em " + items.Count + " itens" + (top != null ? "  ·  Maior: " + top.Name + " (" + Fmt.Size(top.Size) + ")" : "");
                     Rebuild();
                 });
             });

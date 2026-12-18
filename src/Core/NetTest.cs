@@ -23,7 +23,8 @@ namespace WinFolderCleanerApp
         class Srv { public string Name, Down, Up; }
         static readonly Srv[] Servers = new Srv[] {
             new Srv { Name = "Cloudflare", Down = "https://speed.cloudflare.com/__down?bytes=25000000", Up = "https://speed.cloudflare.com/__up" },
-            new Srv { Name = "Tele2", Down = "http://speedtest.tele2.net/100MB.zip", Up = "http://speedtest.tele2.net/upload.php" },
+            new Srv { Name = "OVH", Down = "https://proof.ovh.net/files/100Mb.dat", Up = "https://speed.cloudflare.com/__up" },
+            new Srv { Name = "CacheFly", Down = "https://cachefly.cachefly.net/100mb.test", Up = "https://speed.cloudflare.com/__up" },
         };
 
         class Counter { public long Bytes; public int Errors; public volatile bool Stop; }
@@ -32,7 +33,9 @@ namespace WinFolderCleanerApp
         {
             try
             {
-                ServicePointManager.SecurityProtocol = (SecurityProtocolType)(3072 | 768 | 192); // TLS 1.2 / 1.1 / 1.0 (o .NET 4.0 não liga o 1.2 sozinho)
+                // TLS 1.2 + TLS 1.3 (12288) quando suportado pelo sistema
+                try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)(12288 | 3072); }
+                catch { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; }
                 ServicePointManager.Expect100Continue = false;
                 ServicePointManager.DefaultConnectionLimit = 64;
             }
@@ -43,7 +46,8 @@ namespace WinFolderCleanerApp
         {
             string u = url + (url.IndexOf('?') >= 0 ? "&" : "?") + "r=" + Guid.NewGuid().ToString("N");
             HttpWebRequest rq = (HttpWebRequest)WebRequest.Create(u);
-            rq.UserAgent = "WinFolderCleaner"; rq.Timeout = 7000; rq.ReadWriteTimeout = 5000; rq.KeepAlive = true;
+            rq.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) WinFolderCleaner/3.0";
+            rq.Timeout = 8000; rq.ReadWriteTimeout = 8000; rq.KeepAlive = true;
             rq.CachePolicy = new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.BypassCache);
             return rq;
         }
@@ -115,7 +119,7 @@ namespace WinFolderCleanerApp
                 op.Big = instant.ToString(instant >= 100 ? "0" : "0.0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
                 op.AddSample(instant);
                 op.Done = (long)(basePct + spanPct * Math.Min(1.0, t / seconds));
-                if (t > 3.5 && b == 0) break; // nada chegou: este servidor não responde, tenta o próximo
+                if (t > 5.0 && b == 0) break; // nada chegou: este servidor não responde, tenta o próximo
             }
             c.Stop = true;
             double tEnd = Math.Max(0.1, (DateTime.UtcNow - start).TotalSeconds); long bEnd = Interlocked.Read(ref c.Bytes);

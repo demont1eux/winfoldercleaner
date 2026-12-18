@@ -11,12 +11,14 @@ using System.Windows.Forms;
 namespace WinFolderCleanerApp
 {
     public enum ThemeMode { Padrao, Branco, Preto, Amoled }
+    public enum AccentMode { Ciano, Azul, Esmeralda, Roxo, Ambar, Coral, Rosa }
 
     public static class Theme
     {
         public static float S = 1f;
         public static int Px(int v) { return (int)Math.Round(v * S); }
         public static ThemeMode CurrentMode = ThemeMode.Padrao;
+        public static AccentMode CurrentAccent = AccentMode.Ciano;
         public static bool IsLight { get { return CurrentMode == ThemeMode.Branco; } }
 
         public static Color Bg = Color.FromArgb(11, 13, 18);
@@ -47,6 +49,20 @@ namespace WinFolderCleanerApp
             }
         }
 
+        public static string AccentName(AccentMode a)
+        {
+            switch (a)
+            {
+                case AccentMode.Azul: return "Azul";
+                case AccentMode.Esmeralda: return "Esmeralda";
+                case AccentMode.Roxo: return "Roxo";
+                case AccentMode.Ambar: return "Âmbar";
+                case AccentMode.Coral: return "Coral";
+                case AccentMode.Rosa: return "Rosa";
+                default: return "Ciano";
+            }
+        }
+
         public static void LoadSaved()
         {
             try
@@ -54,17 +70,23 @@ namespace WinFolderCleanerApp
                 string f = AppPaths.File("theme.txt");
                 if (File.Exists(f))
                 {
+                    string[] parts = File.ReadAllText(f).Trim().Split('|');
                     ThemeMode m;
-                    if (Enum.TryParse(File.ReadAllText(f).Trim(), true, out m)) { Apply(m, false); return; }
+                    AccentMode a = AccentMode.Ciano;
+                    if (parts.Length > 1) Enum.TryParse(parts[1].Trim(), true, out a);
+                    if (parts.Length > 0 && Enum.TryParse(parts[0].Trim(), true, out m)) { Apply(m, a, false); return; }
                 }
             }
             catch { }
-            Apply(ThemeMode.Padrao, false);
+            Apply(ThemeMode.Padrao, AccentMode.Ciano, false);
         }
 
-        public static void Apply(ThemeMode m, bool save = true)
+        public static void Apply(ThemeMode m, bool save = true) { Apply(m, CurrentAccent, save); }
+
+        public static void Apply(ThemeMode m, AccentMode a, bool save = true)
         {
             CurrentMode = m;
+            CurrentAccent = a;
             switch (m)
             {
                 case ThemeMode.Branco:
@@ -112,13 +134,26 @@ namespace WinFolderCleanerApp
                     AccentHover = Color.FromArgb(56, 189, 248);
                     break;
             }
+            switch (a)
+            {
+                case AccentMode.Azul: Accent = Color.FromArgb(59, 130, 246); AccentHover = Color.FromArgb(96, 165, 250); break;
+                case AccentMode.Esmeralda: Accent = Color.FromArgb(16, 185, 129); AccentHover = Color.FromArgb(52, 211, 153); break;
+                case AccentMode.Roxo: Accent = Color.FromArgb(168, 85, 247); AccentHover = Color.FromArgb(192, 132, 252); break;
+                case AccentMode.Ambar: Accent = Color.FromArgb(245, 158, 11); AccentHover = Color.FromArgb(251, 191, 36); break;
+                case AccentMode.Coral: Accent = Color.FromArgb(239, 68, 68); AccentHover = Color.FromArgb(248, 113, 113); break;
+                case AccentMode.Rosa: Accent = Color.FromArgb(236, 72, 153); AccentHover = Color.FromArgb(244, 114, 182); break;
+                default:
+                    if (m == ThemeMode.Branco) { Accent = Color.FromArgb(2, 132, 199); AccentHover = Color.FromArgb(14, 165, 233); }
+                    else { Accent = Color.FromArgb(14, 165, 233); AccentHover = Color.FromArgb(56, 189, 248); }
+                    break;
+            }
             if (save)
             {
                 try
                 {
                     string f = AppPaths.File("theme.txt");
                     Directory.CreateDirectory(Path.GetDirectoryName(f));
-                    File.WriteAllText(f, m.ToString());
+                    File.WriteAllText(f, m.ToString() + "|" + a.ToString());
                 }
                 catch { }
             }

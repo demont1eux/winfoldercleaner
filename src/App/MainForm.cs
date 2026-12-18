@@ -177,14 +177,31 @@ namespace WinFolderCleanerApp
                 string lbl = (Theme.CurrentMode == mode ? "✓  " : "     ") + Theme.ModeName(mode) + (mode == ThemeMode.Amoled ? " (#000000)" : "");
                 Theme.Item(m, lbl, delegate
                 {
-                    Theme.Apply(mode, true);
-                    btnTheme.Text = "Tema: " + Theme.ModeName(mode);
-                    Theme.DarkTitle(this);
-                    Theme.ApplyRecursive(this);
-                    pic.BackColor = Theme.Panel;
+                    Theme.Apply(mode, Theme.CurrentAccent, true);
+                    ApplyThemeNow();
+                });
+            }
+            m.Items.Add(new ToolStripSeparator());
+            AccentMode[] accents = { AccentMode.Ciano, AccentMode.Azul, AccentMode.Esmeralda, AccentMode.Roxo, AccentMode.Ambar, AccentMode.Coral, AccentMode.Rosa };
+            foreach (AccentMode ac in accents)
+            {
+                AccentMode acc = ac;
+                string lbl = (Theme.CurrentAccent == acc ? "✓  " : "     ") + "Cor: " + Theme.AccentName(acc);
+                Theme.Item(m, lbl, delegate
+                {
+                    Theme.Apply(Theme.CurrentMode, acc, true);
+                    ApplyThemeNow();
                 });
             }
             m.Show(btnTheme, new Point(0, -m.Height - 2));
+        }
+
+        void ApplyThemeNow()
+        {
+            btnTheme.Text = "Tema: " + Theme.ModeName(Theme.CurrentMode);
+            Theme.DarkTitle(this);
+            Theme.ApplyRecursive(this);
+            pic.BackColor = Theme.Panel;
         }
 
         void CheckUpdatesSilently()

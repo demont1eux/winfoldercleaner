@@ -1,5 +1,13 @@
 ﻿# Changelog
 
+## 3.0.0
+
+- **Mapa de Armazenamento (Treemap) turbinado**: medição paralela multi-thread (até 6× mais rápida), blocos com gradiente e destaque por pasta, ordenação estrita do maior para o menor e resumo do maior item direto no cabeçalho.
+- **Teste de Velocidade (`NetTest`) corrigido**: suporte a TLS 1.3 + TLS 1.2, novos servidores de fallback (`Cloudflare`, `OVH`, `CacheFly`) e remoção do servidor desativado da Tele2.
+- **Tela de Progresso com Blur real (`LockBits`)**: desfoque separável em 2 passagens (suave e sem blocos pixelados) e remoção do quadro de gráfico vazio quando ocorre erro.
+- **Redução de VRAM na aba GPU**: novo botão **Como reduzir VRAM** com diagnóstico prático (incluindo `NVIDIA Overlay.exe`, `dwm.exe`, navegadores e Game Bar) e atalho para as Configurações Gráficas do Windows.
+- **Mais opções de cores nos Temas**: 7 cores de destaque (*Ciano*, *Azul*, *Esmeralda*, *Roxo*, *Âmbar*, *Coral*, *Rosa*) combináveis com os 4 temas base (*Padrão*, *Branco*, *Preto*, *AMOLED `#000000`*).
+
 ## 2.6.0
 
 - **4 Temas com troca instantânea e preferência salva**: *Padrão*, *Branco*, *Preto* e *AMOLED (`#000000`)* direto no menu da barra lateral, com atualização em tempo real de toda a interface e barra de título.

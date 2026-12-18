@@ -21,7 +21,9 @@ namespace WinFolderCleanerApp
             List.ColTitle = "APLICATIVO"; List.ColM1 = "TIPO"; List.ColM2 = "ESTADO"; List.ColSize = "VRAM"; List.ColPill = "PREFERÊNCIA";
             btnPref = new FlatBtn("Definir preferência de GPU", 1, Ico.Chip); btnPref.Dropdown = true; btnPref.Click += delegate { PrefMenu(); };
             btnOpen = new FlatBtn("Abrir local", 0, Ico.External); btnOpen.Click += delegate { GpuRow g = Sel(); if (g != null && File.Exists(g.Path)) OpenInExplorer(g.Path); };
-            AddBtn(btnPref, true); AddBtn(btnOpen, true);
+            FlatBtn btnVramFix = new FlatBtn("Como reduzir VRAM", 4, Ico.Sparkle);
+            btnVramFix.Click += delegate { ShowVramFix(); };
+            AddBtn(btnPref, true); AddBtn(btnVramFix, false); AddBtn(btnOpen, false);
             FlatBtn add = new FlatBtn("Adicionar app", 1, Ico.Plus); add.Click += delegate { AddApp(); };
             FlatBtn re = new FlatBtn("", 0, Ico.Refresh); re.Tip = "Atualizar"; re.Click += delegate { Load(); };
             AddHead(re); AddHead(add);
@@ -29,6 +31,24 @@ namespace WinFolderCleanerApp
         }
         protected override void OnSearch() { Rebuild(); }
         GpuRow Sel() { return List.Selected != null ? List.Selected.Tag as GpuRow : null; }
+
+        void ShowVramFix()
+        {
+            GpuRow g = Sel();
+            string tip = g != null ? SysInfo.VramOptimize(g.Name, g.Vram) : "";
+            if (string.IsNullOrEmpty(tip))
+            {
+                tip = "Dicas para reduzir consumo alto de VRAM (sem perder desempenho):\n\n" +
+                    "• NVIDIA Overlay.exe (2–3+ GB): abra o NVIDIA App › Configurações › Recursos e desligue 'Sobreposição da NVIDIA' ou 'Replay Instantâneo' (Alt+Z).\n" +
+                    "• dwm.exe (1+ GB): desligue transparência em Otimização › Interface e reduza apps minimizados.\n" +
+                    "• Navegadores / Discord: desative 'Aceleração de Hardware' se estiver com pouca VRAM em jogos.\n" +
+                    "• Xbox Game Bar: desligue a gravação em segundo plano em Otimização › Desempenho.";
+            }
+            if (MessageBox.Show(this, tip + "\n\nDeseja abrir as Configurações Gráficas do Windows agora?", "Reduzir uso de VRAM", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+            {
+                try { Process.Start(new ProcessStartInfo("ms-settings:display-advancedgraphics") { UseShellExecute = true }); } catch { }
+            }
+        }
 
         public void Load()
         {
