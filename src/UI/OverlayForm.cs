@@ -13,6 +13,7 @@ namespace WinFolderCleanerApp
         public string Key = "";
         public string Value = "";
         public Color Color = Theme.Text;
+        public double[] Bars;    // % de uso por thread lógica (0..100); desenhado como barras verticais
         public double[] Graph;   // frame times (ms) reais; quando preenchido a linha é desenhada como gráfico
     }
 
@@ -148,6 +149,7 @@ namespace WinFolderCleanerApp
             {
                 try
                 {
+                    HwMonitor.CollectDetail = cfg != null && cfg.NeedsDetail();
                     HwSnapshot s = HwMonitor.Capture(false);
                     FpsLimiterStatus f = fpsSt;
                     if (f == null || (DateTime.Now - lastRtss).TotalSeconds > 5) { f = FpsLimiter.GetStatus(); lastRtss = DateTime.Now; }
@@ -179,6 +181,8 @@ namespace WinFolderCleanerApp
             if (t.Value >= 72) return Theme.Amber;
             return Theme.Green;
         }
+
+        public static Color LoadColor(double pct) { return pct >= 90 ? Theme.Red : (pct >= 70 ? Theme.Amber : Theme.Text); }
 
         public static Color FpsColor(double fps)
         {
@@ -227,6 +231,8 @@ namespace WinFolderCleanerApp
                 if (cfg.ShowGpu) parts.Add(snap.GpuUsagePct.HasValue ? snap.GpuUsagePct.Value.ToString("0") + "%" : "N/D");
                 if (cfg.ShowGpuClock && snap.GpuClockMhz > 0) parts.Add(snap.GpuClockMhz + " MHz");
                 if (cfg.ShowGpuTemp && snap.GpuTempC.HasValue) parts.Add(snap.GpuTempC.Value.ToString("0") + "°C");
+                if (cfg.ShowGpuPower && snap.GpuPowerW.HasValue) parts.Add(snap.GpuPowerW.Value.ToString("0") + " W");
+                if (cfg.ShowGpuFan && snap.GpuFanPct.HasValue) parts.Add("fan " + snap.GpuFanPct.Value.ToString("0") + "%");
                 if (parts.Count > 0)
                     outLines.Add(new HudLine { Key = "GPU", Value = string.Join(" · ", parts.ToArray()), Color = TempColor(snap.GpuTempC, acc) });
             }
@@ -239,13 +245,38 @@ namespace WinFolderCleanerApp
                 List<string> parts = new List<string>();
                 if (cfg.ShowCpu) parts.Add(snap.CpuUsagePct.ToString("0") + "%");
                 if (cfg.ShowCpuClock && snap.CpuClockMhz > 0) parts.Add(snap.CpuClockMhz + " MHz");
-                if (cfg.ShowCpuTemp && snap.CpuTempC.HasValue) parts.Add(snap.CpuTempC.Value.ToString("0") + "°C");
+                if (cfg.ShowCpuTemp && snap.CpuTempC.HasValue) parts.Add((snap.CpuTempApprox ? "~" : "") + snap.CpuTempC.Value.ToString("0") + "°C");   // "~" = zona térmica ACPI, aproximada
                 if (parts.Count > 0)
                     outLines.Add(new HudLine { Key = "CPU", Value = string.Join(" · ", parts.ToArray()), Color = TempColor(snap.CpuTempC, acc) });
             }
 
+            // por thread lógica: só quando o contador existe; sem dados mostra N/D (nunca zeros inventados)
+            if (!cfg.Horizontal && (cfg.ShowCoreBars || cfg.ShowCoreList))
+            {
+                bool has = snap.CoreUsage != null && snap.CoreUsage.Length > 0;
+                if (cfg.ShowCoreBars) outLines.Add(has ? new HudLine { Key = "", Value = "", Bars = snap.CoreUsage } : new HudLine { Key = "THREADS", Value = "N/D", Color = Theme.Muted });
+                if (cfg.ShowCoreList && has)
+                    for (int i = 0; i < snap.CoreUsage.Length && i < 32; i++)
+                    {
+                        int mhz = snap.CoreClockMhz != null && i < snap.CoreClockMhz.Length ? snap.CoreClockMhz[i] : 0;
+                        outLines.Add(new HudLine { Key = "T" + i, Value = snap.CoreUsage[i].ToString("0") + "%" + (mhz > 0 ? " · " + (mhz / 1000.0).ToString("0.00") + " GHz" : ""), Color = LoadColor(snap.CoreUsage[i]) });
+                    }
+            }
+            if (cfg.ShowCoreTemp)
+            {
+                List<string> ct = new List<string>();
+                if (snap.CoreTempC != null) foreach (double? t in snap.CoreTempC) if (t.HasValue) ct.Add(t.Value.ToString("0"));
+                if (ct.Count > 0) outLines.Add(new HudLine { Key = "NÚCLEOS", Value = string.Join(" ", ct.ToArray()) + " °C", Color = Theme.Text });
+                else outLines.Add(new HudLine { Key = "NÚCLEOS", Value = "N/D (LibreHW)", Color = Theme.Muted });
+            }
+
             if (cfg.ShowRam)
                 outLines.Add(new HudLine { Key = "RAM", Value = Fmt.Size(snap.RamUsedBytes) + " (" + snap.RamUsagePct + "%)", Color = snap.RamUsagePct >= 88 ? Theme.Red : Theme.Text });
+
+            if (cfg.ShowDiskActivity && snap.DiskActivityPct.HasValue)
+                outLines.Add(new HudLine { Key = "DISCO", Value = snap.DiskActivityPct.Value.ToString("0") + "% ativo", Color = LoadColor(snap.DiskActivityPct.Value) });
+            if (cfg.ShowNet)
+                outLines.Add(new HudLine { Key = "REDE", Value = snap.NetDownBps >= 0 ? "↓ " + Fmt.Size((long)snap.NetDownBps) + "/s  ↑ " + Fmt.Size((long)snap.NetUpBps) + "/s" : "medindo...", Color = Theme.Text });
 
             if (cfg.ShowDiskTemp)
             {
@@ -310,7 +341,7 @@ namespace WinFolderCleanerApp
                         Font fVal = cfg.FontFamily == "Segoe UI" ? Theme.F(fs, FontStyle.Regular) : Theme.Mono(fs);
                         foreach (HudLine it in lines)
                         {
-                            if (it.Graph != null) continue;
+                            if (it.Graph != null || it.Bars != null) continue;
                             string s = it.Key + " " + it.Value + "   ";
                             totW += (int)Math.Ceiling(g.MeasureString(s, fVal).Width);
                         }
@@ -323,12 +354,28 @@ namespace WinFolderCleanerApp
             {
                 int w = Theme.Px((int)(230 + (fs - 9) * 20));
                 int h = pad * 2;
-                foreach (HudLine it in lines) h += it.Graph != null ? GraphHeight(rowH) : rowH;
+                foreach (HudLine it in lines) h += it.Graph != null ? GraphHeight(rowH) : (it.Bars != null ? BarsHeight(rowH) : rowH);
                 return new Size(w, Math.Max(Theme.Px(36), h));
             }
         }
 
         static int GraphHeight(int rowH) { return (int)(rowH * 2.2f); }
+        static int BarsHeight(int rowH) { return (int)(rowH * 1.9f); }
+
+        static void PaintBars(Graphics g, Rectangle r, double[] pct, Color acc)
+        {
+            using (SolidBrush bg = new SolidBrush(Color.FromArgb(34, acc))) g.FillRectangle(bg, r);
+            if (pct == null || pct.Length == 0) return;
+            int n = pct.Length, gap = n > 24 ? 1 : 2;
+            float bw = Math.Max(2f, (r.Width - 4 - gap * (n - 1)) / (float)n);
+            for (int i = 0; i < n; i++)
+            {
+                float h = (float)(Math.Max(0, Math.Min(100, pct[i])) / 100.0) * (r.Height - 4);
+                float x = r.X + 2 + i * (bw + gap);
+                Color c = pct[i] >= 90 ? Theme.Red : (pct[i] >= 70 ? Theme.Amber : acc);
+                using (SolidBrush b = new SolidBrush(c)) g.FillRectangle(b, x, r.Bottom - 2 - Math.Max(1f, h), bw, Math.Max(1f, h));
+            }
+        }
 
         static void PaintGraph(Graphics g, Rectangle r, double[] ms, Color acc)
         {
@@ -377,7 +424,7 @@ namespace WinFolderCleanerApp
                     int y = bounds.Y + (bounds.Height - rowH) / 2;
                     foreach (HudLine it in lines)
                     {
-                        if (it.Graph != null) continue;
+                        if (it.Graph != null || it.Bars != null) continue;
                         string kTxt = it.Key + " ";
                         string vTxt = it.Value + "   ";
                         int kw = (int)Math.Ceiling(g.MeasureString(kTxt, fKey).Width);
@@ -398,6 +445,13 @@ namespace WinFolderCleanerApp
                             int gh = GraphHeight(rowH);
                             PaintGraph(g, new Rectangle(bounds.X + pad, y + 2, bounds.Width - pad * 2, gh - 4), it.Graph, acc);
                             y += gh;
+                            continue;
+                        }
+                        if (it.Bars != null)
+                        {
+                            int bh = BarsHeight(rowH);
+                            PaintBars(g, new Rectangle(bounds.X + pad, y + 2, bounds.Width - pad * 2, bh - 4), it.Bars, acc);
+                            y += bh;
                             continue;
                         }
                         Theme.Draw(g, it.Key, fKey, acc, new Rectangle(bounds.X + pad, y, keyW, rowH), StringAlignment.Near, StringAlignment.Center);

@@ -16,3 +16,18 @@ Os testes em `tests/` cobrem lógica pura e arquivos. O código abaixo chama API
 | Benchmark de GPU | Rodar duas vezes; checar `Renderizador:` e a linha V-Sync | Variação entre execuções baixa; aviso se limitado ao V-Sync |
 
 Se algum item falhar, abra uma issue com o `erro.log` (`%APPDATA%\WinFolderCleaner`).
+
+## Itens novos da 2.3 que só podem ser validados no Windows
+
+| Item | Como conferir |
+|---|---|
+| Detecção Win 10/11 | Aba Otimização > Ajustes: o subtítulo mostra a compilação. No Win 11 não deve aparecer "Clima e Notícias". |
+| Reparar Widgets (AtlasOS) | Manutenção > Reparar Widgets e Clima. Depois, `reg query "HKLM\SOFTWARE\Policies\Microsoft\Dsh"` deve falhar (chave removida) e o botão em Configurações > Barra de tarefas deve deixar de ficar cinza (pode exigir sair e entrar no Windows). Confira também se `Get-AppxPackage -AllUsers MicrosoftWindows.Client.WebExperience` retorna o pacote. O ID da Store usado pelo winget (9MSSGKG348SP) não foi testado aqui. |
+| Auditoria de drivers | Otimização > Drivers > Analisar drivers: compare dispositivos "Com problema" com o Gerenciador de Dispositivos. |
+| Integridade | `sfc /verifyonly`, `DISM /ScanHealth` e `chkdsk C: /scan` abrem janela de administrador e só informam. |
+| Backup de drivers | Cria pasta em Documentos\WinFolderCleaner-Drivers\data-hora com um subdiretório por pacote. |
+| Disco/PC inteiro | Pastas > Pasta > "Disco C: inteiro". Windows, Program Files e ProgramData devem aparecer como "Não mexa". Tempo e uso de memória em disco grande não foram medidos. |
+| HUD por thread | Ligar "Barras por thread" e "Lista por thread" e comparar com o Gerenciador de Tarefas (Desempenho > CPU > processadores lógicos). |
+| Temperatura por núcleo | Só com LibreHardwareMonitor aberto. Sem ele deve mostrar "N/D (LibreHW)". |
+| Consumo/ventoinha da GPU | Só NVIDIA com `nvidia-smi`. Placas sem o sensor mostram nada (não 0). |
+| Rede / atividade de disco | Compare com o Gerenciador de Tarefas durante um download. |

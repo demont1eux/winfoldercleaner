@@ -159,18 +159,97 @@ namespace WinFolderCleanerApp
             });
             l.Add(new MaintTask
             {
-                Id = "unblock_widgets", Title = "Desbloquear políticas de Widgets e Clima", Sub = "Remove bloqueios de registro deixados por ferramentas de debloat", Time = "~5 s", Admin = true,
-                Confirm = "Remove eventuais políticas de grupo locais que bloqueiam Widgets (Dsh) e Notícias/Clima (Windows Feeds). Pede permissão de administrador.",
-                Advice = "Algumas ferramentas de debloat bloqueiam Widgets/Clima via HKLM\\SOFTWARE\\Policies. Esta ação remove apenas esses bloqueios de política e reinicia o Explorer.",
+                Id = "repair_widgets", Title = "Reparar Widgets e Clima (Windows modificado)", Sub = "Botão de Widgets cinza, \"gerenciado pela organização\", AtlasOS e debloat", Time = "1 a 3 min", Admin = true,
+                Confirm = "Remove as políticas que bloqueiam Widgets/Notícias, confere o Windows Web Experience Pack (instala pelo winget se faltar), liga o botão na barra e reinicia o Explorer. Pede permissão de administrador.",
+                Advice = "O que esta ação faz, nesta ordem:\n1) Remove as políticas de bloqueio: HKLM\\SOFTWARE\\Policies\\Microsoft\\Dsh, Windows Feeds e o valor do PolicyManager (é o que deixa o botão cinza).\n2) Confere o pacote \"Windows Web Experience Pack\", que o AtlasOS e outros removem; se faltar, tenta instalar pelo winget.\n3) Liga o botão Widgets na barra e reinicia o Explorer.\n\nO WebView2 (Edge) também é necessário. Ferramentas como o AtlasOS podem reaplicar o bloqueio se você rodar o playbook de novo.",
                 Run = delegate(Op op)
                 {
-                    op.ShowStats = false; op.Indeterminate = true; op.Step = "Removendo bloqueios de política de Widgets/Feeds";
-                    int c = Exec(op, "cmd.exe", "/c reg delete \"HKLM\\SOFTWARE\\Policies\\Microsoft\\Dsh\" /f >nul 2>&1 & reg delete \"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Feeds\" /f >nul 2>&1 & exit /b 0", true, 30);
-                    HistoryLog.Add("Restauração", "Desbloquear políticas de Widgets e Clima", "HKLM Policies", c == 0 ? "Sucesso" : "Erro", "Políticas de bloqueio", "Removidas", false, "");
-                    return Code(c, "Políticas desbloqueadas. Ative Widgets/Clima em Otimização > Ajustes e reinicie o Explorer.", op);
+                    op.ShowStats = false; op.Indeterminate = true; op.Step = "Reparando Widgets"; op.Current = "políticas, pacote e barra de tarefas (acompanhe na janela)";
+                    string dir = Path.Combine(Path.GetTempPath(), "wfc-widgets-" + Guid.NewGuid().ToString("N").Substring(0, 6));
+                    Directory.CreateDirectory(dir);
+                    string ps1 = Path.Combine(dir, "reparar.ps1"), rep = Path.Combine(dir, "relatorio.txt");
+                    File.WriteAllText(ps1, WidgetsScript(rep), new System.Text.UTF8Encoding(true));
+                    int c = Exec(op, "powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + ps1 + "\"", true, 900);
+                    string report = File.Exists(rep) ? File.ReadAllText(rep).Trim() : "";
+                    // o botão em si é uma preferência do usuário atual
+                    try { using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced")) k.SetValue("TaskbarDa", 1, Microsoft.Win32.RegistryValueKind.DWord); } catch { }
+                    if (c == 0) { try { StopExplorer(op); } finally { StartExplorer(op); } }
+                    bool wv = WinInfo.WebView2Installed();
+                    List<WinInfo.Blocker> left = WinInfo.WidgetBlockers();
+                    HistoryLog.Add("Restauração", "Reparar Widgets e Clima", "Políticas / pacote", c == 0 ? "Sucesso" : "Erro", "Bloqueios: " + left.Count, report == "" ? "Sem relatório" : report.Replace("\r\n", "; ").Replace("\n", "; "), false, "");
+                    try { Directory.Delete(dir, true); } catch { }
+                    if (c != 0) return Code(c, "", op);
+                    string msg = (report != "" ? report + "\n\n" : "") + (left.Count > 0 ? "Ainda há " + left.Count + " bloqueio(s): " + left[0].Where + "\\" + left[0].Name + ". Algo no sistema os recria; reinicie o PC e confira de novo.\n" : "Nenhum bloqueio de política restante.\n") +
+                        (wv ? "" : "WebView2 não encontrado: instale o \"Microsoft Edge WebView2 Runtime\" ou os Widgets abrem em branco.\n") +
+                        "Se o botão ainda estiver cinza, saia e entre no Windows (ou reinicie) para o Explorer reler as políticas.";
+                    op.Result = msg; return null;
+                }
+            });
+            l.Add(new MaintTask
+            {
+                Id = "sfc_verify", Title = "Só verificar arquivos do Windows (sem consertar)", Sub = "SFC no modo de verificação: relata, não altera nada", Time = "5 a 15 min", Admin = true,
+                Confirm = "Abre uma janela do Windows e leva vários minutos. Não altera nenhum arquivo.",
+                Advice = "Roda sfc /verifyonly. Diz se há arquivos do sistema corrompidos sem mexer em nada. Se achar, use \"Verificar arquivos do Windows (SFC)\" para consertar.",
+                Run = delegate(Op op) { op.ShowStats = false; op.Indeterminate = true; op.Step = "Verificando a integridade do Windows"; op.Current = "sfc /verifyonly  (acompanhe na janela)"; return Code(Exec(op, "sfc.exe", "/verifyonly", true, 3600), "Verificação concluída. Código 0 = nenhum problema de integridade encontrado.", op); }
+            });
+            l.Add(new MaintTask
+            {
+                Id = "dism_check", Title = "Verificar a imagem do Windows (DISM, sem reparar)", Sub = "Diz se o repositório de componentes está corrompido", Time = "3 a 10 min", Admin = true,
+                Confirm = "Abre uma janela do Windows. Só verifica; não repara.",
+                Advice = "Roda DISM /Online /Cleanup-Image /ScanHealth. Se terminar sem erro, a imagem está íntegra. Se apontar corrupção, use \"Reparar a imagem do Windows (DISM)\".",
+                Run = delegate(Op op) { op.ShowStats = false; op.Indeterminate = true; op.Step = "Examinando a imagem do Windows"; op.Current = "DISM /Online /Cleanup-Image /ScanHealth  (acompanhe na janela)"; return Code(Exec(op, "dism.exe", "/Online /Cleanup-Image /ScanHealth", true, 3600), "Verificação concluída.", op); }
+            });
+            l.Add(new MaintTask
+            {
+                Id = "chkdsk_scan", Title = "Verificar erros no disco C: (online)", Sub = "chkdsk /scan: acha erros do sistema de arquivos sem reiniciar", Time = "2 a 15 min", Admin = true,
+                Confirm = "Abre uma janela do Windows. A verificação online não precisa reiniciar o PC e não altera arquivos.",
+                Advice = "Roda chkdsk C: /scan. Só detecta e informa. Se houver erro, o Windows indica o reparo (chkdsk /f, que exige reiniciar).",
+                Run = delegate(Op op) { op.ShowStats = false; op.Indeterminate = true; op.Step = "Verificando o disco C:"; op.Current = "chkdsk C: /scan  (acompanhe na janela)"; return Code(Exec(op, "chkdsk.exe", "C: /scan", true, 3600), "Verificação concluída. Código 0 = sem erros.", op); }
+            });
+            l.Add(new MaintTask
+            {
+                Id = "driver_backup", Title = "Fazer backup dos drivers de terceiros", Sub = "Copia todos os drivers instalados para uma pasta, antes de formatar ou atualizar", Time = "1 a 5 min", Admin = true,
+                Confirm = "Exporta os drivers de terceiros instalados para uma pasta em Documentos. Não remove nem altera nada no sistema.",
+                Advice = "Usa DISM /Online /Export-Driver para copiar cada driver (arquivos .inf, .sys etc.) para Documentos\\WinFolderCleaner-Drivers\\data-hora. Serve para reinstalar depois (Gerenciador de Dispositivos > Atualizar driver > Procurar) ou se uma atualização de driver der problema.",
+                Run = delegate(Op op)
+                {
+                    op.ShowStats = false; op.Indeterminate = true; op.Step = "Exportando drivers";
+                    string dest = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "WinFolderCleaner-Drivers", DateTime.Now.ToString("yyyy-MM-dd_HH-mm"));
+                    Directory.CreateDirectory(dest); op.Current = dest;
+                    int c = Exec(op, "dism.exe", "/Online /Export-Driver /Destination:\"" + dest + "\"", true, 1800);
+                    int n = 0; try { n = Directory.GetDirectories(dest).Length; } catch { }
+                    HistoryLog.Add("Drivers", "Backup de drivers", dest, c == 0 ? "Sucesso" : "Erro", "—", n + " pacote(s)", false, "");
+                    return Code(c, "Backup feito: " + n + " pacote(s) de driver em\n" + dest, op);
                 }
             });
             return l;
+        }
+
+        // Script elevado do reparo de Widgets. Escreve um relatório em texto com o que realmente encontrou/fez.
+        static string WidgetsScript(string reportPath)
+        {
+            return @"$ErrorActionPreference = 'SilentlyContinue'
+$out = New-Object System.Collections.ArrayList
+function Note($t) { [void]$out.Add($t) }
+foreach ($k in @('HKLM:\SOFTWARE\Policies\Microsoft\Dsh','HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Feeds','HKCU:\SOFTWARE\Policies\Microsoft\Windows\Windows Feeds')) {
+  if (Test-Path $k) { Remove-Item $k -Recurse -Force; if (-not (Test-Path $k)) { Note ('Removida a política ' + $k) } else { Note ('NÃO consegui remover ' + $k) } }
+}
+$pm = 'HKLM:\SOFTWARE\Microsoft\PolicyManager\default\NewsAndInterests\AllowNewsAndInterests'
+if (Test-Path $pm) { $v = (Get-ItemProperty $pm).value; if ($v -eq 0) { Set-ItemProperty $pm -Name value -Value 1; Note 'PolicyManager NewsAndInterests: 0 -> 1' } }
+$pkg = Get-AppxPackage -AllUsers 'MicrosoftWindows.Client.WebExperience'
+if ($pkg) { Note ('Windows Web Experience Pack presente (' + $pkg[0].Version + ')') }
+else {
+  Note 'Windows Web Experience Pack AUSENTE (removido por debloat). Tentando instalar pelo winget...'
+  $w = Get-Command winget -ErrorAction SilentlyContinue
+  if ($w) {
+    & winget install --id 9MSSGKG348SP --source msstore --accept-package-agreements --accept-source-agreements --silent | Out-Null
+    $pkg = Get-AppxPackage -AllUsers 'MicrosoftWindows.Client.WebExperience'
+    if ($pkg) { Note 'Web Experience Pack instalado.' } else { Note 'winget não conseguiu instalar (a Microsoft Store pode estar removida). Instale o ""Windows Web Experience Pack"" pela Store.' }
+  } else { Note 'winget não encontrado neste Windows; instale o ""Windows Web Experience Pack"" pela Microsoft Store.' }
+}
+Set-Content -Path '" + reportPath.Replace("'", "''") + @"' -Value ($out -join [Environment]::NewLine) -Encoding UTF8
+exit 0
+";
         }
 
         public static string Explain(Exception ex)

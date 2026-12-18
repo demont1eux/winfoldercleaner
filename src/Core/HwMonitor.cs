@@ -36,6 +36,13 @@ namespace WinFolderCleanerApp
         public double? GpuTempC;
         public string GpuTempSource = "";
         public int GpuClockMhz;
+        // detalhe opcional (HwMonitor.CollectDetail): vazio/null = não coletado ou sem sensor
+        public double[] CoreUsage = new double[0];        // % por thread lógica
+        public int[] CoreClockMhz = new int[0];           // MHz por thread lógica (base x % performance)
+        public double?[] CoreTempC = new double?[0];      // por núcleo físico; só com LibreHardwareMonitor aberto
+        public bool CpuTempApprox;                        // true = zona térmica ACPI (aproximada), não o sensor do núcleo
+        public double? GpuPowerW, GpuFanPct, DiskActivityPct;
+        public double NetDownBps = -1, NetUpBps = -1;     // -1 = ainda sem duas amostras
 
         public List<DiskTempInfo> Disks = new List<DiskTempInfo>();
         public List<string> Alerts = new List<string>();
@@ -66,6 +73,14 @@ namespace WinFolderCleanerApp
         static readonly object sync = new object();
 
         static PerformanceCounter cpuUse, cpuPerf, cpuBase;
+        public static bool CollectDetail;                 // a HUD liga: por-núcleo, rede, atividade de disco
+        static bool detailInit;
+        static List<string> coreInst = new List<string>();
+        static List<PerformanceCounter> coreUse = new List<PerformanceCounter>(), corePerf = new List<PerformanceCounter>(), coreFreq = new List<PerformanceCounter>();
+        static PerformanceCounter diskAct;
+        static long lastNetRx = -1, lastNetTx = -1; static DateTime lastNetAt;
+        static double?[] lastCoreTemps = new double?[0];
+        static double? lastGpuPower, lastGpuFan;
         static bool cpuInit, cpuUseIsUtility;
         static string cachedCpuName = "", cachedGpuName = "";
         static int cachedCores, cachedMaxMhz;
@@ -205,6 +220,67 @@ namespace WinFolderCleanerApp
             catch (Exception ex) { Why("cpu.use", ex.Message); cpuUse = null; }
         }
 
+        static void InitDetail()
+        {
+            if (detailInit) return;
+            detailInit = true;
+            try
+            {
+                if (PerformanceCounterCategory.Exists("Processor Information"))
+                {
+                    PerformanceCounterCategory cat = new PerformanceCounterCategory("Processor Information");
+                    coreInst = GpuCounters.CpuInstances(cat.GetInstanceNames());
+                    foreach (string inst in coreInst)
+                    {
+                        PerformanceCounter u = null, pf = null, fr = null;
+                        try { u = new PerformanceCounter("Processor Information", "% Processor Utility", inst, true); u.NextValue(); } catch { u = null; }
+                        if (u == null) { try { u = new PerformanceCounter("Processor Information", "% Processor Time", inst, true); u.NextValue(); } catch { u = null; } }
+                        try { pf = new PerformanceCounter("Processor Information", "% Processor Performance", inst, true); pf.NextValue(); } catch { pf = null; }
+                        try { fr = new PerformanceCounter("Processor Information", "Processor Frequency", inst, true); fr.NextValue(); } catch { fr = null; }
+                        coreUse.Add(u); corePerf.Add(pf); coreFreq.Add(fr);
+                    }
+                }
+                else Why("cpu.cores", "Contadores \"Processor Information\" indisponíveis neste Windows.");
+            }
+            catch (Exception ex) { Why("cpu.cores", ex.Message); }
+            try { diskAct = new PerformanceCounter("PhysicalDisk", "% Disk Time", "_Total", true); diskAct.NextValue(); } catch (Exception ex) { diskAct = null; Why("disk.act", ex.Message); }
+        }
+
+        static void ReadDetail(HwSnapshot snap)
+        {
+            InitDetail();
+            int n = coreInst.Count;
+            snap.CoreUsage = new double[n]; snap.CoreClockMhz = new int[n];
+            for (int i = 0; i < n; i++)
+            {
+                try { if (coreUse[i] != null) snap.CoreUsage[i] = Math.Round(Math.Max(0, Math.Min(100, coreUse[i].NextValue())), 1); } catch { }
+                try { if (corePerf[i] != null && coreFreq[i] != null) { double pf = corePerf[i].NextValue(), fr = coreFreq[i].NextValue(); if (pf > 0 && fr > 0) snap.CoreClockMhz[i] = (int)Math.Round(fr * pf / 100.0); } } catch { }
+            }
+            snap.CoreTempC = lastCoreTemps;
+            snap.GpuPowerW = lastGpuPower; snap.GpuFanPct = lastGpuFan;
+            try { if (diskAct != null) snap.DiskActivityPct = Math.Round(Math.Max(0, Math.Min(100, diskAct.NextValue())), 0); } catch { }
+            // rede: bytes das interfaces ativas (sem loopback/túnel) entre duas leituras
+            try
+            {
+                long rx = 0, tx = 0;
+                foreach (System.Net.NetworkInformation.NetworkInterface ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                    if (ni.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback || ni.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Tunnel) continue;
+                    System.Net.NetworkInformation.IPv4InterfaceStatistics st = ni.GetIPv4Statistics();
+                    rx += st.BytesReceived; tx += st.BytesSent;
+                }
+                DateTime now = DateTime.Now;
+                if (lastNetRx >= 0 && rx >= lastNetRx && tx >= lastNetTx)
+                {
+                    double sec = (now - lastNetAt).TotalSeconds;
+                    if (sec > 0.05) { snap.NetDownBps = (rx - lastNetRx) / sec; snap.NetUpBps = (tx - lastNetTx) / sec; }
+                }
+                lastNetRx = rx; lastNetTx = tx; lastNetAt = now;
+            }
+            catch (Exception ex) { Why("net", ex.Message); }
+        }
+
         static double ReadCpuUsage()
         {
             try { if (cpuUse != null) return Math.Max(0, Math.Min(100, cpuUse.NextValue())); } catch (Exception ex) { Why("cpu.use", ex.Message); }
@@ -299,7 +375,7 @@ namespace WinFolderCleanerApp
             if (smi == null) { Why("gpu.smi", "nvidia-smi não encontrado (placa não-NVIDIA ou driver sem NVSMI)."); return null; }
             try
             {
-                ProcessStartInfo si = new ProcessStartInfo(smi, "--query-gpu=temperature.gpu,clocks.gr,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits");
+                ProcessStartInfo si = new ProcessStartInfo(smi, "--query-gpu=temperature.gpu,clocks.gr,utilization.gpu,memory.used,memory.total,power.draw,fan.speed --format=csv,noheader,nounits");
                 si.UseShellExecute = false; si.RedirectStandardOutput = true; si.CreateNoWindow = true;
                 using (Process p = Process.Start(si))
                 {
@@ -472,6 +548,15 @@ namespace WinFolderCleanerApp
                     lastSlowPoll = DateTime.Now;
                     ReadCpuTemp(out lastCpuTemp, out lastCpuTempSrc);
                     lastClockMhz = ReadCpuClock();
+                    if (CollectDetail)
+                    {
+                        string cs; List<KeyValuePair<string, double>> ct = ReadExternalSensors("/intelcpu/|/amdcpu/|/cpu/", "Temperature", out cs);
+                        int maxIdx = 0; foreach (KeyValuePair<string, double> kv in ct) maxIdx = Math.Max(maxIdx, GpuCounters.CoreTempIndex(kv.Key));
+                        double?[] arr = new double?[maxIdx];
+                        foreach (KeyValuePair<string, double> kv in ct) { int ix = GpuCounters.CoreTempIndex(kv.Key); if (ix > 0 && kv.Value > 5 && kv.Value < 125) arr[ix - 1] = Math.Round(kv.Value, 1); }
+                        lastCoreTemps = arr;
+                        if (arr.Length == 0) Why("cpu.coretemp", "Temperatura por núcleo exige o LibreHardwareMonitor (ou OpenHardwareMonitor) aberto; o Windows não expõe esse sensor sozinho.");
+                    }
                     if (lastClockMhz <= 0)
                     {
                         try
@@ -482,11 +567,11 @@ namespace WinFolderCleanerApp
                         catch { }
                     }
                     GpuCounters.SmiReading smi = ReadNvidiaSmi();
-                    lastGpuTemp = null; lastGpuTempSrc = ""; lastGpuClockMhz = 0; lastSmiUse = null; lastSmiMemUsed = lastSmiMemTotal = 0;
+                    lastGpuPower = null; lastGpuFan = null; lastGpuTemp = null; lastGpuTempSrc = ""; lastGpuClockMhz = 0; lastSmiUse = null; lastSmiMemUsed = lastSmiMemTotal = 0;
                     if (smi != null)
                     {
                         lastGpuTemp = smi.TempC; if (smi.TempC.HasValue) lastGpuTempSrc = "nvidia-smi";
-                        lastGpuClockMhz = smi.ClockMhz; lastSmiUse = smi.UsePct; lastSmiMemUsed = smi.MemUsedBytes; lastSmiMemTotal = smi.MemTotalBytes;
+                        lastGpuPower = smi.PowerW; lastGpuFan = smi.FanPct; lastGpuClockMhz = smi.ClockMhz; lastSmiUse = smi.UsePct; lastSmiMemUsed = smi.MemUsedBytes; lastSmiMemTotal = smi.MemTotalBytes;
                         if (lastSmiMemTotal > 0 && cachedVramTotal < lastSmiMemTotal) cachedVramTotal = lastSmiMemTotal;
                     }
                     if (!lastGpuTemp.HasValue)
@@ -500,6 +585,8 @@ namespace WinFolderCleanerApp
                 }
 
                 snap.CpuTempC = lastCpuTemp; snap.CpuTempSource = lastCpuTempSrc;
+                snap.CpuTempApprox = lastCpuTemp.HasValue && lastCpuTempSrc.StartsWith("ACPI");
+                if (CollectDetail) ReadDetail(snap);
                 snap.GpuTempC = lastGpuTemp; snap.GpuTempSource = lastGpuTempSrc;
                 snap.GpuClockMhz = lastGpuClockMhz;
                 if (!snap.GpuUsagePct.HasValue && lastSmiUse.HasValue) snap.GpuUsagePct = lastSmiUse;

@@ -1,10 +1,12 @@
-# WinFolderCleaner
+﻿# WinFolderCleaner
 
 Ferramenta Windows portátil para **analisar e limpar pastas com segurança**.
 Mostra o que está ocupando espaço no disco, explica o que cada pasta é (e se dá para apagar), e move para a Lixeira só o que você marcar.
 
 ![Screenshot do WinFolderCleaner](docs/screenshot.png)
 
+> **Versão 2.3** — opções por versão do Windows (10/11) e suporte a Windows modificado (AtlasOS: reparo de Widgets), auditoria de drivers e integridade, análise do computador/disco inteiro e HUD com uso por thread. Veja o [CHANGELOG](CHANGELOG.md).
+>
 > **Versão 2.2** — FPS real na HUD (ETW), HUD em processo independente, benchmark de GPU reescrito, diagnóstico de sensores e verificação de pastas mais rigorosa. Veja o [CHANGELOG](CHANGELOG.md). O FPS real precisa de administrador e deve ser validado no seu hardware: [docs/VALIDACAO-WINDOWS.md](docs/VALIDACAO-WINDOWS.md).
 
 ## O que o programa faz

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -12,6 +12,26 @@ namespace WinFolderCleanerApp
 {
     public static class Scanner
     {
+        // Discos fixos (HD/SSD) prontos para uso. Ignora pen drives, unidades de rede e leitores sem mídia.
+        public static DriveInfo[] LocalDrives()
+        {
+            List<DriveInfo> r = new List<DriveInfo>();
+            try { foreach (DriveInfo d in DriveInfo.GetDrives()) { try { if (d.DriveType == DriveType.Fixed && d.IsReady) r.Add(d); } catch { } } } catch { }
+            return r.ToArray();
+        }
+        public static bool IsDriveRoot(string p)
+        {
+            if (string.IsNullOrEmpty(p)) return false;
+            string t = p.TrimEnd('\\', '/');
+            return t.Length == 2 && t[1] == ':' && char.IsLetter(t[0]);
+        }
+        public static string DescribeRoots(string[] roots)
+        {
+            if (roots.Length > 0 && roots.All(IsDriveRoot))
+                return roots.Length == 1 ? "Disco " + roots[0].TrimEnd('\\', '/') + "\\ inteiro" : "Computador inteiro (" + string.Join(", ", roots.Select(r => r.TrimEnd('\\', '/')).ToArray()) + ")";
+            return roots.Length == 1 ? roots[0] : "AppData completo (Roaming + Local + LocalLow)";
+        }
+
         public static string[] AppDataRoots()
         {
             string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);

@@ -160,15 +160,13 @@ namespace WinFolderCleanerApp
             {
                 Row r = Items[i];
                 int y = HeadH + i * RowH - top;
-                Rectangle row = new Rectangle(Theme.Px(2), y + Theme.Px(2), w - Theme.Px(6), RowH - Theme.Px(4));
+                Rectangle row = new Rectangle(Theme.Px(2), y + Theme.Px(1), w - Theme.Px(6), RowH - Theme.Px(2));
                 bool sel = r == Selected;
-                Color bg = sel ? Color.FromArgb(20, 34, 48) : (i == hoverIdx ? Theme.Panel2 : Theme.Panel);
-                Theme.FillRound(g, row, Theme.Px(8), bg, sel ? (Color?)Theme.Accent : Color.FromArgb(34, 40, 52));
-                if (sel || r.StripeColor != Color.Empty)
-                {
-                    Color sc = sel ? Theme.Accent : r.StripeColor;
-                    Theme.FillRound(g, new Rectangle(row.X + Theme.Px(2), row.Y + Theme.Px(9), Theme.Px(3), row.Height - Theme.Px(18)), 2, sc, null);
-                }
+                // linhas planas com filete (em vez de cartões com borda): menos ruído visual, leitura mais limpa
+                if (sel) Theme.FillRound(g, row, Theme.Px(6), Color.FromArgb(22, 36, 52), null);
+                else if (i == hoverIdx) Theme.FillRound(g, row, Theme.Px(6), Theme.Panel, null);
+                if (!sel && i != hoverIdx) using (Pen dv = new Pen(Color.FromArgb(30, 36, 48))) g.DrawLine(dv, Theme.Px(14), y + RowH - 1, w - Theme.Px(14), y + RowH - 1);
+                if (sel) Theme.FillRound(g, new Rectangle(row.X, row.Y + Theme.Px(10), Theme.Px(3), row.Height - Theme.Px(20)), 2, Theme.Accent, null);
 
                 int x = Theme.Px(14);
                 if (r.Checkable || r.Locked || r.Shield)
@@ -185,7 +183,8 @@ namespace WinFolderCleanerApp
                     x = cr.Right + Theme.Px(12);
                 }
                 int leftLimit = (showM1 && r.M1 != "" ? xM1 : (showM2 ? xM2 : xSize)) - Theme.Px(10);
-                int tx = x + Theme.Px(30);
+                bool hasIcon = r.Icon != 3 || (!string.IsNullOrEmpty(r.IconPath) && IconCache.Get(r.IconPath, false) != null);   // sem ícone real: sem o "selo" de letra colorida
+                int tx = x + (hasIcon ? Theme.Px(30) : Theme.Px(2));
                 int tw = Math.Max(40, leftLimit - tx);
                 DrawIcon(g, r, new Rectangle(x, row.Y + (row.Height - Theme.Px(20)) / 2, Theme.Px(20), Theme.Px(20)));
                 Theme.Draw(g, r.Title, fName, Theme.Text, new Rectangle(tx, row.Y + Theme.Px(7), tw, Theme.Px(20)), StringAlignment.Near, StringAlignment.Center);
@@ -230,15 +229,7 @@ namespace WinFolderCleanerApp
                 g.DrawImage(real, rc);
                 return;
             }
-            if (r.Icon == 3)
-            {
-                Color c = Theme.BadgeColor(r.Title);
-                Rectangle b = new Rectangle(rc.X, rc.Y - 1, Theme.Px(22), Theme.Px(22));
-                Theme.FillRound(g, b, Theme.Px(6), Color.FromArgb(40, c), null);
-                string ch = r.Title.Length > 0 ? r.Title.Substring(0, 1).ToUpperInvariant() : "?";
-                Theme.Draw(g, ch, Theme.F(9.5f, FontStyle.Bold), c, b, StringAlignment.Center, StringAlignment.Center);
-                return;
-            }
+            if (r.Icon == 3) return;
             Rectangle ir = new Rectangle(rc.X, rc.Y + Theme.Px(2), Theme.Px(20), Theme.Px(15));
             if (r.Icon != 1)
             {

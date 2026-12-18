@@ -47,17 +47,20 @@ namespace WinFolderCleanerApp
     public class HudPage : ListPage
     {
         readonly Panel host = new Panel();
+        readonly DarkScrollBar vsb = new DarkScrollBar();
+        int scrollY, contentH;
         readonly HudPreviewBox preview = new HudPreviewBox();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         OverlayConfig cfg;
         bool loadingUi;
 
         FlatBtn btnToggle, btnDrag, btnSaveProf, btnReset;
-        ComboBox cbPreset, cbProfile, cbCorner, cbFont, cbAccent, cbFps, cbRefresh, cbMonitor;
+        DarkSelect cbPreset, cbProfile, cbCorner, cbFont, cbAccent, cbRefresh, cbMonitor;
+        TextBox cbFps;
         TextBox tbHotkey;
         CheckBox ckHotkey, ckElev, ckAuto, ckFpsLow, ckGraph, ckHz, ckTarget;
         Label lblHudState;
-        TrackBar tbOpacity, tbFont, tbSpacing;
+        DarkSlider tbOpacity, tbFont, tbSpacing;
         Label lblOp, lblFn, lblSp, lblFpsInfo;
         CheckBox ckHoriz, ckFps, ckFt, ckCpu, ckCpuT, ckCpuC, ckGpu, ckGpuT, ckGpuC, ckVram, ckRam, ckDisk, ckUp, ckClock;
 
@@ -65,7 +68,10 @@ namespace WinFolderCleanerApp
         {
             Search.Visible = false; List.Visible = false; Detail.Visible = false; Chips.Visible = false;   // a faixa de chips vazia cobria o topo da área de opções
             host.BackColor = Theme.Bg;
-            host.AutoScroll = true;
+            vsb.Dock = DockStyle.Right;
+            vsb.Scroll += delegate { scrollY = vsb.Value; LayoutInner(); };
+            host.Controls.Add(vsb);
+            host.MouseWheel += OnWheel;
             Controls.Add(host);
 
             btnToggle = new FlatBtn("Ligar HUD na tela", 4, Ico.Monitor);
@@ -85,7 +91,7 @@ namespace WinFolderCleanerApp
             BuildUi();
             timer.Interval = 1000;
             timer.Tick += delegate { if (Visible) { SyncToggleBtn(); PollPreview(); } };
-            VisibleChanged += delegate { if (Visible) { BeginInvoke(new Action(delegate { host.AutoScrollPosition = new Point(0, 0); host.PerformLayout(); })); PollPreview(); timer.Start(); } else timer.Stop(); };
+            VisibleChanged += delegate { if (Visible) { BeginInvoke(new Action(delegate { scrollY = 0; vsb.Value = 0; LayoutInner(); })); PollPreview(); timer.Start(); } else timer.Stop(); };
         }
 
         public void Load()
@@ -124,6 +130,7 @@ namespace WinFolderCleanerApp
         {
             Work.Run(delegate
             {
+                HwMonitor.CollectDetail = cfg != null && cfg.NeedsDetail();
                 HwSnapshot s = HwMonitor.Capture(false);
                 FpsLimiterStatus f = FpsLimiter.GetStatus();
                 HudStatus st = HudHost.ReadStatus();
@@ -161,35 +168,51 @@ namespace WinFolderCleanerApp
             LayoutInner();
         }
 
+        void OnWheel(object sender, MouseEventArgs e)
+        {
+            if (!vsb.Visible) return;
+            vsb.Value = vsb.Value - Math.Sign(e.Delta) * Theme.Px(60);
+            scrollY = vsb.Value; LayoutInner();
+        }
+
         void LayoutInner()
         {
-            int w = host.ClientSize.Width;
+            int w = host.ClientSize.Width - (vsb.Visible ? vsb.Width : 0);
             if (w < 200) return;
-            int leftW = Math.Max(Theme.Px(340), (int)(w * 0.42));
-            int rightX = leftW + Theme.Px(16);
+            int leftW = Math.Max(Theme.Px(340), (int)(w * 0.40));
+            int rightX = leftW + Theme.Px(24);
             preview.SetBounds(0, 0, leftW, Math.Max(Theme.Px(340), host.ClientSize.Height - Theme.Px(8)));
+            int bottom = 0;
             foreach (Control c in host.Controls)
-            {
+                if (c != preview && c.Tag is Point) bottom = Math.Max(bottom, ((Point)c.Tag).Y + c.Height);
+            contentH = bottom + Theme.Px(12);
+            int page = host.ClientSize.Height;
+            bool need = contentH > page;
+            if (vsb.Visible != need) { vsb.Visible = need; }
+            vsb.Minimum = 0; vsb.Maximum = Math.Max(0, contentH - 1); vsb.LargeChange = Math.Max(1, page); vsb.SmallChange = Theme.Px(40);
+            if (!need) scrollY = 0;
+            scrollY = Math.Max(0, Math.Min(scrollY, Math.Max(0, contentH - page)));
+            foreach (Control c in host.Controls)
                 if (c != preview && c.Tag is Point)
                 {
                     Point p = (Point)c.Tag;
-                    c.Location = new Point(rightX + p.X + host.AutoScrollPosition.X, p.Y + host.AutoScrollPosition.Y);   // respeita a rolagem atual
+                    c.Location = new Point(rightX + p.X, p.Y - scrollY);
                 }
-            }
         }
 
         void AddAt(Control c, int rx, int ry, int w, int h)
         {
             c.Tag = new Point(rx, ry);
             c.Size = new Size(Theme.Px(w), Theme.Px(h));
+            c.MouseWheel += OnWheel;
             host.Controls.Add(c);
         }
 
-        ComboBox MakeCombo(int rx, int ry, int w, string label, string[] items)
+        DarkSelect MakeCombo(int rx, int ry, int w, string label, string[] items)
         {
             Label l = new Label { Text = label, ForeColor = Theme.Muted, BackColor = Theme.Bg, Font = Theme.F(8.5f, FontStyle.Regular) };
             AddAt(l, rx, ry, w, 18);
-            ComboBox cb = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.Panel2, ForeColor = Theme.Text, FlatStyle = FlatStyle.Flat };
+            DarkSelect cb = new DarkSelect();
             cb.Items.AddRange(items);
             AddAt(cb, rx, ry + Theme.Px(18), w, 26);
             return cb;
@@ -197,10 +220,50 @@ namespace WinFolderCleanerApp
 
         CheckBox MakeCk(int rx, int ry, string text)
         {
-            CheckBox ck = new CheckBox { Text = text, ForeColor = Theme.Text, BackColor = Theme.Bg };
+            CheckBox ck = new DarkCheck { Text = text, ForeColor = Theme.Text, BackColor = Theme.Bg };
             AddAt(ck, rx, ry, 160, 22);
             ck.CheckedChanged += delegate { if (!loadingUi) { ReadToConfig(); cfg.Preset = "Personalizada"; cbPreset.SelectedItem = "Personalizada"; ApplyLive(); } };
             return ck;
+        }
+
+        readonly ToolTip tip = new ToolTip { InitialDelay = 300, AutoPopDelay = 12000 };
+        CheckBox ckCoreBars, ckCoreList, ckCoreTemp, ckGpuPow, ckGpuFan, ckNet, ckDiskAct;
+
+        // cabeçalho de seção: título pequeno em caixa alta, descrição curta e um filete fino (hierarquia sem cores gritantes)
+        void Section(ref int y, string title, string desc)
+        {
+            Label h = new Label { Text = title.ToUpperInvariant(), ForeColor = Theme.Text, BackColor = Theme.Bg, Font = Theme.F(8.5f, FontStyle.Bold), AutoSize = false };
+            AddAt(h, 0, y, 640, 18);
+            y += Theme.Px(19);
+            if (desc != "")
+            {
+                Label d = new Label { Text = desc, ForeColor = Theme.Muted, BackColor = Theme.Bg, Font = Theme.F(8.3f, FontStyle.Regular), AutoSize = false };
+                AddAt(d, 0, y, 640, 16); y += Theme.Px(18);
+            }
+            Panel line = new Panel { BackColor = Theme.Border };
+            AddAt(line, 0, y, 640, 1); y += Theme.Px(10);
+        }
+
+        CheckBox Ck(string text, string hint)
+        {
+            CheckBox ck = new DarkCheck { Text = text, ForeColor = Theme.Text, BackColor = Theme.Bg, AutoEllipsis = true };
+            ck.CheckedChanged += delegate { if (!loadingUi) { ReadToConfig(); cfg.Preset = "Personalizada"; loadingUi = true; cbPreset.SelectedItem = "Personalizada"; loadingUi = false; ApplyLive(); } };
+            if (hint != "") tip.SetToolTip(ck, hint);
+            return ck;
+        }
+
+        // grade de 3 colunas
+        void Grid(ref int y, params CheckBox[] cks)
+        {
+            int col = 0, colW = Theme.Px(196);
+            foreach (CheckBox ck in cks)
+            {
+                AddAt(ck, col * colW, y, 190, 22);
+                col++;
+                if (col == 3) { col = 0; y += Theme.Px(26); }
+            }
+            if (col != 0) y += Theme.Px(26);
+            y += Theme.Px(8);
         }
 
         void BuildUi()
@@ -208,7 +271,8 @@ namespace WinFolderCleanerApp
             host.Controls.Add(preview);
             int y = 0;
 
-            cbPreset = MakeCombo(0, y, 150, "Layout / Predefinição:", new[] { "Completa", "Compacta", "Minimalista", "Personalizada" });
+            Section(ref y, "Layout", "Comece por uma predefinição e ajuste o resto. A prévia ao lado atualiza na hora.");
+            cbPreset = MakeCombo(0, y, 150, "Predefinição", new[] { "Completa", "Compacta", "Minimalista", "Personalizada" });
             cbPreset.SelectedIndexChanged += delegate
             {
                 if (loadingUi) return;
@@ -216,7 +280,7 @@ namespace WinFolderCleanerApp
                 if (s != null && s != "Personalizada") { cfg.ApplyPreset(s); SyncFromConfig(); ApplyLive(); }
             };
 
-            cbProfile = MakeCombo(Theme.Px(160), y, 150, "Perfis salvos:", new string[0]);
+            cbProfile = MakeCombo(Theme.Px(160), y, 150, "Perfis salvos", new string[0]);
             cbProfile.SelectedIndexChanged += delegate
             {
                 if (loadingUi) return;
@@ -227,86 +291,95 @@ namespace WinFolderCleanerApp
 
             btnSaveProf = new FlatBtn("Salvar perfil", 1, Ico.Plus);
             btnSaveProf.Click += delegate { SaveNewProfile(); };
-            AddAt(btnSaveProf, Theme.Px(318), y + Theme.Px(16), 112, 28);
+            AddAt(btnSaveProf, Theme.Px(320), y + Theme.Px(16), 112, 28);
 
             btnReset = new FlatBtn("Restaurar padrão", 0, Ico.Refresh);
             btnReset.Click += delegate { cfg.ResetDefaults(); SyncFromConfig(); ApplyLive(); };
-            AddAt(btnReset, Theme.Px(436), y + Theme.Px(16), 148, 28);
-            y += Theme.Px(54);
-
-            cbCorner = MakeCombo(0, y, 145, "Posição na tela:", new[] { "TopLeft", "TopRight", "BottomLeft", "BottomRight", "Custom" });
-            cbCorner.SelectedIndexChanged += delegate { if (!loadingUi) { cfg.Corner = cbCorner.SelectedItem.ToString(); ApplyLive(); } };
-
-            cbFont = MakeCombo(Theme.Px(156), y, 145, "Fonte:", new[] { "Consolas", "Segoe UI" });
-            cbFont.SelectedIndexChanged += delegate { if (!loadingUi) { cfg.FontFamily = cbFont.SelectedItem.ToString(); ApplyLive(); } };
-
-            cbAccent = MakeCombo(Theme.Px(312), y, 145, "Cor de destaque:", new[] { "Ciano", "Verde", "Ambar", "Coral", "Branco", "Roxo" });
-            cbAccent.SelectedIndexChanged += delegate { if (!loadingUi) { cfg.AccentName = cbAccent.SelectedItem.ToString(); ApplyLive(); } };
-
-            ckHoriz = new CheckBox { Text = "Horizontal", ForeColor = Theme.Text, BackColor = Theme.Bg };
-            AddAt(ckHoriz, Theme.Px(470), y + Theme.Px(20), 120, 22);
-            ckHoriz.CheckedChanged += delegate { if (!loadingUi) { cfg.Horizontal = ckHoriz.Checked; ApplyLive(); } };
+            AddAt(btnReset, Theme.Px(438), y + Theme.Px(16), 148, 28);
             y += Theme.Px(56);
 
-            lblOp = new Label { Text = "Opacidade (86%):", ForeColor = Theme.Muted, BackColor = Theme.Bg };
+            Section(ref y, "Aparência", "Posição, fonte, cor e transparência.");
+            cbCorner = MakeCombo(0, y, 145, "Posição na tela", new[] { "TopLeft", "TopRight", "BottomLeft", "BottomRight", "Custom" });
+            cbCorner.SelectedIndexChanged += delegate { if (!loadingUi) { cfg.Corner = cbCorner.SelectedItem.ToString(); ApplyLive(); } };
+
+            cbFont = MakeCombo(Theme.Px(156), y, 145, "Fonte", new[] { "Consolas", "Segoe UI" });
+            cbFont.SelectedIndexChanged += delegate { if (!loadingUi) { cfg.FontFamily = cbFont.SelectedItem.ToString(); ApplyLive(); } };
+
+            cbAccent = MakeCombo(Theme.Px(312), y, 145, "Cor de destaque", new[] { "Ciano", "Verde", "Ambar", "Coral", "Branco", "Roxo" });
+            cbAccent.SelectedIndexChanged += delegate { if (!loadingUi) { cfg.AccentName = cbAccent.SelectedItem.ToString(); ApplyLive(); } };
+
+            ckHoriz = new DarkCheck { Text = "Horizontal", ForeColor = Theme.Text, BackColor = Theme.Bg };
+            AddAt(ckHoriz, Theme.Px(470), y + Theme.Px(20), 120, 22);
+            ckHoriz.CheckedChanged += delegate { if (!loadingUi) { cfg.Horizontal = ckHoriz.Checked; ApplyLive(); } };
+            tip.SetToolTip(ckHoriz, "Uma linha só. Barras e lista por thread só existem no modo vertical.");
+            y += Theme.Px(56);
+
+            lblOp = new Label { Text = "Opacidade (86%)", ForeColor = Theme.Muted, BackColor = Theme.Bg };
             AddAt(lblOp, 0, y, 180, 18);
-            tbOpacity = new TrackBar { AutoSize = false, Minimum = 40, Maximum = 96, Value = 86, TickStyle = TickStyle.None, BackColor = Theme.Bg };
+            tbOpacity = new DarkSlider { Minimum = 40, Maximum = 96, Value = 86, BackColor = Theme.Bg };
             AddAt(tbOpacity, 0, y + Theme.Px(18), 180, 26);
-            tbOpacity.ValueChanged += delegate { if (!loadingUi) { cfg.OpacityPct = tbOpacity.Value; lblOp.Text = "Opacidade (" + tbOpacity.Value + "%):"; ApplyLive(); } };
+            tbOpacity.ValueChanged += delegate { if (!loadingUi) { cfg.OpacityPct = tbOpacity.Value; lblOp.Text = "Opacidade (" + tbOpacity.Value + "%)"; ApplyLive(); } };
 
-            lblFn = new Label { Text = "Tamanho fonte (10):", ForeColor = Theme.Muted, BackColor = Theme.Bg };
-            AddAt(lblFn, Theme.Px(195), y, 180, 18);
-            tbFont = new TrackBar { AutoSize = false, Minimum = 8, Maximum = 16, Value = 10, TickStyle = TickStyle.None, BackColor = Theme.Bg };
-            AddAt(tbFont, Theme.Px(195), y + Theme.Px(18), 180, 26);
-            tbFont.ValueChanged += delegate { if (!loadingUi) { cfg.FontSize = tbFont.Value; lblFn.Text = "Tamanho fonte (" + tbFont.Value + "):"; ApplyLive(); } };
+            lblFn = new Label { Text = "Tamanho da fonte (10)", ForeColor = Theme.Muted, BackColor = Theme.Bg };
+            AddAt(lblFn, Theme.Px(196), y, 180, 18);
+            tbFont = new DarkSlider { Minimum = 8, Maximum = 16, Value = 10, BackColor = Theme.Bg };
+            AddAt(tbFont, Theme.Px(196), y + Theme.Px(18), 180, 26);
+            tbFont.ValueChanged += delegate { if (!loadingUi) { cfg.FontSize = tbFont.Value; lblFn.Text = "Tamanho da fonte (" + tbFont.Value + ")"; ApplyLive(); } };
 
-            lblSp = new Label { Text = "Espaçamento (4px):", ForeColor = Theme.Muted, BackColor = Theme.Bg };
-            AddAt(lblSp, Theme.Px(390), y, 180, 18);
-            tbSpacing = new TrackBar { AutoSize = false, Minimum = 0, Maximum = 14, Value = 4, TickStyle = TickStyle.None, BackColor = Theme.Bg };
-            AddAt(tbSpacing, Theme.Px(390), y + Theme.Px(18), 180, 26);
-            tbSpacing.ValueChanged += delegate { if (!loadingUi) { cfg.Spacing = tbSpacing.Value; lblSp.Text = "Espaçamento (" + tbSpacing.Value + "px):"; ApplyLive(); } };
-            y += Theme.Px(54);
+            lblSp = new Label { Text = "Espaçamento (4 px)", ForeColor = Theme.Muted, BackColor = Theme.Bg };
+            AddAt(lblSp, Theme.Px(392), y, 180, 18);
+            tbSpacing = new DarkSlider { Minimum = 0, Maximum = 14, Value = 4, BackColor = Theme.Bg };
+            AddAt(tbSpacing, Theme.Px(392), y + Theme.Px(18), 180, 26);
+            tbSpacing.ValueChanged += delegate { if (!loadingUi) { cfg.Spacing = tbSpacing.Value; lblSp.Text = "Espaçamento (" + tbSpacing.Value + " px)"; ApplyLive(); } };
+            y += Theme.Px(58);
 
-            Label hElems = new Label { Text = "ELEMENTOS EXIBIDOS NA HUD", ForeColor = Theme.Accent, BackColor = Theme.Bg, Font = Theme.F(8.5f, FontStyle.Bold) };
-            AddAt(hElems, 0, y, 400, 18); y += Theme.Px(22);
+            Section(ref y, "Desempenho no jogo", "FPS real medido pelos eventos de apresentação de quadros (precisa de administrador). Sem medição: N/D.");
+            ckFps = Ck("FPS", "FPS real medido por ETW (DXGI/D3D9).");
+            ckFpsLow = Ck("1% low", "Média dos 1% piores quadros.");
+            ckFt = Ck("Tempo de quadro", "Média e pior quadro, em ms.");
+            ckGraph = Ck("Gráfico de quadros", "Últimos quadros; a linha pontilhada marca 60 FPS.");
+            ckHz = Ck("Taxa da tela (Hz)", "Taxa de atualização do monitor (não é o FPS do jogo).");
+            ckTarget = Ck("Nome do jogo", "Mostra o processo que está sendo medido.");
+            Grid(ref y, ckFps, ckFpsLow, ckFt, ckGraph, ckHz, ckTarget);
 
-            ckFps = MakeCk(0, y, "FPS real (Present)");
-            ckFpsLow = MakeCk(Theme.Px(170), y, "1% low");
-            ckFt = MakeCk(Theme.Px(340), y, "Frame time real"); y += Theme.Px(26);
+            Section(ref y, "Processador", "Uso e clock por thread vêm do Windows. Temperatura por núcleo exige o LibreHardwareMonitor aberto.");
+            ckCpu = Ck("Uso total (%)", "");
+            ckCpuC = Ck("Clock (MHz)", "Frequência real = base x % de desempenho.");
+            ckCpuT = Ck("Temperatura", "Sensor do pacote via LibreHardwareMonitor; sem ele, zona térmica ACPI, mostrada com \"~\" por ser aproximada.");
+            ckCoreBars = Ck("Barras por thread", "Uma barra para cada thread lógica (inclui Hyper-Threading/SMT).");
+            ckCoreList = Ck("Lista por thread", "Uso e clock de cada thread, uma linha por thread (até 32).");
+            ckCoreTemp = Ck("Temp. por núcleo", "Exige LibreHardwareMonitor/OpenHardwareMonitor aberto. Sem ele mostra N/D.");
+            Grid(ref y, ckCpu, ckCpuC, ckCpuT, ckCoreBars, ckCoreList, ckCoreTemp);
 
-            ckGraph = MakeCk(0, y, "Gráfico de frame time");
-            ckHz = MakeCk(Theme.Px(170), y, "Taxa da tela (Hz)");
-            ckTarget = MakeCk(Theme.Px(340), y, "Nome do jogo"); y += Theme.Px(26);
+            Section(ref y, "Placa de vídeo", "Uso e VRAM vêm do Windows. Temperatura, clock, consumo e ventoinha: NVIDIA (nvidia-smi).");
+            ckGpu = Ck("Uso (%)", "");
+            ckGpuC = Ck("Clock (MHz)", "Somente NVIDIA (nvidia-smi).");
+            ckGpuT = Ck("Temperatura", "NVIDIA (nvidia-smi) ou LibreHardwareMonitor.");
+            ckVram = Ck("VRAM", "");
+            ckGpuPow = Ck("Consumo (W)", "Somente NVIDIA com sensor de potência.");
+            ckGpuFan = Ck("Ventoinha (%)", "Somente NVIDIA com sensor de ventoinha.");
+            Grid(ref y, ckGpu, ckGpuC, ckGpuT, ckVram, ckGpuPow, ckGpuFan);
 
-            ckClock = MakeCk(0, y, "Relógio"); y += Theme.Px(26);
+            Section(ref y, "Sistema", "");
+            ckRam = Ck("Memória RAM", "");
+            ckDisk = Ck("Temp. do SSD/HD", "Quando o disco informa temperatura ao Windows.");
+            ckDiskAct = Ck("Atividade do disco", "Percentual de tempo ocupado.");
+            ckNet = Ck("Rede (↓ ↑)", "Velocidade de download e upload das interfaces ativas.");
+            ckUp = Ck("Tempo de HUD", "");
+            ckClock = Ck("Relógio", "");
+            Grid(ref y, ckRam, ckDisk, ckDiskAct, ckNet, ckUp, ckClock);
 
-            ckCpu = MakeCk(0, y, "Uso da CPU (%)");
-            ckCpuT = MakeCk(Theme.Px(170), y, "Temp CPU (°C)");
-            ckCpuC = MakeCk(Theme.Px(340), y, "Clock CPU (MHz)"); y += Theme.Px(26);
-
-            ckGpu = MakeCk(0, y, "Uso da GPU (%)");
-            ckGpuT = MakeCk(Theme.Px(170), y, "Temp GPU (°C)");
-            ckGpuC = MakeCk(Theme.Px(340), y, "Clock GPU (MHz)"); y += Theme.Px(26);
-
-            ckVram = MakeCk(0, y, "VRAM utilizada");
-            ckRam = MakeCk(Theme.Px(170), y, "RAM utilizada");
-            ckDisk = MakeCk(Theme.Px(340), y, "Temp SSD/Disco"); y += Theme.Px(26);
-
-            ckUp = MakeCk(0, y, "Tempo de execução"); y += Theme.Px(34);
-
-            Label hBeh = new Label { Text = "COMPORTAMENTO DA HUD (PROCESSO INDEPENDENTE)", ForeColor = Theme.Accent, BackColor = Theme.Bg, Font = Theme.F(8.5f, FontStyle.Bold) };
-            AddAt(hBeh, 0, y, 520, 18); y += Theme.Px(22);
-
+            Section(ref y, "Comportamento", "A HUD roda em processo próprio e continua depois de fechar esta janela.");
             lblHudState = new Label { Text = "HUD desligada.", ForeColor = Theme.Muted, BackColor = Theme.Bg, Font = Theme.F(8.5f, FontStyle.Regular) };
             AddAt(lblHudState, 0, y, 620, 18); y += Theme.Px(24);
 
-            cbRefresh = MakeCombo(0, y, 145, "Atualização:", new[] { "250 ms", "500 ms", "1000 ms", "2000 ms" });
+            cbRefresh = MakeCombo(0, y, 145, "Atualização", new[] { "250 ms", "500 ms", "1000 ms", "2000 ms" });
             cbRefresh.SelectedIndexChanged += delegate { if (!loadingUi) { cfg.RefreshMs = int.Parse(cbRefresh.SelectedItem.ToString().Replace(" ms", "")); ApplyLive(); } };
             string[] mons = new string[Screen.AllScreens.Length];
             for (int i = 0; i < mons.Length; i++) mons[i] = (i == 0 ? "Principal" : "Monitor " + (i + 1));
-            cbMonitor = MakeCombo(Theme.Px(156), y, 145, "Monitor da HUD:", mons);
+            cbMonitor = MakeCombo(Theme.Px(156), y, 145, "Monitor da HUD", mons);
             cbMonitor.SelectedIndexChanged += delegate { if (!loadingUi) { cfg.MonitorIndex = Math.Max(0, cbMonitor.SelectedIndex); ApplyLive(); } };
-            Label lh = new Label { Text = "Atalho (mostrar/ocultar):", ForeColor = Theme.Muted, BackColor = Theme.Bg, Font = Theme.F(8.5f, FontStyle.Regular) };
+            Label lh = new Label { Text = "Atalho (mostrar/ocultar)", ForeColor = Theme.Muted, BackColor = Theme.Bg, Font = Theme.F(8.5f, FontStyle.Regular) };
             AddAt(lh, Theme.Px(312), y, 160, 18);
             tbHotkey = new TextBox { BackColor = Theme.Panel2, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle };
             AddAt(tbHotkey, Theme.Px(312), y + Theme.Px(18), 150, 26);
@@ -316,17 +389,13 @@ namespace WinFolderCleanerApp
                 if (HotkeySpec.TryParse(tbHotkey.Text, out m, out v)) { cfg.Hotkey = tbHotkey.Text.Trim(); ApplyLive(); }
                 else { Info(this, "Atalho inválido. Use modificador + tecla, por exemplo: Ctrl+Alt+F10."); tbHotkey.Text = cfg.Hotkey; }
             };
-            y += Theme.Px(54);
+            y += Theme.Px(56);
 
-            ckHotkey = new CheckBox { Text = "Atalho global ativo", ForeColor = Theme.Text, BackColor = Theme.Bg };
-            AddAt(ckHotkey, 0, y, 170, 22);
+            ckHotkey = new DarkCheck { Text = "Atalho global ativo", ForeColor = Theme.Text, BackColor = Theme.Bg };
+            AddAt(ckHotkey, 0, y, 190, 22);
             ckHotkey.CheckedChanged += delegate { if (!loadingUi) { cfg.HotkeyEnabled = ckHotkey.Checked; ApplyLive(); } };
-            ckElev = new CheckBox { Text = "Iniciar como administrador (necessário p/ FPS real)", ForeColor = Theme.Text, BackColor = Theme.Bg };
-            AddAt(ckElev, Theme.Px(176), y, 380, 22);
-            ckElev.CheckedChanged += delegate { if (!loadingUi) { cfg.RunElevated = ckElev.Checked; ApplyLive(); } };
-            y += Theme.Px(26);
-            ckAuto = new CheckBox { Text = "Iniciar a HUD com o Windows", ForeColor = Theme.Text, BackColor = Theme.Bg };
-            AddAt(ckAuto, 0, y, 260, 22);
+            ckAuto = new DarkCheck { Text = "Iniciar com o Windows", ForeColor = Theme.Text, BackColor = Theme.Bg };
+            AddAt(ckAuto, Theme.Px(196), y, 190, 22);
             ckAuto.CheckedChanged += delegate
             {
                 if (loadingUi) return;
@@ -334,26 +403,31 @@ namespace WinFolderCleanerApp
                 if (err != null) { Info(this, err); loadingUi = true; ckAuto.Checked = HudHost.IsAutostart(); loadingUi = false; }
                 else { cfg.AutoStart = ckAuto.Checked; cfg.Save(); }
             };
-            y += Theme.Px(34);
+            y += Theme.Px(26);
+            ckElev = new DarkCheck { Text = "Executar como administrador (necessário para FPS real)", ForeColor = Theme.Text, BackColor = Theme.Bg };
+            AddAt(ckElev, 0, y, 420, 22);
+            ckElev.CheckedChanged += delegate { if (!loadingUi) { cfg.RunElevated = ckElev.Checked; ApplyLive(); } };
+            y += Theme.Px(38);
 
-            Label hFps = new Label { Text = "LIMITADOR DE FPS (RTSS)", ForeColor = Theme.Accent, BackColor = Theme.Bg, Font = Theme.F(8.5f, FontStyle.Bold) };
-            AddAt(hFps, 0, y, 400, 18); y += Theme.Px(20);
-
+            Section(ref y, "Limitador de FPS (RTSS)", "");
             lblFpsInfo = new Label { Text = "Verificando RTSS...", ForeColor = Theme.Muted, BackColor = Theme.Bg, Font = Theme.F(8.5f, FontStyle.Regular) };
-            AddAt(lblFpsInfo, 0, y, 560, 18); y += Theme.Px(22);
+            AddAt(lblFpsInfo, 0, y, 560, 18); y += Theme.Px(24);
 
-            cbFps = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, BackColor = Theme.Panel2, ForeColor = Theme.Text, FlatStyle = FlatStyle.Flat };
-            cbFps.Items.AddRange(new object[] { "Ilimitado (0)", "30", "60", "90", "120", "144", "165", "240" });
-            cbFps.Text = "60";
-            AddAt(cbFps, 0, y, 135, 26);
+            cbFps = new TextBox { BackColor = Theme.Panel2, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle, Text = "60" };
+            tip.SetToolTip(cbFps, "Limite em quadros por segundo. 0 = ilimitado.");
+            AddAt(cbFps, 0, y, 90, 26);
+            Label lfps = new Label { Text = "FPS (0 = ilimitado)", ForeColor = Theme.Muted, BackColor = Theme.Bg, Font = Theme.F(8.5f, FontStyle.Regular) };
+            AddAt(lfps, Theme.Px(98), y + Theme.Px(5), 140, 18);
 
-            FlatBtn btnApplyFps = new FlatBtn("Aplicar limite FPS", 1, Ico.Check);
+            FlatBtn btnApplyFps = new FlatBtn("Aplicar limite", 1, Ico.Check);
             btnApplyFps.Click += delegate { ApplyFpsLimit(); };
-            AddAt(btnApplyFps, Theme.Px(146), y - 1, 150, 28);
+            AddAt(btnApplyFps, Theme.Px(244), y - 1, 140, 28);
 
-            FlatBtn btnDisp = new FlatBtn("Config. Tela Windows", 0, Ico.External);
+            FlatBtn btnDisp = new FlatBtn("Configurações de tela", 0, Ico.External);
             btnDisp.Click += delegate { try { Process.Start(new ProcessStartInfo("ms-settings:display-advanced") { UseShellExecute = true }); } catch { } };
-            AddAt(btnDisp, Theme.Px(306), y - 1, 165, 28);
+            AddAt(btnDisp, Theme.Px(394), y - 1, 175, 28);
+            y += Theme.Px(40);
+            Panel spacer = new Panel { BackColor = Theme.Bg }; AddAt(spacer, 0, y, 10, 10);   // folga no fim da rolagem
         }
 
         void LoadProfilesCombo()
@@ -375,11 +449,11 @@ namespace WinFolderCleanerApp
             cbAccent.SelectedItem = cfg.AccentName;
             ckHoriz.Checked = cfg.Horizontal;
             tbOpacity.Value = Math.Max(40, Math.Min(96, cfg.OpacityPct));
-            lblOp.Text = "Opacidade (" + tbOpacity.Value + "%):";
+            lblOp.Text = "Opacidade (" + tbOpacity.Value + "%)";
             tbFont.Value = Math.Max(8, Math.Min(16, (int)cfg.FontSize));
-            lblFn.Text = "Tamanho fonte (" + tbFont.Value + "):";
+            lblFn.Text = "Tamanho da fonte (" + tbFont.Value + ")";
             tbSpacing.Value = Math.Max(0, Math.Min(14, cfg.Spacing));
-            lblSp.Text = "Espaçamento (" + tbSpacing.Value + "px):";
+            lblSp.Text = "Espaçamento (" + tbSpacing.Value + " px)";
 
             ckFps.Checked = cfg.ShowFps; ckFpsLow.Checked = cfg.ShowFpsLow; ckFt.Checked = cfg.ShowFrameTime; ckClock.Checked = cfg.ShowClock;
             ckGraph.Checked = cfg.ShowFrameGraph; ckHz.Checked = cfg.ShowRefreshFps; ckTarget.Checked = cfg.ShowTarget;
@@ -391,6 +465,8 @@ namespace WinFolderCleanerApp
             ckGpu.Checked = cfg.ShowGpu; ckGpuT.Checked = cfg.ShowGpuTemp; ckGpuC.Checked = cfg.ShowGpuClock;
             ckVram.Checked = cfg.ShowVram; ckRam.Checked = cfg.ShowRam; ckDisk.Checked = cfg.ShowDiskTemp;
             ckUp.Checked = cfg.ShowUptime;
+            ckCoreBars.Checked = cfg.ShowCoreBars; ckCoreList.Checked = cfg.ShowCoreList; ckCoreTemp.Checked = cfg.ShowCoreTemp;
+            ckGpuPow.Checked = cfg.ShowGpuPower; ckGpuFan.Checked = cfg.ShowGpuFan; ckNet.Checked = cfg.ShowNet; ckDiskAct.Checked = cfg.ShowDiskActivity;
             loadingUi = false;
         }
 
@@ -402,6 +478,8 @@ namespace WinFolderCleanerApp
             cfg.ShowGpu = ckGpu.Checked; cfg.ShowGpuTemp = ckGpuT.Checked; cfg.ShowGpuClock = ckGpuC.Checked;
             cfg.ShowVram = ckVram.Checked; cfg.ShowRam = ckRam.Checked; cfg.ShowDiskTemp = ckDisk.Checked;
             cfg.ShowUptime = ckUp.Checked;
+            cfg.ShowCoreBars = ckCoreBars.Checked; cfg.ShowCoreList = ckCoreList.Checked; cfg.ShowCoreTemp = ckCoreTemp.Checked;
+            cfg.ShowGpuPower = ckGpuPow.Checked; cfg.ShowGpuFan = ckGpuFan.Checked; cfg.ShowNet = ckNet.Checked; cfg.ShowDiskActivity = ckDiskAct.Checked;
         }
 
         void ApplyLive()

@@ -35,6 +35,10 @@ namespace WinFolderCleanerApp
         public bool ShowCpu = true, ShowCpuTemp = true, ShowCpuClock = true;
         public bool ShowGpu = true, ShowGpuTemp = true, ShowGpuClock = true, ShowVram = true;
         public bool ShowRam = true, ShowDiskTemp = false, ShowUptime = false, ShowClock = true;
+        // v2.3
+        public bool ShowCoreBars, ShowCoreList, ShowCoreTemp;     // por thread lógica (uso/clock) e por núcleo físico (temperatura)
+        public bool ShowGpuPower, ShowGpuFan, ShowNet, ShowDiskActivity;
+        public bool NeedsDetail() { return ShowCoreBars || ShowCoreList || ShowCoreTemp || ShowGpuPower || ShowGpuFan || ShowNet || ShowDiskActivity; }
 
         static string FilePath() { return AppPaths.File("overlay.json"); }
         static string ProfilesPath() { return AppPaths.File("hud-profiles.json"); }
@@ -161,6 +165,7 @@ namespace WinFolderCleanerApp
         public void ApplyPreset(string name)
         {
             Preset = name;
+            ShowCoreBars = ShowCoreList = ShowCoreTemp = ShowGpuPower = ShowGpuFan = ShowNet = ShowDiskActivity = false;
             if (name == "Compacta")
             {
                 Horizontal = true; Spacing = 6; Padding = 8; FontSize = 9.5f;
@@ -176,6 +181,7 @@ namespace WinFolderCleanerApp
                 ShowCpu = true; ShowCpuTemp = true; ShowCpuClock = true;
                 ShowGpu = true; ShowGpuTemp = true; ShowGpuClock = true; ShowVram = true;
                 ShowRam = true; ShowDiskTemp = true; ShowUptime = true; ShowClock = true;
+                ShowCoreBars = true; ShowCoreList = false; ShowCoreTemp = false; ShowGpuPower = true; ShowGpuFan = false; ShowNet = false; ShowDiskActivity = false;
             }
             else if (name == "Minimalista")
             {

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -137,7 +137,7 @@ namespace WinFolderCleanerApp
             bucketFilter = null; kindFilter = ""; chipSig = ""; Search.Text = "";
             finalized = false; lastRefill = DateTime.MinValue;
             job = Scanner.Start(roots, parent);
-            if (!scanner) Sub.Text = (roots.Length == 1 ? roots[0] : "AppData completo (Roaming + Local + LocalLow)") + "  ·  nada é apagado sem você confirmar";
+            if (!scanner) Sub.Text = Scanner.DescribeRoots(roots) + "  ·  nada é apagado sem você confirmar";
             else Sub.Text = "Escaneando o AppData inteiro...";
             hero.Text = "Analisando...";
             tick.Start(); UpdateSel();
@@ -654,6 +654,19 @@ namespace WinFolderCleanerApp
             pickMenu.Items.Clear();
             Theme.Item(pickMenu, "Escolher outra pasta...", delegate { BrowseFolder(); });
             pickMenu.Items.Add(new ToolStripSeparator());
+            DriveInfo[] drives = Scanner.LocalDrives();
+            if (drives.Length > 0)
+            {
+                string[] allRoots = drives.Select(d => d.RootDirectory.FullName).ToArray();
+                Theme.Item(pickMenu, "Computador inteiro (" + drives.Length + (drives.Length == 1 ? " disco local)" : " discos locais)"), delegate { ScanWhole(allRoots); });
+                foreach (DriveInfo d in drives)
+                {
+                    DriveInfo dd = d; string root = dd.RootDirectory.FullName; long used = 0; try { used = dd.TotalSize - dd.TotalFreeSpace; } catch { }
+                    string label = ""; try { label = dd.VolumeLabel; } catch { }
+                    Theme.Item(pickMenu, "Disco " + root.TrimEnd('\\') + (label != "" ? " (" + label + ")" : "") + " inteiro  ·  " + Fmt.Size(used) + " usados", delegate { ScanWhole(new string[] { root }); });
+                }
+                pickMenu.Items.Add(new ToolStripSeparator());
+            }
             string[] ad = Scanner.AppDataRoots();
             AddPreset("AppData completo (Roaming + Local + LocalLow)", ad);
             foreach (string p in ad) AddPreset("AppData › " + Path.GetFileName(p), p);
@@ -678,6 +691,13 @@ namespace WinFolderCleanerApp
                 pickMenu.Items.Add(rm);
             }
             pickMenu.Show(btnPick, new Point(0, btnPick.Height));
+        }
+        // Análise de disco inteiro / PC todo: demora mais e lê pastas do sistema. As do Windows e dos programas já vêm marcadas como
+        // "Não mexa" (Guard/Protect) e continuam protegidas na hora de apagar.
+        void ScanWhole(string[] roots)
+        {
+            if (MessageBox.Show(this, "Analisar " + Scanner.DescribeRoots(roots) + "?\n\n•  Só lê e mede o tamanho; nada é apagado sem você marcar e confirmar.\n•  Pode levar vários minutos (você pode cancelar trocando de pasta).\n•  Pastas do Windows, Arquivos de Programas e outras do sistema aparecem como \"Não mexa\".\n•  Atalhos e junções não são seguidos (para não contar duas vezes).", "Analisar disco inteiro", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
+            StartScan(roots, null, true);
         }
         void BrowseFolder()
         {

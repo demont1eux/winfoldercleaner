@@ -1,5 +1,30 @@
 ﻿# Changelog
 
+## 2.3.0
+
+**Windows modificado (AtlasOS e similares) e versão do Windows**
+- **Só aparecem opções que existem na sua versão.** A compilação do Windows (>= 22000 = Windows 11) decide: o Windows 11 não vê "Clima e Notícias" do Windows 10, e o Windows 10 não vê Widgets, Snap Layouts nem "barra de tarefas à esquerda". A tela Otimização mostra qual Windows foi detectado e, se achar, sinais de sistema modificado (pasta AtlasModules, Defender desligado por política, Widgets bloqueados).
+- **Widgets que não ligavam.** Em AtlasOS o botão de Widgets fica cinza com "Algumas configurações são gerenciadas pela organização": é política em HKLM, que o ajuste de usuário não vence. O ajuste agora detecta esses bloqueios (Dsh, Windows Feeds, PolicyManager) e marca a opção como **Bloqueado**, explicando o motivo. Nova ação **Manutenção > Reparar Widgets e Clima** (pede administrador): remove as políticas, confere o *Windows Web Experience Pack* (removido pelo AtlasOS; tenta instalar pelo winget), liga o botão e reinicia o Explorer, e mostra um relatório do que encontrou e fez. A ação antiga removia só duas chaves e esquecia o PolicyManager.
+- **Recomendados primeiro.** Ajustes agora abre em "Recomendados" e tem filtros por categoria (Desempenho, Privacidade, Interface, Restauração). Cada ajuste explica o que muda, o ganho, o risco e como desfazer.
+
+**Drivers e integridade (nova aba dentro de Otimização)**
+- Auditoria de drivers somente leitura: dispositivos com erro no Gerenciador de Dispositivos (com a explicação do código, ex.: 43), drivers sem assinatura e drivers antigos de classes críticas (vídeo, rede, áudio, armazenamento, chipset, Bluetooth, USB; drivers da Microsoft não são marcados como antigos).
+- Verificações de integridade que não alteram nada: `sfc /verifyonly`, `DISM /ScanHealth`, `chkdsk C: /scan`. Reparo continua nas ações SFC/DISM existentes.
+- **Backup dos drivers** de terceiros (`DISM /Export-Driver`) para Documentos, e atalhos para Windows Update (drivers opcionais) e Gerenciador de Dispositivos.
+
+**Pastas: computador inteiro e disco inteiro**
+- Menu da aba Pastas: **Computador inteiro** (todos os discos fixos) e **Disco X: inteiro** com o espaço usado. Pede confirmação, explica o tempo e que pastas do sistema ficam como "Não mexa". Atalhos e junções não são seguidos.
+
+**HUD**
+- **Por thread lógica:** barras de uso e/ou lista com uso e clock de cada uma (contadores do Windows). **Temperatura por núcleo** quando o LibreHardwareMonitor/OpenHardwareMonitor está aberto; sem ele mostra N/D (o Windows não expõe esse sensor sozinho).
+- Novos itens: consumo (W) e ventoinha da GPU (NVIDIA), atividade do disco, velocidade de rede (↓ ↑).
+- Temperatura da CPU vinda de zona térmica ACPI agora aparece com **~** (aproximada) e o Diagnóstico informa a fonte; sensor do pacote só com LibreHardwareMonitor. Nenhum valor é estimado.
+- Aba HUD reorganizada em seções (Layout, Aparência, Desempenho no jogo, Processador, Placa de vídeo, Sistema, Comportamento), com dicas em cada opção e prévia ao vivo.
+
+**Interface**
+- Controles próprios no tema escuro (caixas de seleção, controles deslizantes, listas suspensas e barra de rolagem), em vez dos controles claros do Windows.
+- Listas em linhas planas com filetes, sem os "selos" de letra coloridos e sem faixas coloridas laterais; botão principal na cor de destaque.
+
 ## 2.2.0
 
 **FPS e HUD**

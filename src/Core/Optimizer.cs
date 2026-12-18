@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -19,7 +19,10 @@ namespace WinFolderCleanerApp
         public string Id = "", Title = "", Sub = "", Changes = "", Category = "Desempenho";
         public string Benefits = "", Risks = "", UndoNote = "";
         public bool Recommended, IsPower, IsRestore;
+        public int Os;                       // 0 = qualquer Windows, 10 = só Windows 10, 11 = só Windows 11
+        public Func<string> Blocked;         // texto do motivo se algo (política) impede o ajuste; null = livre
         public RegValue[] Values = new RegValue[0];
+        public string BlockedReason() { try { return Blocked == null ? null : Blocked(); } catch { return null; } }
     }
 
     // Ajustes reversíveis do usuário (HKCU) e plano de energia, além de restauração de recursos
@@ -38,7 +41,24 @@ namespace WinFolderCleanerApp
             catch { return true; }
         }
 
-        public static List<Tweak> All()
+        // Só aparecem os ajustes que existem na versão do Windows em uso (Win 11 não vê opções do Win 10 e vice-versa).
+        public static List<Tweak> All() { return All(WinInfo.Current()); }
+        public static List<Tweak> All(WinInfo w)
+        {
+            List<Tweak> r = new List<Tweak>();
+            foreach (Tweak t in AllRaw())
+                if (t.Os == 0 || (t.Os == 11 && w.IsWin11) || (t.Os == 10 && w.IsWin10)) r.Add(t);
+            return r;
+        }
+
+        static string WidgetsBlock()
+        {
+            List<WinInfo.Blocker> b = WinInfo.WidgetBlockers();
+            if (b.Count == 0) return null;
+            return "Bloqueado por política do sistema (" + b.Count + "): " + b[0].Reason + ". Use Manutenção > Reparar Widgets.";
+        }
+
+        static List<Tweak> AllRaw()
         {
             bool battery = HasBattery();
             return new List<Tweak>
@@ -109,14 +129,14 @@ namespace WinFolderCleanerApp
                     Values = new[] { new RegValue(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "TaskbarAnimations", 0) } },
 
                 // --- Restauração de recursos desativados por debloat ---
-                new Tweak { Id = "restore_widgets", Category = "Restauração", IsRestore = true, Title = "Restaurar Widgets na barra de tarefas (Win 11)", Sub = "Reativa o ícone de Clima/Widgets caso tenha sido removido por debloat",
+                new Tweak { Id = "restore_widgets", Category = "Restauração", IsRestore = true, Os = 11, Blocked = WidgetsBlock, Title = "Mostrar Widgets na barra de tarefas", Sub = "Reativa o ícone de Clima/Widgets caso tenha sido removido por debloat",
                     Changes = "Define TaskbarDa = 1 em Explorer\\Advanced.",
                     Benefits = "Traz de volta o painel de Widgets e previsão do tempo no Windows 11.",
-                    Risks = "Nenhum (se bloqueado por política de sistema, use a opção na aba Manutenção).",
+                    Risks = "Nenhum. Se o botão de Widgets estiver cinza com \"gerenciado pela organização\" (comum no AtlasOS), é política do sistema: use Manutenção > Reparar Widgets.",
                     UndoNote = "Reversível ocultando os Widgets novamente.",
                     Values = new[] { new RegValue(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "TaskbarDa", 1) } },
 
-                new Tweak { Id = "restore_feeds", Category = "Restauração", IsRestore = true, Title = "Restaurar Clima e Notícias (Win 10)", Sub = "Reativa Notícias e Interesses na barra de tarefas do Windows 10",
+                new Tweak { Id = "restore_feeds", Category = "Restauração", IsRestore = true, Os = 10, Blocked = WidgetsBlock, Title = "Mostrar Clima e Notícias na barra de tarefas", Sub = "Reativa Notícias e Interesses na barra de tarefas do Windows 10",
                     Changes = "Define ShellFeedsTaskbarViewMode = 0 em Explorer\\Feeds.",
                     Benefits = "Restaura o widget de clima e notícias removido por scripts de debloat.",
                     Risks = "Nenhum.",
@@ -130,12 +150,19 @@ namespace WinFolderCleanerApp
                     UndoNote = "Reversível desativando o histórico.",
                     Values = new[] { new RegValue(@"Software\Microsoft\Clipboard", "EnableClipboardHistory", 1) } },
 
-                new Tweak { Id = "restore_snap", Category = "Restauração", IsRestore = true, Title = "Restaurar Assistente de Ajuste (Snap Layouts)", Sub = "Reativa sugestões de organização de janelas ao encostar nas bordas",
+                new Tweak { Id = "restore_snap", Category = "Restauração", IsRestore = true, Os = 11, Title = "Restaurar Assistente de Ajuste (Snap Layouts)", Sub = "Reativa sugestões de organização de janelas ao encostar nas bordas",
                     Changes = "Define EnableSnapAssistFlyout = 1 em Explorer\\Advanced.",
                     Benefits = "Facilita dividir a tela entre vários aplicativos no Windows 11.",
                     Risks = "Nenhum.",
                     UndoNote = "Reversível desativando o Snap Assist.",
                     Values = new[] { new RegValue(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "EnableSnapAssistFlyout", 1) } },
+
+                new Tweak { Id = "taskbar_left", Category = "Interface", Os = 11, Title = "Alinhar a barra de tarefas à esquerda", Sub = "Ícones começam na esquerda, como no Windows 10",
+                    Changes = "Define TaskbarAl = 0 em Explorer\\Advanced.",
+                    Benefits = "Posição previsível dos ícones; o Menu Iniciar fica no canto.",
+                    Risks = "Apenas visual.",
+                    UndoNote = "Reversível: volta ao centro.",
+                    Values = new[] { new RegValue(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "TaskbarAl", 0) } },
             };
         }
 
@@ -183,6 +210,8 @@ namespace WinFolderCleanerApp
         {
             try
             {
+                string blocked = t.BlockedReason();
+                if (blocked != null) return blocked;
                 if (t.IsPower)
                 {
                     string old = ActiveScheme();

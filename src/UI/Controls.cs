@@ -43,7 +43,7 @@ namespace WinFolderCleanerApp
             {
                 case 1: fill = hover ? Theme.AccentHover : Theme.Accent; txt = Color.White; break;
                 case 2: fill = hover ? Color.FromArgb(244, 130, 139) : Theme.Red; txt = Color.FromArgb(30, 14, 16); break;
-                case 4: fill = hover ? Color.FromArgb(78, 228, 154) : Theme.Green; txt = Color.FromArgb(10, 36, 24); break;
+                case 4: fill = hover ? Theme.AccentHover : Theme.Accent; txt = Color.FromArgb(4, 22, 34); break;
                 case 3: fill = Active ? Color.FromArgb(24, 44, 62) : (hover ? Theme.Hover : Theme.Panel2); border = Active ? Theme.Accent : (Color?)Theme.Border; break;
                 case 5: fill = Active ? Color.FromArgb(22, 32, 46) : (hover ? Color.FromArgb(24, 29, 39) : Color.Transparent); txt = Active ? Theme.Text : Theme.Muted; break;
                 default: fill = hover ? Theme.Hover : Theme.Panel2; border = hover ? Theme.Muted : Theme.Border; break;
@@ -168,5 +168,107 @@ namespace WinFolderCleanerApp
             using (SolidBrush b = new SolidBrush(Theme.Accent)) g.FillRectangle(b, x, 0, bw, Height);
         }
         protected override void Dispose(bool d) { if (d) t.Dispose(); base.Dispose(d); }
+    }
+
+    // ------------------------------------------------------------------ caixa de seleção no tema escuro
+    public class DarkCheck : CheckBox
+    {
+        bool hover;
+        public DarkCheck()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            Cursor = Cursors.Hand; Font = Theme.F(9.2f, FontStyle.Regular);
+        }
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnPaint(PaintEventArgs pe)
+        {
+            Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
+            int s = Theme.Px(16), y = (Height - s) / 2;
+            Rectangle box = new Rectangle(1, y, s, s);
+            if (Checked)
+            {
+                Theme.FillRound(g, box, Theme.Px(4), Enabled ? Theme.Accent : Theme.Border, null);
+                using (Pen p = new Pen(Color.White, Math.Max(1.6f, Theme.Px(2))) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                    g.DrawLines(p, new PointF[] { new PointF(box.X + s * 0.24f, box.Y + s * 0.52f), new PointF(box.X + s * 0.43f, box.Y + s * 0.71f), new PointF(box.X + s * 0.77f, box.Y + s * 0.30f) });
+            }
+            else Theme.FillRound(g, box, Theme.Px(4), hover ? Theme.Hover : Theme.Panel2, hover ? Theme.Muted : Theme.Border);
+            Theme.Draw(g, Text, Font, Enabled ? Theme.Text : Theme.Muted, new Rectangle(s + Theme.Px(9), 0, Width - s - Theme.Px(9), Height), StringAlignment.Near, StringAlignment.Center);
+        }
+    }
+
+    // ------------------------------------------------------------------ controle deslizante no tema escuro
+    public class DarkSlider : Control
+    {
+        int min, max = 100, val; bool drag;
+        public event EventHandler ValueChanged;
+        public bool AutoSize_ { get { return false; } }
+        public int Minimum { get { return min; } set { min = value; Invalidate(); } }
+        public int Maximum { get { return max; } set { max = value; Invalidate(); } }
+        public int Value { get { return val; } set { int v = Math.Max(min, Math.Min(max, value)); if (v == val) return; val = v; Invalidate(); if (ValueChanged != null) ValueChanged(this, EventArgs.Empty); } }
+        public DarkSlider() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); Cursor = Cursors.Hand; }
+        int TrackX0 { get { return Theme.Px(8); } }
+        int TrackX1 { get { return Width - Theme.Px(8); } }
+        void SetFromX(int x) { double t = (double)(x - TrackX0) / Math.Max(1, TrackX1 - TrackX0); Value = min + (int)Math.Round(Math.Max(0, Math.Min(1, t)) * (max - min)); }
+        protected override void OnMouseDown(MouseEventArgs e) { drag = true; Capture = true; SetFromX(e.X); base.OnMouseDown(e); }
+        protected override void OnMouseMove(MouseEventArgs e) { if (drag) SetFromX(e.X); base.OnMouseMove(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { drag = false; Capture = false; base.OnMouseUp(e); }
+        protected override void OnPaint(PaintEventArgs pe)
+        {
+            Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
+            int cy = Height / 2, h = Theme.Px(4);
+            double t = max > min ? (double)(val - min) / (max - min) : 0;
+            int tx = TrackX0 + (int)(t * (TrackX1 - TrackX0));
+            Theme.FillRound(g, new Rectangle(TrackX0, cy - h / 2, TrackX1 - TrackX0, h), h / 2, Theme.Border, null);
+            if (tx > TrackX0) Theme.FillRound(g, new Rectangle(TrackX0, cy - h / 2, tx - TrackX0, h), h / 2, Theme.Accent, null);
+            int r = Theme.Px(7);
+            using (SolidBrush b = new SolidBrush(Color.White)) g.FillEllipse(b, tx - r, cy - r, r * 2, r * 2);
+            using (Pen p = new Pen(Theme.Accent, 2f)) g.DrawEllipse(p, tx - r, cy - r, r * 2, r * 2);
+        }
+    }
+
+    // ------------------------------------------------------------------ lista suspensa no tema escuro (substitui o ComboBox claro do Windows)
+    public class DarkSelect : Control
+    {
+        public readonly List<object> Items = new List<object>();
+        int sel = -1; bool hover;
+        public event EventHandler SelectedIndexChanged;
+        public int SelectedIndex
+        {
+            get { return sel; }
+            set { int v = value < 0 || value >= Items.Count ? -1 : value; if (v == sel) return; sel = v; Invalidate(); if (SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty); }
+        }
+        public object SelectedItem
+        {
+            get { return sel >= 0 && sel < Items.Count ? Items[sel] : null; }
+            set { int i = -1; for (int k = 0; k < Items.Count; k++) if (object.Equals(Items[k], value) || string.Equals(Convert.ToString(Items[k]), Convert.ToString(value), StringComparison.Ordinal)) { i = k; break; } SelectedIndex = i; }
+        }
+        public DarkSelect() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true); Cursor = Cursors.Hand; Font = Theme.F(9.2f, FontStyle.Regular); }
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnClick(EventArgs e)
+        {
+            base.OnClick(e);
+            if (Items.Count == 0) return;
+            ContextMenuStrip m = Theme.Menu(); m.MinimumSize = new Size(Width, 0);
+            for (int i = 0; i < Items.Count; i++)
+            {
+                int k = i; ToolStripMenuItem it = Theme.Item(m, Convert.ToString(Items[i]), delegate { SelectedIndex = k; });
+                if (i == sel) it.Font = Theme.F(9.5f, FontStyle.Bold);
+            }
+            m.Show(this, new Point(0, Height + 2));
+        }
+        protected override void OnPaint(PaintEventArgs pe)
+        {
+            Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
+            Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.Px(7), hover ? Theme.Hover : Theme.Panel2, hover ? Theme.Muted : Theme.Border);
+            Theme.Draw(g, Convert.ToString(SelectedItem), Font, Theme.Text, new Rectangle(Theme.Px(10), 0, Width - Theme.Px(34), Height), StringAlignment.Near, StringAlignment.Center);
+            int cx = Width - Theme.Px(16), cy = Height / 2, a = Theme.Px(4);
+            using (Pen p = new Pen(Theme.Muted, 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                g.DrawLines(p, new PointF[] { new PointF(cx - a, cy - a / 2f), new PointF(cx, cy + a / 2f), new PointF(cx + a, cy - a / 2f) });
+        }
     }
 }

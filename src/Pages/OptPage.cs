@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -19,6 +19,8 @@ namespace WinFolderCleanerApp
         class Info2 { public string Title = "", Sub = "", Value = "", Pill = "", Advice = "", Link = ""; public bool Warn; }
 
         int mode; bool busy;
+        string cat = "Recomendados";
+        List<DriverItem> drivers = new List<DriverItem>(); string driverNote = ""; bool driversScanned;
         List<Tweak> tweaks = new List<Tweak>();
         readonly Dictionary<string, bool> applied = new Dictionary<string, bool>();
         readonly HashSet<string> marked = new HashSet<string>();
@@ -61,7 +63,7 @@ namespace WinFolderCleanerApp
             tweaks = Optimizer.All();
             RefreshApplied();
             marked.Clear();
-            foreach (Tweak t in tweaks) if (t.Recommended && !On(t)) marked.Add(t.Id);
+            foreach (Tweak t in tweaks) if (t.Recommended && !On(t) && t.BlockedReason() == null) marked.Add(t.Id);
             Rebuild();
         }
 
@@ -85,28 +87,41 @@ namespace WinFolderCleanerApp
         void Rebuild()
         {
             ClearChips();
-            string[] names = { "Ajustes & Debloat", "Modo Gamer & HUD", "Rede & Internet", "Manutenção", "Duplicados & GitHub" };
-            for (int i = 0; i < names.Length; i++) { int k = i; Chip(names[i], mode == k, delegate { SetMode(k); }); }
+            string[] names = { "Ajustes", "Modo Gamer", "Rede", "Manutenção", "Duplicados", "Drivers" };
+            FlatBtn lastChip = null;
+            for (int i = 0; i < names.Length; i++) { int k = i; lastChip = Chip(names[i], mode == k, delegate { SetMode(k); }); }
+            if (mode == 0)
+            {
+                Chips.SetFlowBreak(lastChip, true);
+                ChipLabel("Mostrar:");
+                List<string> cats = new List<string> { "Recomendados", "Todos" };
+                foreach (string c in new[] { "Desempenho", "Privacidade", "Interface", "Restauração" }) if (tweaks.Any(t => t.Category == c)) cats.Add(c);
+                foreach (string c in cats) { string cc = c; Chip(c, cat == cc, delegate { cat = cc; Rebuild(); }); }
+            }
             DoLayout();
             string q = Search.Text.Trim().ToLowerInvariant();
             List<Row> rows = new List<Row>();
             if (mode == 0)
             {
-                Sub.Text = "Ajustes reversíveis por categoria e restauração de recursos de debloat. Nenhum serviço essencial é desativado.";
-                List.EmptyText = "Nenhum ajuste.";
+                WinInfo wi = WinInfo.Current();
+                Sub.Text = wi.Display + (wi.LooksModified ? "  ·  sistema modificado (" + string.Join(", ", wi.ModHints.ToArray()) + ")" : "") + "  ·  só aparecem ajustes que existem nesta versão. Tudo é reversível.";
+                List.EmptyText = cat == "Recomendados" ? "Os ajustes recomendados já estão aplicados." : "Nenhum ajuste nesta categoria.";
                 foreach (Tweak x in tweaks)
                 {
-                    Tweak t = x; bool on = On(t);
-                    Color stripe = t.IsRestore ? Theme.Purple : (t.Category == "Privacidade" ? Theme.Amber : (t.Category == "Desempenho" ? Theme.Green : Theme.Accent));
-                    Row r = new Row { Title = "[" + t.Category + "] " + t.Title, Sub = t.Sub, Tag = t, Icon = 3, Checkable = !on, Checked = !on && marked.Contains(t.Id), StripeColor = stripe };
-                    r.Pill = on ? "Já aplicado" : (t.IsRestore ? "Restaurar" : (t.Recommended ? "Recomendado" : "Opcional"));
-                    r.PillColor = on ? Theme.Green : (t.IsRestore ? Theme.Purple : (t.Recommended ? Theme.Blue : Theme.Muted));
+                    Tweak t = x; bool on = On(t); string blocked = t.BlockedReason();
+                    if (cat == "Recomendados" && !(t.Recommended || blocked != null)) continue;
+                    if (cat != "Recomendados" && cat != "Todos" && t.Category != cat) continue;
+                    Row r = new Row { Title = t.Title, Sub = t.Category + "  ·  " + t.Sub, Tag = t, Icon = 3, Checkable = !on && blocked == null, Checked = !on && blocked == null && marked.Contains(t.Id) };
+                    r.Pill = blocked != null ? "Bloqueado" : (on ? "Já aplicado" : (t.Recommended ? "Recomendado" : (t.IsRestore ? "Restaurar" : "Opcional")));
+                    r.PillColor = blocked != null ? Theme.Amber : (on ? Theme.Green : (t.Recommended ? Theme.Blue : Theme.Muted));
                     r.DetailFn = delegate
                     {
-                        return D(t.Title, t.Changes +
-                            (t.Benefits != "" ? "\n\nBenefícios: " + t.Benefits : "") +
-                            (t.Risks != "" ? "\n\nRiscos: " + t.Risks : "") +
-                            (t.UndoNote != "" ? "\n\nComo desfazer: " + t.UndoNote : ""));
+                        Detail d = D(t.Title, t.Changes);
+                        d.Advice = (blocked != null ? "BLOQUEADO: " + blocked + "\n\n" : "") + "O que muda: " + t.Changes +
+                            (t.Benefits != "" ? "\n\nO que você ganha: " + t.Benefits : "") +
+                            (t.Risks != "" ? "\n\nRisco: " + t.Risks : "") +
+                            (t.UndoNote != "" ? "\n\nComo desfazer: " + t.UndoNote : "");
+                        return d;
                     };
                     rows.Add(r);
                 }
@@ -134,10 +149,41 @@ namespace WinFolderCleanerApp
                 foreach (MaintTask x in maint)
                 {
                     MaintTask t = x;
+                    if (t.Id == "sfc" || t.Id == "dism" || t.Id == "sfc_verify" || t.Id == "dism_check" || t.Id == "chkdsk_scan" || t.Id == "driver_backup") continue;   // ficam em "Drivers & Integridade"
                     Row r = new Row { Title = t.Title, Sub = t.Sub, Tag = t, Icon = 3, SizeText = t.Time, Pill = t.Admin ? "Pede admin" : "Sem admin", PillColor = t.Admin ? Theme.Amber : Theme.Green, StripeColor = t.Admin ? Theme.Amber : Theme.Green };
                     r.DetailFn = delegate { return D(t.Title, t.Advice + (t.Admin ? "\n\nO Windows vai mostrar o aviso de permissão de administrador. Se você negar, nada é feito." : "")); };
                     rows.Add(r);
                 }
+            }
+            else if (mode == 5)
+            {
+                Sub.Text = driversScanned ? drivers.Count + " drivers lidos  ·  " + drivers.Count(d => d.Status != "OK") + " merecem atenção. Nada é instalado ou removido por aqui." : "Verificações de integridade do Windows e auditoria de drivers (somente leitura). Clique em \"Analisar drivers\".";
+                List.EmptyText = "Nada aqui.";
+                List.ColSize = "VERSÃO"; List.ColPill = "SITUAÇÃO";
+                foreach (MaintTask x in maint)
+                {
+                    MaintTask t = x;
+                    if (t.Id != "sfc_verify" && t.Id != "dism_check" && t.Id != "chkdsk_scan" && t.Id != "driver_backup" && t.Id != "sfc" && t.Id != "dism") continue;
+                    Row r = new Row { Title = t.Title, Sub = "Integridade  ·  " + t.Sub, Tag = t, Icon = 3, SizeText = t.Time, Pill = "Executar", PillColor = Theme.Blue };
+                    r.DetailFn = delegate { return D(t.Title, t.Advice + "\n\nO Windows vai mostrar o aviso de permissão de administrador. Se você negar, nada é feito."); };
+                    rows.Add(r);
+                }
+                foreach (DriverItem x in drivers)
+                {
+                    DriverItem d = x;
+                    Row r = new Row { Title = d.Device, Sub = d.Class + "  ·  " + d.Maker + (d.Date != DateTime.MinValue ? "  ·  " + d.Date.ToString("dd/MM/yyyy") : ""), Tag = d, Icon = 3, SizeText = d.Version, Pill = d.Status };
+                    r.PillColor = d.Status == "OK" ? Theme.Green : (d.Status == "Antigo" ? Theme.Amber : Theme.Red);
+                    r.DetailFn = delegate
+                    {
+                        string adv = d.Problem != "" ? d.Problem + "\n\n" : "";
+                        if (d.Status == "Antigo") adv += "Driver de " + (d.AgeDays / 365) + " ano(s). Procure atualização no Windows Update (atualizações opcionais) ou no site do fabricante (NVIDIA, AMD, Intel, placa-mãe). Faça o backup dos drivers antes.\n\n";
+                        if (d.Status == "Sem assinatura") adv += "Driver sem assinatura digital válida. Se você não o instalou de propósito, desconfie: reinstale pelo fabricante.\n\n";
+                        if (d.Status == "OK") adv += "Sem problemas detectados.\n\n";
+                        return D(d.Device, adv + "Classe: " + d.Class + "\nFabricante: " + d.Maker + "\nVersão: " + d.Version + "\nData: " + (d.Date == DateTime.MinValue ? "—" : d.Date.ToString("dd/MM/yyyy")));
+                    };
+                    rows.Add(r);
+                }
+                if (driverNote != "") rows.Add(new Row { Title = "Aviso", Sub = driverNote, Icon = 3, Pill = "Aviso", PillColor = Theme.Amber });
             }
             else if (mode == 4)
             {
@@ -204,7 +250,7 @@ namespace WinFolderCleanerApp
                     rows.Add(r);
                 }
             }
-            if (mode != 3) { List.ColSize = "VALOR"; List.ColPill = "SITUAÇÃO"; }
+            if (mode != 3 && mode != 5) { List.ColSize = "VALOR"; List.ColPill = "SITUAÇÃO"; }
             if (q != "") rows = rows.Where(r => (r.Title + " " + r.Sub).ToLowerInvariant().Contains(q)).ToList();
             List.SetItems(rows, true);
             ShowDetail(); UpdateBtns();
@@ -237,6 +283,13 @@ namespace WinFolderCleanerApp
             {
                 btnMain.Text = "Executar"; btnMain.Enabled = !busy && List.Selected != null && List.Selected.Tag is MaintTask;
                 btnSecond.Visible = false;
+            }
+            else if (mode == 5)
+            {
+                bool selM = List.Selected != null && List.Selected.Tag is MaintTask;
+                btnMain.Text = selM ? "Executar" : "Analisar drivers"; btnMain.Enabled = !busy;
+                btnSecond.Text = "Windows Update (drivers)"; btnSecond.Enabled = true;
+                btnThird.Text = "Gerenciador de dispositivos"; btnThird.Visible = true; btnThird.Enabled = true;
             }
             else
             {
@@ -276,6 +329,7 @@ namespace WinFolderCleanerApp
             }
             else if (mode == 2) RunSpeed();
             else if (mode == 3) RunMaint();
+            else if (mode == 5) { if (List.Selected != null && List.Selected.Tag is MaintTask) RunMaint(); else RunDrivers(); }
             else RunDupOrTrash();
         }
 
@@ -284,6 +338,7 @@ namespace WinFolderCleanerApp
             if (mode == 0) { string err = Optimizer.Undo(); Load(); Info(this, err ?? "Configurações anteriores restauradas."); }
             else if (mode == 1) { List<string> f = GameMode.Reopen(); apps = GameMode.Running(); Rebuild(); if (f.Count > 0) Info(this, "Abra manualmente:\n" + string.Join("\n", f.ToArray())); }
             else if (mode == 2) RunStability();
+            else if (mode == 5) Open("ms-settings:windowsupdate-optionalupdates");
             else RunOrphans();
         }
 
@@ -292,6 +347,7 @@ namespace WinFolderCleanerApp
             if (mode == 0) CreateRestorePoint();
             else if (mode == 1) { MainForm mf = FindForm() as MainForm; if (mf != null) mf.ShowTab(9); }
             else if (mode == 2) Open("ms-settings:network");
+            else if (mode == 5) { try { Process.Start(new ProcessStartInfo("devmgmt.msc") { UseShellExecute = true }); } catch (Exception ex) { Info(this, ex.Message); } }
             else if (mode == 4)
             {
                 if (repoRep != null && repoRep.Ok && List.Selected != null && object.Equals(List.Selected.Tag, "add_kb")) AddRepoRuleToKb();
@@ -344,6 +400,14 @@ namespace WinFolderCleanerApp
                 RunOp(new Op { Title = "Buscando Arquivos Duplicados", Cancellable = true },
                     delegate(Op o) { dupGroups = ExtraTools.FindDuplicates(root, o); }, null);
             }
+        }
+
+        void RunDrivers()
+        {
+            List<DriverItem> res = null; string note = "";
+            RunOp(new Op { Title = "Analisando os drivers", Step = "Lendo drivers e estado dos dispositivos (WMI)...", Indeterminate = true, ShowStats = false },
+                delegate(Op o) { res = DriverAudit.Scan(out note); o.Result = res.Count + " drivers lidos, " + res.Count(d => d.Status != "OK") + " com observação."; },
+                delegate(Op o) { if (res != null) { drivers = res; driverNote = note; driversScanned = true; } });
         }
 
         void RunOrphans()
