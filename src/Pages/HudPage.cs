@@ -89,7 +89,7 @@ namespace WinFolderCleanerApp
             AddHead(btnDrag);
 
             BuildUi();
-            timer.Interval = 1000;
+            timer.Interval = 500;
             timer.Tick += delegate { if (Visible) { SyncToggleBtn(); PollPreview(); } };
             VisibleChanged += delegate { if (Visible) { BeginInvoke(new Action(delegate { scrollY = 0; vsb.Value = 0; LayoutInner(); })); PollPreview(); timer.Start(); } else timer.Stop(); };
         }

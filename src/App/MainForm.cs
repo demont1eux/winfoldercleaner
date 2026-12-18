@@ -11,8 +11,8 @@ namespace WinFolderCleanerApp
 {
     public class MainForm : Form
     {
-        readonly Panel nav = new Panel(); readonly ProgressPanel progress = new ProgressPanel();
-        readonly FlatBtn[] tabs; readonly ListPage[] pages; readonly bool[] started = new bool[12];
+        readonly Panel sidebar = new Panel(); readonly ProgressPanel progress = new ProgressPanel();
+        readonly SidebarNavBtn[] tabs = new SidebarNavBtn[12]; readonly ListPage[] pages; readonly bool[] started = new bool[12];
         readonly DateTime[] lastRefresh = new DateTime[12];
         readonly FolderPage folders, scanner;
         readonly CleanPage clean = new CleanPage();
@@ -36,76 +36,77 @@ namespace WinFolderCleanerApp
             BackColor = Theme.Bg; ForeColor = Theme.Text; Font = Theme.F(9.5f, FontStyle.Regular);
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(Theme.Px(1340), Theme.Px(800));
-            MinimumSize = new Size(Theme.Px(1180), Theme.Px(640));
+            ClientSize = new Size(Theme.Px(1400), Theme.Px(840));
+            MinimumSize = new Size(Theme.Px(1180), Theme.Px(660));
             initial = initialRoots;
 
             folders = new FolderPage(this, false); scanner = new FolderPage(this, true);
             pages = new ListPage[] { folders, scanner, clean, startup, gpu, procs, pc, opt, perf, hud, health, history };
 
-            nav.BackColor = Theme.Panel; nav.Dock = DockStyle.Top; nav.Height = Theme.Px(54);
-            nav.Paint += delegate(object s, PaintEventArgs pe)
+            int sideW = Theme.Px(244);
+            sidebar.BackColor = Theme.Panel; sidebar.Dock = DockStyle.Left; sidebar.Width = sideW;
+            sidebar.Paint += delegate(object s, PaintEventArgs pe)
             {
-                using (Pen p = new Pen(Theme.Border)) pe.Graphics.DrawLine(p, 0, nav.Height - 1, nav.Width, nav.Height - 1);
+                using (Pen p = new Pen(Theme.Border))
+                {
+                    pe.Graphics.DrawLine(p, sidebar.Width - 1, 0, sidebar.Width - 1, sidebar.Height);
+                    pe.Graphics.DrawLine(p, Theme.Px(14), Theme.Px(68), sidebar.Width - Theme.Px(15), Theme.Px(68));
+                    pe.Graphics.DrawLine(p, Theme.Px(14), sidebar.Height - Theme.Px(58), sidebar.Width - Theme.Px(15), sidebar.Height - Theme.Px(58));
+                }
             };
 
             PictureBox pic = new PictureBox(); pic.BackColor = Theme.Panel; pic.SizeMode = PictureBoxSizeMode.StretchImage;
-            pic.SetBounds(Theme.Px(12), Theme.Px(16), Theme.Px(20), Theme.Px(20));
+            pic.SetBounds(Theme.Px(16), Theme.Px(20), Theme.Px(26), Theme.Px(26));
             try { if (Icon != null) pic.Image = Icon.ToBitmap(); } catch { }
-            nav.Controls.Add(pic);
+            sidebar.Controls.Add(pic);
 
             Label logo = new Label();
             logo.Text = "WinFolderCleaner";
-            logo.Font = Theme.F(11f, FontStyle.Bold); logo.ForeColor = Theme.Text; logo.BackColor = Theme.Panel;
-            logo.SetBounds(Theme.Px(38), 0, Theme.Px(132), Theme.Px(53));
+            logo.Font = Theme.F(10.2f, FontStyle.Bold); logo.ForeColor = Theme.Text; logo.BackColor = Theme.Panel;
+            logo.SetBounds(Theme.Px(48), Theme.Px(14), sideW - Theme.Px(54), Theme.Px(22));
             logo.TextAlign = ContentAlignment.MiddleLeft;
-            nav.Controls.Add(logo);
+            sidebar.Controls.Add(logo);
 
             Label verLbl = new Label();
-            verLbl.Text = "v" + ver;
-            verLbl.Font = Theme.F(8f, FontStyle.Bold); verLbl.ForeColor = Theme.Accent; verLbl.BackColor = Theme.Panel;
-            verLbl.SetBounds(Theme.Px(170), Theme.Px(1), Theme.Px(44), Theme.Px(52));
+            verLbl.Text = "Versão " + ver;
+            verLbl.Font = Theme.F(8.0f, FontStyle.Regular); verLbl.ForeColor = Theme.Accent; verLbl.BackColor = Theme.Panel;
+            verLbl.SetBounds(Theme.Px(48), Theme.Px(35), sideW - Theme.Px(54), Theme.Px(18));
             verLbl.TextAlign = ContentAlignment.MiddleLeft;
-            nav.Controls.Add(verLbl);
+            sidebar.Controls.Add(verLbl);
 
-            string[] names = new string[] { "Pastas", "Scanner", "Limpeza", "Inicialização", "GPU", "Processos", "Meu PC", "Otimização", "Desempenho", "HUD", "Saúde", "Histórico" };
-            int[] icons = new int[] { Ico.Folder, Ico.Search, Ico.Sparkle, Ico.Power, Ico.Chip, Ico.Activity, Ico.Monitor, Ico.Sparkle, Ico.Activity, Ico.Monitor, Ico.Shield, Ico.Sort };
-            tabs = new FlatBtn[names.Length];
-            tabNatural = new int[names.Length];
-            tabIcons = icons;
-            int x = Theme.Px(216);
-            for (int i = 0; i < names.Length; i++)
-            {
-                int k = i;
-                FlatBtn b = new FlatBtn(names[i], 5, icons[i]);
-                b.Font = Theme.F(8.6f, FontStyle.Regular);
-                b.Height = Theme.Px(38);
-                b.Width = Math.Max(Theme.Px(64), b.Measure() - Theme.Px(9));
-                b.Location = new Point(x, Theme.Px(8));
-                x += b.Width + Theme.Px(2);
-                b.Click += delegate { ShowTab(k); };
-                tabs[i] = b;
-                tabNatural[i] = b.Width;
-                nav.Controls.Add(b);
-            }
+            int y = Theme.Px(78);
+            y = AddNavGroup("LIMPEZA & DISCO", y, sideW,
+                new NavSpec(1, "Scanner", Ico.Search, "O que mais pesa no PC e está parado"),
+                new NavSpec(0, "Pastas", Ico.Folder, "Explorar e analisar qualquer pasta"),
+                new NavSpec(2, "Limpeza", Ico.Sparkle, "Lixeira, temporários e cache de shaders"));
+            y = AddNavGroup("SISTEMA & SAÚDE", y, sideW,
+                new NavSpec(10, "Saúde", Ico.Gauge, "Nota de saúde (0–100) e diagnóstico"),
+                new NavSpec(6, "Meu PC", Ico.Monitor, "Hardware, discos e sistema"),
+                new NavSpec(3, "Inicialização", Ico.Power, "Programas que abrem com o Windows"),
+                new NavSpec(5, "Processos", Ico.Activity, "Apps em execução e consumo"));
+            y = AddNavGroup("DESEMPENHO & JOGOS", y, sideW,
+                new NavSpec(7, "Otimização", Ico.Sliders, "Ajustes rápidos, serviços e drivers"),
+                new NavSpec(8, "Desempenho", Ico.Chip, "Benchmark de CPU, disco e memória"),
+                new NavSpec(4, "GPU", Ico.Layers, "Placa de vídeo, VRAM e sensores"),
+                new NavSpec(9, "HUD", Ico.Monitor, "Overlay de FPS e métricas na tela"));
+            AddNavGroup("REGISTRO", y, sideW,
+                new NavSpec(11, "Histórico", Ico.History, "Registro de limpezas e ações"));
 
             btnUpdate = new FlatBtn("Atualizações", 0, Ico.Refresh);
-            btnUpdate.Font = Theme.F(8.3f, FontStyle.Regular);
-            btnUpdate.Height = Theme.Px(30);
-            btnUpdate.Width = Theme.Px(104);
-            btnUpdate.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnUpdate.Location = new Point(ClientSize.Width - btnUpdate.Width - Theme.Px(10), Theme.Px(12));
+            btnUpdate.Font = Theme.F(8.8f, FontStyle.Regular);
+            btnUpdate.Height = Theme.Px(34);
+            btnUpdate.Width = sideW - Theme.Px(28);
+            btnUpdate.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+            btnUpdate.Location = new Point(Theme.Px(14), sidebar.Height - Theme.Px(46));
             btnUpdate.Tip = "Central de Atualizações e Changelog (GitHub)";
             btnUpdate.Click += delegate { OpenUpdateCenter(); };
-            nav.Controls.Add(btnUpdate);
-            nav.Resize += delegate { LayoutTabs(); };
-            LayoutTabs();
+            sidebar.Controls.Add(btnUpdate);
 
             foreach (ListPage p in pages) { p.Dock = DockStyle.Fill; p.Visible = false; Controls.Add(p); }
             progress.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             progress.SetBounds(0, 0, ClientSize.Width, ClientSize.Height);
             Controls.Add(progress);
-            Controls.Add(nav);
+            Controls.Add(sidebar);
             HandleCreated += delegate { Theme.DarkTitle(this); };
             Shown += delegate
             {
@@ -116,6 +117,38 @@ namespace WinFolderCleanerApp
             {
                 if (ProgressPanel.Working && MessageBox.Show(this, "Ainda há uma operação em andamento. Sair agora pode deixá-la pela metade.\n\nSair mesmo assim?", "WinFolderCleaner", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) ev.Cancel = true;
             };
+        }
+
+        class NavSpec
+        {
+            public readonly int Tab, Icon; public readonly string Name, Tip;
+            public NavSpec(int tab, string name, int icon, string tip) { Tab = tab; Name = name; Icon = icon; Tip = tip; }
+        }
+
+        int AddNavGroup(string heading, int y, int sideW, params NavSpec[] items)
+        {
+            Label h = new Label();
+            h.Text = heading;
+            h.Font = Theme.F(7.6f, FontStyle.Bold);
+            h.ForeColor = Theme.Muted;
+            h.BackColor = Theme.Panel;
+            h.SetBounds(Theme.Px(16), y, sideW - Theme.Px(28), Theme.Px(18));
+            h.TextAlign = ContentAlignment.MiddleLeft;
+            sidebar.Controls.Add(h);
+            y += Theme.Px(22);
+
+            foreach (NavSpec it in items)
+            {
+                int k = it.Tab;
+                SidebarNavBtn b = new SidebarNavBtn(it.Name, it.Icon);
+                b.Tip = it.Tip;
+                b.SetBounds(Theme.Px(10), y, sideW - Theme.Px(20), Theme.Px(34));
+                b.Click += delegate { ShowTab(k); };
+                tabs[k] = b;
+                sidebar.Controls.Add(b);
+                y += Theme.Px(36);
+            }
+            return y + Theme.Px(10);
         }
 
         void CheckUpdatesSilently()
@@ -129,8 +162,6 @@ namespace WinFolderCleanerApp
                     {
                         btnUpdate.Text = "Nova v" + info.Latest.VersionStr;
                         btnUpdate.Style = 4;
-                        btnUpdate.Width = Math.Max(Theme.Px(104), btnUpdate.Measure());
-                        btnUpdate.Location = new Point(ClientSize.Width - btnUpdate.Width - Theme.Px(10), Theme.Px(12));
                         btnUpdate.Invalidate();
                     }
                 });
@@ -179,40 +210,6 @@ namespace WinFolderCleanerApp
                         if (restart) Application.Exit();
                     });
                 }
-            }
-        }
-
-        int[] tabNatural, tabIcons;
-
-        // As 12 abas não cabiam na largura mínima (a última ficava cortada por baixo do botão Atualizações):
-        // quando falta espaço, todas encolhem juntas (e a fonte diminui um pouco) em vez de estourar.
-        void LayoutTabs()
-        {
-            if (tabs == null || tabNatural == null || btnUpdate == null) return;
-            int x0 = Theme.Px(216), gap = Theme.Px(2);
-            int avail = nav.Width - x0 - btnUpdate.Width - Theme.Px(24);
-            int sum = 0; foreach (int w in tabNatural) sum += w + gap;
-            bool icons = sum <= avail;                       // sem espaço: tira os ícones antes de apertar o texto
-            int[] widths = new int[tabs.Length];
-            for (int i = 0; i < tabs.Length; i++)
-            {
-                tabs[i].Font = Theme.F(8.6f, FontStyle.Regular);
-                tabs[i].BtnIcon = icons ? tabIcons[i] : 0;
-                widths[i] = icons ? tabNatural[i] : Math.Max(Theme.Px(48), tabs[i].Measure() - Theme.Px(9));
-            }
-            int tot = 0; foreach (int w in widths) tot += w + gap;
-            if (tot > avail && avail > 0)
-            {
-                double scale = (double)avail / tot;
-                for (int i = 0; i < tabs.Length; i++) { tabs[i].Font = Theme.F(8.0f, FontStyle.Regular); widths[i] = Math.Max(Theme.Px(44), (int)(Math.Max(Theme.Px(48), tabs[i].Measure() - Theme.Px(9)) * Math.Min(1.0, scale * 1.05))); }
-            }
-            int x = x0;
-            for (int i = 0; i < tabs.Length; i++)
-            {
-                tabs[i].Width = widths[i];
-                tabs[i].Location = new Point(x, Theme.Px(8));
-                tabs[i].Invalidate();
-                x += widths[i] + gap;
             }
         }
 

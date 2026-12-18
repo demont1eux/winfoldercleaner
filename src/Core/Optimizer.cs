@@ -10,8 +10,9 @@ namespace WinFolderCleanerApp
 {
     public class RegValue
     {
-        public string Key, Name; public int Value;
+        public string Key, Name, StrValue; public int Value; public bool IsString;
         public RegValue(string key, string name, int value) { Key = key; Name = name; Value = value; }
+        public RegValue(string key, string name, string value) { Key = key; Name = name; StrValue = value; IsString = true; }
     }
 
     public class Tweak
@@ -163,6 +164,48 @@ namespace WinFolderCleanerApp
                     Risks = "Apenas visual.",
                     UndoNote = "Reversível: volta ao centro.",
                     Values = new[] { new RegValue(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "TaskbarAl", 0) } },
+
+                new Tweak { Id = "show_ext", Category = "Interface", Recommended = true, Title = "Mostrar extensões de arquivos (.exe, .pdf, .zip)", Sub = "Evita cair em arquivos falsos como 'fatura.pdf.exe'",
+                    Changes = "Define HideFileExt = 0 em Explorer\\Advanced.",
+                    Benefits = "Mais segurança e clareza no Explorer ao identificar o tipo real de cada arquivo.",
+                    Risks = "Nenhum.",
+                    UndoNote = "Reversível ocultando novamente.",
+                    Values = new[] { new RegValue(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "HideFileExt", 0) } },
+
+                new Tweak { Id = "feedback", Category = "Privacidade", Recommended = true, Title = "Desativar pedidos de feedback do Windows", Sub = "Impede notificações pedindo avaliação do sistema",
+                    Changes = "Define NumberOfSIUFInPeriod = 0 em Siuf\\Rules.",
+                    Benefits = "Menos interrupções e coleta de feedback em segundo plano.",
+                    Risks = "Nenhum.",
+                    UndoNote = "Reversível restaurando o valor anterior.",
+                    Values = new[] { new RegValue(@"Software\Microsoft\Siuf\Rules", "NumberOfSIUFInPeriod", 0) } },
+
+                new Tweak { Id = "mouse_accel", Category = "Desempenho", Title = "Desativar aceleração do mouse (precisão 1:1)", Sub = "Desliga 'Aprimorar precisão do ponteiro' para mira consistente em jogos",
+                    Changes = "Define MouseSpeed = 0 e zera os limiares em Control Panel\\Mouse.",
+                    Benefits = "Movimento do mouse 100% linear (essencial em jogos de tiro / FPS).",
+                    Risks = "No começo o cursor pode parecer um pouco mais direto na área de trabalho.",
+                    UndoNote = "Reversível restaurando a configuração anterior do mouse.",
+                    Values = new[] { new RegValue(@"Control Panel\Mouse", "MouseSpeed", "0"), new RegValue(@"Control Panel\Mouse", "MouseThreshold1", "0"), new RegValue(@"Control Panel\Mouse", "MouseThreshold2", "0") } },
+
+                new Tweak { Id = "windowed_opt", Category = "Desempenho", Os = 11, Recommended = true, Title = "Otimizações para jogos em janela (Flip Model)", Sub = "Reduz latência em jogos sem borda (borderless) no Windows 11",
+                    Changes = "Ativa SwapEffectUpgradeEnable=1 em DirectX\\UserGpuPreferences.",
+                    Benefits = "Menor input lag e suporte melhor a VRR/G-Sync/FreeSync em modo janela sem borda.",
+                    Risks = "Nenhum: recurso oficial do Windows 11.",
+                    UndoNote = "Reversível restaurando o valor anterior.",
+                    Values = new[] { new RegValue(@"Software\Microsoft\DirectX\UserGpuPreferences", "DirectXUserGlobalSettings", "SwapEffectUpgradeEnable=1;") } },
+
+                new Tweak { Id = "lock_ads", Category = "Privacidade", Recommended = true, Title = "Remover dicas e anúncios da Tela de Bloqueio", Sub = "Limpa textos promocionais e curiosidades na tela de bloqueio",
+                    Changes = "Desliga RotatingLockScreenOverlayEnabled e SubscribedContent-338387Enabled.",
+                    Benefits = "Tela de bloqueio limpa e sem conteúdo baixado em segundo plano.",
+                    Risks = "Nenhum.",
+                    UndoNote = "Reversível restaurando os valores anteriores.",
+                    Values = new[] { new RegValue(Cdm, "RotatingLockScreenOverlayEnabled", 0), new RegValue(Cdm, "SubscribedContent-338387Enabled", 0) } },
+
+                new Tweak { Id = "tailored_exp", Category = "Privacidade", Recommended = true, Title = "Desativar experiências personalizadas", Sub = "Impede uso de dados de diagnóstico para recomendações e anúncios",
+                    Changes = "Define TailoredExperiencesWithDiagnosticDataEnabled = 0 em Privacy.",
+                    Benefits = "Mais privacidade sem afetar nenhum programa.",
+                    Risks = "Nenhum.",
+                    UndoNote = "Reversível restaurando o valor anterior.",
+                    Values = new[] { new RegValue(@"Software\Microsoft\Windows\CurrentVersion\Privacy", "TailoredExperiencesWithDiagnosticDataEnabled", 0) } },
             };
         }
 
@@ -176,7 +219,8 @@ namespace WinFolderCleanerApp
                     using (RegistryKey k = Registry.CurrentUser.OpenSubKey(v.Key))
                     {
                         object o = k == null ? null : k.GetValue(v.Name);
-                        if (!(o is int) || (int)o != v.Value) return false;
+                        if (v.IsString) { if (!string.Equals(o as string, v.StrValue, StringComparison.OrdinalIgnoreCase)) return false; }
+                        else { if (!(o is int) || (int)o != v.Value) return false; }
                     }
                 return true;
             }
@@ -229,13 +273,26 @@ namespace WinFolderCleanerApp
                     using (RegistryKey k = Registry.CurrentUser.CreateSubKey(v.Key))
                     {
                         object o = k.GetValue(v.Name);
-                        if (o != null && k.GetValueKind(v.Name) != RegistryValueKind.DWord) return "valor com formato inesperado, não alterei";
-                        string oldStr = o == null ? "-" : ((int)o).ToString();
-                        string prefix = "reg|" + v.Key + "|" + v.Name + "|";
-                        Remember(prefix + oldStr, prefix);
-                        undoItems.Add(v.Key + "|" + v.Name + "|" + oldStr);
-                        beforeDesc.Add(v.Name + "=" + oldStr);
-                        k.SetValue(v.Name, v.Value, RegistryValueKind.DWord);
+                        if (v.IsString)
+                        {
+                            if (o != null && k.GetValueKind(v.Name) != RegistryValueKind.String) return "valor com formato inesperado, não alterei";
+                            string oldStr = o == null ? "-" : (o.ToString() ?? "").Replace("|", "").Replace("\r", "").Replace("\n", "");
+                            string prefix = "regstr|" + v.Key + "|" + v.Name + "|";
+                            Remember(prefix + oldStr, prefix);
+                            undoItems.Add(v.Key + "|" + v.Name + "|" + oldStr);
+                            beforeDesc.Add(v.Name + "=" + oldStr);
+                            k.SetValue(v.Name, v.StrValue, RegistryValueKind.String);
+                        }
+                        else
+                        {
+                            if (o != null && k.GetValueKind(v.Name) != RegistryValueKind.DWord) return "valor com formato inesperado, não alterei";
+                            string oldStr = o == null ? "-" : ((int)o).ToString();
+                            string prefix = "reg|" + v.Key + "|" + v.Name + "|";
+                            Remember(prefix + oldStr, prefix);
+                            undoItems.Add(v.Key + "|" + v.Name + "|" + oldStr);
+                            beforeDesc.Add(v.Name + "=" + oldStr);
+                            k.SetValue(v.Name, v.Value, RegistryValueKind.DWord);
+                        }
                     }
                 HistoryLog.Add(t.IsRestore ? "Restauração" : "Otimização", t.Title, t.Category, "Sucesso", string.Join(", ", beforeDesc.ToArray()), "Aplicado", true, string.Join(";;", undoItems.ToArray()), "reg_hkcu");
                 return null;
@@ -261,6 +318,13 @@ namespace WinFolderCleanerApp
                         {
                             if (p[3] == "-") k.DeleteValue(p[2], false);
                             else k.SetValue(p[2], int.Parse(p[3]), RegistryValueKind.DWord);
+                            ok++;
+                        }
+                    else if (p[0] == "regstr")
+                        using (RegistryKey k = Registry.CurrentUser.CreateSubKey(p[1]))
+                        {
+                            if (p[3] == "-") k.DeleteValue(p[2], false);
+                            else k.SetValue(p[2], p[3], RegistryValueKind.String);
                             ok++;
                         }
                 }

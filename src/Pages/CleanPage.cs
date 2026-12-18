@@ -178,7 +178,7 @@ namespace WinFolderCleanerApp
             if (!measuring) Sub.Text = Fmt.Size(total) + " encontrados para limpeza  ·  " + Fmt.Size(selSize) + " marcados";
 
             string q = Search.Text.Trim().ToLowerInvariant();
-            IEnumerable<CleanTarget> v = targets;
+            IEnumerable<CleanTarget> v = targets.OrderByDescending(t => t.Size);
             if (q != "") v = v.Where(t => (t.Title + " " + t.Sub + " " + t.Category).ToLowerInvariant().Contains(q));
 
             long max = targets.Count == 0 ? 1 : Math.Max(1, targets.Max(t => t.Size));

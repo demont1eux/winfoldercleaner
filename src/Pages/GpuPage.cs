@@ -85,7 +85,7 @@ namespace WinFolderCleanerApp
 
             long max = Math.Max(1, items.Count == 0 ? 1 : items.Max(x => x.Vram));
             List<Row> rows = new List<Row>();
-            foreach (GpuRow g in v.OrderByDescending(x => x.Running).ThenByDescending(x => x.Pref == 2).ThenByDescending(x => x.Vram).ThenBy(x => x.Name))
+            foreach (GpuRow g in v.OrderByDescending(x => x.Running).ThenByDescending(x => x.Vram).ThenBy(x => x.Name))
             {
                 GpuRow gr = g;
                 Row r = new Row(); r.Title = g.Name;

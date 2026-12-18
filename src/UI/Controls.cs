@@ -43,7 +43,7 @@ namespace WinFolderCleanerApp
             {
                 case 1: fill = hover ? Theme.AccentHover : Theme.Accent; txt = Color.White; break;
                 case 2: fill = hover ? Color.FromArgb(244, 130, 139) : Theme.Red; txt = Color.FromArgb(30, 14, 16); break;
-                case 4: fill = hover ? Theme.AccentHover : Theme.Accent; txt = Color.FromArgb(4, 22, 34); break;
+                case 4: fill = hover ? Theme.Green : Color.FromArgb(22, 163, 74); txt = Color.White; break;
                 case 3: fill = Active ? Color.FromArgb(24, 44, 62) : (hover ? Theme.Hover : Theme.Panel2); border = Active ? Theme.Accent : (Color?)Theme.Border; break;
                 case 5: fill = Active ? Color.FromArgb(22, 32, 46) : (hover ? Color.FromArgb(24, 29, 39) : Color.Transparent); txt = Active ? Theme.Text : Theme.Muted; break;
                 default: fill = hover ? Theme.Hover : Theme.Panel2; border = hover ? Theme.Muted : Theme.Border; break;
@@ -82,6 +82,81 @@ namespace WinFolderCleanerApp
         }
     }
 
+    // ------------------------------------------------------------------ item de navegação lateral (sidebar)
+    public class SidebarNavBtn : Control
+    {
+        public int BtnIcon;
+        public bool Active;
+        public string BadgeText = "";
+        public Color BadgeColor = Theme.Accent;
+        bool hover, down;
+        static readonly ToolTip tt = new ToolTip();
+        public string Tip { set { try { tt.SetToolTip(this, value); } catch { } } }
+
+        public SidebarNavBtn(string text, int icon)
+        {
+            Text = text; BtnIcon = icon;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            Cursor = Cursors.Hand;
+            Font = Theme.F(9.4f, FontStyle.Regular);
+            Height = Theme.Px(34);
+        }
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnPaint(PaintEventArgs pe)
+        {
+            Graphics g = pe.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            g.Clear(Parent != null ? Parent.BackColor : Theme.Panel);
+
+            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+            Color fill = Color.Transparent;
+            Color? border = null;
+            if (Active)
+            {
+                fill = Color.FromArgb(24, Theme.Accent);
+                border = Color.FromArgb(55, Theme.Accent);
+            }
+            else if (down)
+            {
+                fill = Theme.Panel2;
+            }
+            else if (hover)
+            {
+                fill = Theme.Hover;
+            }
+
+            if (fill != Color.Transparent) Theme.FillRound(g, r, Theme.Px(8), fill, border);
+            if (Active)
+            {
+                Theme.FillRound(g, new Rectangle(Theme.Px(2), Theme.Px(7), Theme.Px(3), Height - Theme.Px(14)), 2, Theme.Accent, null);
+            }
+
+            int isz = Theme.Px(16);
+            int ix = Theme.Px(12);
+            Color ic = Active ? Theme.Accent : (hover ? Theme.Text : Theme.Muted);
+            if (BtnIcon != 0) Ico.Draw(g, BtnIcon, new Rectangle(ix, (Height - isz) / 2, isz, isz), ic);
+
+            int rightPad = Theme.Px(10);
+            if (!string.IsNullOrEmpty(BadgeText))
+            {
+                int bw = (int)Math.Ceiling(g.MeasureString(BadgeText, Theme.F(7.6f, FontStyle.Bold)).Width) + Theme.Px(12);
+                Rectangle br = new Rectangle(Width - bw - Theme.Px(8), (Height - Theme.Px(18)) / 2, bw, Theme.Px(18));
+                Theme.FillRound(g, br, Theme.Px(9), Color.FromArgb(30, BadgeColor), null);
+                Theme.Draw(g, BadgeText, Theme.F(7.6f, FontStyle.Bold), BadgeColor, br, StringAlignment.Center, StringAlignment.Center);
+                rightPad = bw + Theme.Px(14);
+            }
+
+            int tx = ix + isz + Theme.Px(10);
+            Font f = Theme.F(9.3f, Active ? FontStyle.Bold : FontStyle.Regular);
+            Color tc = Active ? Theme.Text : (hover ? Theme.Text : Color.FromArgb(190, 198, 212));
+            Theme.Draw(g, Text, f, tc, new Rectangle(tx, 0, Math.Max(20, Width - tx - rightPad), Height), StringAlignment.Near, StringAlignment.Center);
+        }
+    }
+
     // ------------------------------------------------------------------ campo de busca
     public class SearchBox : Control
     {
@@ -94,7 +169,7 @@ namespace WinFolderCleanerApp
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             Box.BorderStyle = BorderStyle.None; Box.BackColor = Theme.Panel2; Box.ForeColor = Theme.Text; Box.Font = Theme.F(9.5f, FontStyle.Regular);
-            Controls.Add(Box); Height = Theme.Px(32); hintText = hint;
+            Controls.Add(Box); Height = Theme.Px(34); hintText = hint;
             Box.HandleCreated += delegate { if (Ctx.IsWindows) try { SendMessage(Box.Handle, 0x1501, (IntPtr)1, hintText); } catch { } };
             Box.TextChanged += delegate { Invalidate(); if (Changed != null) Changed(this, EventArgs.Empty); };
             Box.GotFocus += delegate { Invalidate(); };

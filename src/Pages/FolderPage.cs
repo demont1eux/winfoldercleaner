@@ -17,7 +17,7 @@ namespace WinFolderCleanerApp
         ScanJob job; string[] curRoots; Entry curParent;
         readonly List<BackItem> back = new List<BackItem>();
         readonly HashSet<Entry> checkedSet = new HashSet<Entry>(), removed = new HashSet<Entry>();
-        Bucket? bucketFilter; string kindFilter = ""; int sortMode, idleMin; string chipSig = "";
+        Bucket? bucketFilter; string kindFilter = ""; int sortMode = 1, idleMin; string chipSig = "";
         bool finalized, busy; DateTime lastRefill = DateTime.MinValue;
         readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer();
         readonly Label hero = new Label(); readonly SegCard[] cards = new SegCard[4];
@@ -50,7 +50,11 @@ namespace WinFolderCleanerApp
                 }
             };
 
-            Panel bar = new Panel(); bar.BackColor = Theme.Panel; BottomCtl = bar; BottomH = Theme.Px(50);
+            Panel bar = new Panel(); bar.BackColor = Theme.Panel; BottomCtl = bar; BottomH = Theme.Px(52);
+            bar.Paint += delegate(object s, PaintEventArgs pe)
+            {
+                using (Pen p = new Pen(Theme.Border)) pe.Graphics.DrawRectangle(p, 0, 0, bar.Width - 1, bar.Height - 1);
+            };
             selInfo.ForeColor = Theme.Muted; selInfo.BackColor = Theme.Panel; selInfo.Font = Theme.F(9.2f, FontStyle.Regular); selInfo.TextAlign = ContentAlignment.MiddleLeft; selInfo.AutoSize = false;
             btnSelAll = new FlatBtn("Selecionar tudo", 0, Ico.CheckAll); btnSafe = new FlatBtn("Marcar \"Pode apagar\"", 0, Ico.Sparkle); btnClear = new FlatBtn("Limpar seleção", 0, Ico.Close); btnTrash = new FlatBtn("Mover para a Lixeira", 2, Ico.Trash);
             btnSelAll.Click += delegate { SelectAll(); };

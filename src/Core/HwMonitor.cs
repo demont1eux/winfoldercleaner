@@ -352,6 +352,37 @@ namespace WinFolderCleanerApp
             }
             catch (ManagementException ex) { Why("cpu.temp", ex.ErrorCode == ManagementStatus.AccessDenied || ex.ErrorCode == ManagementStatus.NotSupported || ex.ErrorCode == ManagementStatus.InvalidClass ? "Requer administrador ou o BIOS não expõe o sensor ACPI. Para ler o sensor do pacote da CPU, abra o LibreHardwareMonitor." : ex.Message); }
             catch (Exception ex) { Why("cpu.temp", ex.Message); }
+
+            // Fallback sem admin em alguns PCs: Win32_PerfFormattedData_Counters_ThermalZoneInformation (Kelvin)
+            try
+            {
+                using (ManagementObjectSearcher s = new ManagementObjectSearcher(@"root\CIMV2", "SELECT HighPrecisionTemperature, Temperature FROM Win32_PerfFormattedData_Counters_ThermalZoneInformation"))
+                {
+                    double best = -1;
+                    foreach (ManagementObject o in s.Get())
+                    {
+                        double c = -1;
+                        object hp = o["HighPrecisionTemperature"];
+                        if (hp != null)
+                        {
+                            double raw = Convert.ToDouble(hp);
+                            if (raw > 2000) c = (raw / 10.0) - 273.15;
+                        }
+                        if (c <= 10 || c >= 120)
+                        {
+                            object tp = o["Temperature"];
+                            if (tp != null)
+                            {
+                                double raw = Convert.ToDouble(tp);
+                                c = raw > 1000 ? (raw / 10.0) - 273.15 : (raw > 200 ? raw - 273.15 : raw);
+                            }
+                        }
+                        if (c > 10 && c < 120 && c > best) best = c;
+                    }
+                    if (best > 0) { temp = Math.Round(best, 1); src = "ACPI (ThermalZone)"; return; }
+                }
+            }
+            catch { }
         }
 
         // ---------------------------------------------------------------- GPU
@@ -543,7 +574,7 @@ namespace WinFolderCleanerApp
                 snap.GpuUsagePct = gpuUse;
                 snap.VramUsedBytes = vramUsed;
 
-                if (fullRefresh || (DateTime.Now - lastSlowPoll).TotalSeconds >= 2)
+                if (fullRefresh || (DateTime.Now - lastSlowPoll).TotalSeconds >= 1.5)
                 {
                     lastSlowPoll = DateTime.Now;
                     ReadCpuTemp(out lastCpuTemp, out lastCpuTempSrc);

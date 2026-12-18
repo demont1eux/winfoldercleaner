@@ -9,9 +9,10 @@ using System.Windows.Forms;
 
 namespace WinFolderCleanerApp
 {
-    // Base de todas as abas: título, filtros, busca, lista, painel de detalhes e botões de ação
+    // Base de todas as abas: cabeçalho estruturado, filtros, busca, lista, painel de detalhes e botões de ação
     public class ListPage : Control
     {
+        readonly Panel header = new Panel();
         public Label Title = new Label(), Sub = new Label();
         public FlowLayoutPanel Chips = new FlowLayoutPanel();
         public SearchBox Search = new SearchBox("Buscar...");
@@ -24,10 +25,17 @@ namespace WinFolderCleanerApp
         public ListPage(string title, string sub)
         {
             BackColor = Theme.Bg; DoubleBuffered = true;
-            Title.Text = title; Title.Font = Theme.F(17f, FontStyle.Bold); Title.ForeColor = Theme.Text; Title.BackColor = Theme.Bg; Title.AutoSize = false;
-            Sub.Text = sub; Sub.Font = Theme.F(9.5f, FontStyle.Regular); Sub.ForeColor = Theme.Muted; Sub.BackColor = Theme.Bg; Sub.AutoSize = false;
+            header.BackColor = Theme.Panel;
+            header.Paint += delegate(object s, PaintEventArgs pe)
+            {
+                using (Pen p = new Pen(Theme.Border)) pe.Graphics.DrawLine(p, 0, header.Height - 1, header.Width, header.Height - 1);
+            };
+            Title.Text = title; Title.Font = Theme.F(15.5f, FontStyle.Bold); Title.ForeColor = Theme.Text; Title.BackColor = Theme.Panel; Title.AutoSize = false;
+            Sub.Text = sub; Sub.Font = Theme.F(9.2f, FontStyle.Regular); Sub.ForeColor = Theme.Muted; Sub.BackColor = Theme.Panel; Sub.AutoSize = false;
+            header.Controls.Add(Title); header.Controls.Add(Sub); header.Controls.Add(Busy);
+
             Chips.BackColor = Theme.Bg; Chips.WrapContents = true; Chips.AutoScroll = false; Chips.Padding = new Padding(0); Chips.Margin = new Padding(0);
-            Controls.Add(Title); Controls.Add(Sub); Controls.Add(Busy); Controls.Add(Chips); Controls.Add(Search); Controls.Add(List); Controls.Add(Detail);
+            Controls.Add(header); Controls.Add(Chips); Controls.Add(Search); Controls.Add(List); Controls.Add(Detail);
             List.SelectionChanged += delegate { OnSelected(); };
             Search.Changed += delegate { OnSearch(); };
         }
@@ -36,13 +44,13 @@ namespace WinFolderCleanerApp
         // Mostra uma faixa animada bem visível enquanto a página trabalha em segundo plano (texto == null desliga).
         public void SetBusy(string text)
         {
-            if (text == null) { Busy.Running = false; Sub.ForeColor = Theme.Muted; Sub.Font = Theme.F(9.5f, FontStyle.Regular); return; }
-            Busy.Running = true; Sub.Text = text; Sub.ForeColor = Theme.Accent; Sub.Font = Theme.F(10.5f, FontStyle.Bold);
+            if (text == null) { Busy.Running = false; Sub.ForeColor = Theme.Muted; Sub.Font = Theme.F(9.2f, FontStyle.Regular); return; }
+            Busy.Running = true; Sub.Text = text; Sub.ForeColor = Theme.Accent; Sub.Font = Theme.F(9.6f, FontStyle.Bold);
         }
         public void ShowDetail() { Row r = List.Selected; Detail.Show(r != null && r.DetailFn != null ? r.DetailFn() : null); }
 
         public void AddBtn(FlatBtn b, bool wide) { b.Tag = wide ? "wide" : null; Btns.Add(b); Controls.Add(b); }
-        public void AddHead(FlatBtn b) { Head.Add(b); Controls.Add(b); }
+        public void AddHead(FlatBtn b) { Head.Add(b); header.Controls.Add(b); }
         public void ClearChips() { foreach (Control c in Chips.Controls.Cast<Control>().ToList()) { Chips.Controls.Remove(c); c.Dispose(); } }
         public FlatBtn Chip(string text, bool active, EventHandler click)
         {
@@ -59,25 +67,28 @@ namespace WinFolderCleanerApp
 
         public void DoLayout()
         {
-            int pad = Theme.Px(20), w = Width, h = Height;
+            int pad = Theme.Px(22), w = Width, h = Height;
             if (w < 100 || h < 100) return;
             if (Extra != null && Extra.Parent != this) Controls.Add(Extra);
             if (BottomCtl != null && BottomCtl.Parent != this) Controls.Add(BottomCtl);
+
+            int headH = Theme.Px(68);
+            header.SetBounds(0, 0, w, headH);
             int x = w - pad;
             for (int i = Head.Count - 1; i >= 0; i--)
             {
                 FlatBtn b = Head[i];
                 if (!b.Visible) continue;
-                int bw = Math.Max(b.Text == "" ? Theme.Px(40) : Theme.Px(90), b.Measure());
-                x -= bw; b.SetBounds(x, Theme.Px(10), bw, Theme.Px(34)); x -= Theme.Px(8);
+                int bw = Math.Max(b.Text == "" ? Theme.Px(38) : Theme.Px(90), b.Measure());
+                x -= bw; b.SetBounds(x, (headH - Theme.Px(34)) / 2, bw, Theme.Px(34)); x -= Theme.Px(8);
             }
-            Title.SetBounds(pad, Theme.Px(8), Math.Max(100, x - pad), Theme.Px(34));
-            Sub.SetBounds(pad, Theme.Px(44), w - pad * 2, Theme.Px(20));
-            Busy.SetBounds(pad, Theme.Px(65), w - pad * 2, Theme.Px(4));
+            Title.SetBounds(pad, Theme.Px(10), Math.Max(100, x - pad), Theme.Px(28));
+            Sub.SetBounds(pad, Theme.Px(39), Math.Max(100, x - pad), Theme.Px(19));
+            Busy.SetBounds(0, headH - Theme.Px(3), w, Theme.Px(3));
 
-            int cy = Theme.Px(70), sw = Theme.Px(230);
-            int chipsW = Math.Max(120, w - pad * 2 - sw - Theme.Px(12));
-            Search.SetBounds(w - pad - sw, cy, sw, Theme.Px(32));
+            int cy = headH + Theme.Px(14), sw = Theme.Px(240);
+            int chipsW = Math.Max(120, w - pad * 2 - sw - Theme.Px(14));
+            Search.SetBounds(w - pad - sw, cy, sw, Theme.Px(34));
             // calcula quebra de linha exata dos chips
             int cx = 0, cyRow = 0, rowH = Theme.Px(36);
             foreach (Control c in Chips.Controls)
@@ -90,12 +101,12 @@ namespace WinFolderCleanerApp
             Chips.SetBounds(pad, cy, chipsW, chipsH);
             Chips.PerformLayout();
 
-            int top = cy + chipsH + Theme.Px(6);
+            int top = cy + chipsH + Theme.Px(8);
             if (Extra != null) { Extra.SetBounds(pad, top, w - pad * 2, ExtraH); top += ExtraH + Theme.Px(10); }
             int bottomH = 0;
             if (BottomCtl != null) { bottomH = BottomH + Theme.Px(10); BottomCtl.SetBounds(pad, h - Theme.Px(14) - BottomH, w - pad * 2, BottomH); }
             int bodyH = Math.Max(100, h - top - Theme.Px(14) - bottomH);
-            int dw = w > Theme.Px(1040) ? Theme.Px(390) : Theme.Px(340);
+            int dw = w > Theme.Px(1040) ? Theme.Px(380) : Theme.Px(330);
             int rx = w - pad - dw;
 
             List<Rectangle> pos = new List<Rectangle>(); List<FlatBtn> vis = Btns.Where(b => b.Visible).ToList();
@@ -111,7 +122,7 @@ namespace WinFolderCleanerApp
             int by = top + bodyH - total + gap;
             for (int i = 0; i < vis.Count; i++) vis[i].SetBounds(rx + pos[i].X, by + pos[i].Y * (bh + gap), pos[i].Width, bh);
             Detail.SetBounds(rx, top, dw, Math.Max(50, bodyH - total - gap));
-            List.SetBounds(pad, top, Math.Max(220, rx - pad - Theme.Px(12)), Math.Max(50, bodyH));
+            List.SetBounds(pad, top, Math.Max(220, rx - pad - Theme.Px(14)), Math.Max(50, bodyH));
         }
         protected override void OnResize(EventArgs e) { base.OnResize(e); DoLayout(); }
 

@@ -13,6 +13,7 @@ namespace WinFolderCleanerApp
         public string Key = "";
         public string Value = "";
         public Color Color = Theme.Text;
+        public double Pct = -1;  // 0..100 para barra de carga inline (-1 = sem barra)
         public double[] Bars;    // % de uso por thread lógica (0..100); desenhado como barras verticais
         public double[] Graph;   // frame times (ms) reais; quando preenchido a linha é desenhada como gráfico
     }
@@ -25,20 +26,35 @@ namespace WinFolderCleanerApp
         [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
         [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT pptDst, ref SIZE psize, IntPtr hdcSrc, ref POINT pprSrc, int crKey, ref BLENDFUNCTION pblend, int dwFlags);
+        [DllImport("user32.dll", SetLastError = true)] static extern IntPtr GetDC(IntPtr hWnd);
+        [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+        [DllImport("gdi32.dll", SetLastError = true)] static extern IntPtr CreateCompatibleDC(IntPtr hDC);
+        [DllImport("gdi32.dll", SetLastError = true)] static extern bool DeleteDC(IntPtr hdc);
+        [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
+        [DllImport("gdi32.dll", SetLastError = true)] static extern bool DeleteObject(IntPtr hObject);
+
+        [StructLayout(LayoutKind.Sequential)] struct POINT { public int x, y; public POINT(int x, int y) { this.x = x; this.y = y; } }
+        [StructLayout(LayoutKind.Sequential)] struct SIZE { public int cx, cy; public SIZE(int cx, int cy) { this.cx = cx; this.cy = cy; } }
+        [StructLayout(LayoutKind.Sequential, Pack = 1)] struct BLENDFUNCTION { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
+
         const int GWL_EXSTYLE = -20;
         const int WS_EX_TRANSPARENT = 0x20, WS_EX_LAYERED = 0x80000, WS_EX_TOPMOST = 0x8, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
         static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOACTIVATE = 0x10;
+        const int ULW_ALPHA = 2;
 
         OverlayConfig cfg;
         HwSnapshot snap;
         FpsLimiterStatus fpsSt;
         FpsReading fps = new FpsReading();
         string fpsError = "";
-        DateTime lastRtss = DateTime.MinValue;
+        DateTime lastRtss = DateTime.MinValue, lastTopmost = DateTime.MinValue;
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         readonly List<HudLine> lines = new List<HudLine>();
         readonly DateTime hudStart = DateTime.Now;
+        Bitmap cachedBmp;
+        Size cachedSize;
         volatile bool busy;
         bool dragging;
         Point dragStart;
@@ -64,8 +80,6 @@ namespace WinFolderCleanerApp
             ShowInTaskbar = false;
             TopMost = true;
             StartPosition = FormStartPosition.Manual;
-            BackColor = Color.FromArgb(11, 13, 18);
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
             timer.Tick += delegate { Tick(); };
         }
 
@@ -77,7 +91,6 @@ namespace WinFolderCleanerApp
             bool needFpsBefore = cfg != null && NeedsFps(cfg);
             cfg = c;
             cfg.Sanitize();
-            Opacity = cfg.OpacityPct / 100.0;
             Cursor = cfg.UnlockedDrag ? Cursors.SizeAll : Cursors.Default;
             ApplyClickThrough();
             timer.Interval = cfg.RefreshMs;
@@ -114,6 +127,7 @@ namespace WinFolderCleanerApp
         {
             timer.Stop();
             try { FpsMonitor.Stop(); } catch { }
+            if (cachedBmp != null) { cachedBmp.Dispose(); cachedBmp = null; }
             base.OnFormClosed(e);
         }
 
@@ -161,9 +175,13 @@ namespace WinFolderCleanerApp
                         snap = s; fpsSt = f; fps = r;
                         BuildLines(cfg, snap, fpsSt, fps, fpsError, DateTime.Now - hudStart, lines);
                         ResizeAndPlace();
-                        Invalidate();
-                        // mantém a HUD acima de janelas que se promovem a topmost depois dela
-                        try { SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } catch { }
+                        RenderLayered();
+                        // mantém a HUD acima de janelas que se promovem a topmost sem forçar recomposição todo tick
+                        if ((DateTime.Now - lastTopmost).TotalSeconds >= 3)
+                        {
+                            lastTopmost = DateTime.Now;
+                            try { SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } catch { }
+                        }
                         if (StatusChanged != null)
                             StatusChanged(new HudStatus { FpsActive = FpsMonitor.Running, FpsError = fpsError, FpsValid = fps.Valid, Target = fps.Process,
                                 Fps = fps.Valid ? fps.Fps : 0, Low1Pct = fps.Valid ? fps.Low1PctFps : 0, AvgMs = fps.Valid ? fps.AvgFrameMs : 0, MaxMs = fps.Valid ? fps.MaxFrameMs : 0,
@@ -234,20 +252,24 @@ namespace WinFolderCleanerApp
                 if (cfg.ShowGpuPower && snap.GpuPowerW.HasValue) parts.Add(snap.GpuPowerW.Value.ToString("0") + " W");
                 if (cfg.ShowGpuFan && snap.GpuFanPct.HasValue) parts.Add("fan " + snap.GpuFanPct.Value.ToString("0") + "%");
                 if (parts.Count > 0)
-                    outLines.Add(new HudLine { Key = "GPU", Value = string.Join(" · ", parts.ToArray()), Color = TempColor(snap.GpuTempC, acc) });
+                    outLines.Add(new HudLine { Key = "GPU", Value = string.Join(" · ", parts.ToArray()), Color = TempColor(snap.GpuTempC, acc), Pct = snap.GpuUsagePct ?? -1 });
             }
 
             if (cfg.ShowVram && snap.VramTotalBytes > 0)
-                outLines.Add(new HudLine { Key = "VRAM", Value = Fmt.Size(snap.VramUsedBytes) + " / " + Fmt.Size(snap.VramTotalBytes), Color = Theme.Text });
+                outLines.Add(new HudLine { Key = "VRAM", Value = Fmt.Size(snap.VramUsedBytes) + " / " + Fmt.Size(snap.VramTotalBytes), Color = Theme.Text, Pct = Math.Min(100.0, 100.0 * snap.VramUsedBytes / Math.Max(1L, snap.VramTotalBytes)) });
 
             if (cfg.ShowCpu || cfg.ShowCpuTemp || cfg.ShowCpuClock)
             {
                 List<string> parts = new List<string>();
                 if (cfg.ShowCpu) parts.Add(snap.CpuUsagePct.ToString("0") + "%");
                 if (cfg.ShowCpuClock && snap.CpuClockMhz > 0) parts.Add(snap.CpuClockMhz + " MHz");
-                if (cfg.ShowCpuTemp && snap.CpuTempC.HasValue) parts.Add((snap.CpuTempApprox ? "~" : "") + snap.CpuTempC.Value.ToString("0") + "°C");   // "~" = zona térmica ACPI, aproximada
+                if (cfg.ShowCpuTemp)
+                {
+                    if (snap.CpuTempC.HasValue) parts.Add((snap.CpuTempApprox ? "~" : "") + snap.CpuTempC.Value.ToString("0") + "°C");   // "~" = zona térmica ACPI, aproximada
+                    else parts.Add("Temp N/D");
+                }
                 if (parts.Count > 0)
-                    outLines.Add(new HudLine { Key = "CPU", Value = string.Join(" · ", parts.ToArray()), Color = TempColor(snap.CpuTempC, acc) });
+                    outLines.Add(new HudLine { Key = "CPU", Value = string.Join(" · ", parts.ToArray()), Color = TempColor(snap.CpuTempC, acc), Pct = snap.CpuUsagePct });
             }
 
             // por thread lógica: só quando o contador existe; sem dados mostra N/D (nunca zeros inventados)
@@ -271,10 +293,10 @@ namespace WinFolderCleanerApp
             }
 
             if (cfg.ShowRam)
-                outLines.Add(new HudLine { Key = "RAM", Value = Fmt.Size(snap.RamUsedBytes) + " (" + snap.RamUsagePct + "%)", Color = snap.RamUsagePct >= 88 ? Theme.Red : Theme.Text });
+                outLines.Add(new HudLine { Key = "RAM", Value = Fmt.Size(snap.RamUsedBytes) + " (" + snap.RamUsagePct + "%)", Color = snap.RamUsagePct >= 88 ? Theme.Red : Theme.Text, Pct = snap.RamUsagePct });
 
             if (cfg.ShowDiskActivity && snap.DiskActivityPct.HasValue)
-                outLines.Add(new HudLine { Key = "DISCO", Value = snap.DiskActivityPct.Value.ToString("0") + "% ativo", Color = LoadColor(snap.DiskActivityPct.Value) });
+                outLines.Add(new HudLine { Key = "DISCO", Value = snap.DiskActivityPct.Value.ToString("0") + "% ativo", Color = LoadColor(snap.DiskActivityPct.Value), Pct = snap.DiskActivityPct.Value });
             if (cfg.ShowNet)
                 outLines.Add(new HudLine { Key = "REDE", Value = snap.NetDownBps >= 0 ? "↓ " + Fmt.Size((long)snap.NetDownBps) + "/s  ↑ " + Fmt.Size((long)snap.NetUpBps) + "/s" : "medindo...", Color = Theme.Text });
 
@@ -306,7 +328,7 @@ namespace WinFolderCleanerApp
         {
             if (cfg == null) return;
             Size sz = MeasureHudSize(this, cfg, lines);
-            Size = sz;
+            if (Size != sz) Size = sz;
             if (dragging) return;
 
             Rectangle area = TargetScreen().WorkingArea;
@@ -314,14 +336,54 @@ namespace WinFolderCleanerApp
             {
                 int cx = Math.Max(area.Left, Math.Min(area.Right - sz.Width, cfg.PosX));
                 int cy = Math.Max(area.Top, Math.Min(area.Bottom - sz.Height, cfg.PosY));
-                Location = new Point(cx, cy);
+                Point pt = new Point(cx, cy);
+                if (Location != pt) Location = pt;
                 return;
             }
 
             int m = Theme.Px(14);
             int x = (cfg.Corner == "TopRight" || cfg.Corner == "BottomRight") ? area.Right - sz.Width - m : area.Left + m;
             int y = (cfg.Corner == "BottomLeft" || cfg.Corner == "BottomRight") ? area.Bottom - sz.Height - m : area.Top + m;
-            Location = new Point(x, y);
+            Point dst = new Point(x, y);
+            if (Location != dst) Location = dst;
+        }
+
+        // Renderização por pixel alfa (UpdateLayeredWindow) com um único Bitmap reutilizado:
+        // elimina bordas pretas nos cantos arredondados e evita realocações de superfície no DWM/VRAM.
+        void RenderLayered()
+        {
+            if (!IsHandleCreated || IsDisposed || Width <= 0 || Height <= 0 || cfg == null) return;
+            if (cachedBmp == null || cachedSize.Width != Width || cachedSize.Height != Height)
+            {
+                if (cachedBmp != null) cachedBmp.Dispose();
+                cachedBmp = new Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                cachedSize = new Size(Width, Height);
+            }
+            using (Graphics g = Graphics.FromImage(cachedBmp))
+            {
+                g.Clear(Color.Transparent);
+                PaintHud(g, new Rectangle(0, 0, Width, Height), cfg, lines);
+            }
+            IntPtr screenDc = IntPtr.Zero, memDc = IntPtr.Zero, hBitmap = IntPtr.Zero, oldBitmap = IntPtr.Zero;
+            try
+            {
+                screenDc = GetDC(IntPtr.Zero);
+                memDc = CreateCompatibleDC(screenDc);
+                hBitmap = cachedBmp.GetHbitmap(Color.FromArgb(0));
+                oldBitmap = SelectObject(memDc, hBitmap);
+                SIZE sz = new SIZE(Width, Height);
+                POINT src = new POINT(0, 0);
+                POINT dst = new POINT(Left, Top);
+                BLENDFUNCTION blend = new BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
+                UpdateLayeredWindow(Handle, screenDc, ref dst, ref sz, memDc, ref src, 0, ref blend, ULW_ALPHA);
+            }
+            catch (Exception ex) { Crash.Log("HUD", "RenderLayered", ex); }
+            finally
+            {
+                if (hBitmap != IntPtr.Zero) { if (oldBitmap != IntPtr.Zero) SelectObject(memDc, oldBitmap); DeleteObject(hBitmap); }
+                if (memDc != IntPtr.Zero) DeleteDC(memDc);
+                if (screenDc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, screenDc);
+            }
         }
 
         public static Size MeasureHudSize(Control c, OverlayConfig cfg, List<HudLine> lines)
@@ -352,10 +414,29 @@ namespace WinFolderCleanerApp
             }
             else
             {
-                int w = Theme.Px((int)(230 + (fs - 9) * 20));
-                int h = pad * 2;
-                foreach (HudLine it in lines) h += it.Graph != null ? GraphHeight(rowH) : (it.Bars != null ? BarsHeight(rowH) : rowH);
-                return new Size(w, Math.Max(Theme.Px(36), h));
+                int w = Theme.Px((int)(250 + (fs - 9) * 20));
+                try
+                {
+                    using (Graphics g = c.CreateGraphics())
+                    {
+                        Font fKey = Theme.F(Math.Max(7.5f, fs - 1f), FontStyle.Bold);
+                        Font fVal = cfg.FontFamily == "Segoe UI" ? Theme.F(fs, FontStyle.Bold) : Theme.Mono(fs);
+                        int maxW = 0;
+                        foreach (HudLine it in lines)
+                        {
+                            if (it.Graph != null || it.Bars != null) continue;
+                            int kw = (int)Math.Ceiling(g.MeasureString(it.Key, fKey).Width);
+                            int vw = (int)Math.Ceiling(g.MeasureString(it.Value, fVal).Width);
+                            maxW = Math.Max(maxW, kw + vw + Theme.Px(34));
+                        }
+                        w = Math.Max(w, maxW + pad * 2);
+                    }
+                }
+                catch { }
+                int headH = Theme.Px(20);
+                int h = pad * 2 + headH;
+                foreach (HudLine it in lines) h += it.Graph != null ? GraphHeight(rowH) : (it.Bars != null ? BarsHeight(rowH) : (rowH + (it.Pct >= 0 ? Theme.Px(4) : 0)));
+                return new Size(w, Math.Max(Theme.Px(48), h));
             }
         }
 
@@ -404,10 +485,10 @@ namespace WinFolderCleanerApp
             try
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 Color acc = cfg.AccentColor();
-
-                Theme.FillRound(g, new Rectangle(bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1), Theme.Px(6), Color.FromArgb(14, 17, 24), Color.FromArgb(110, acc));
+                int bgAlpha = Math.Max(40, Math.Min(255, (int)Math.Round(cfg.OpacityPct * 2.55)));
+                Theme.FillRound(g, new Rectangle(bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1), Theme.Px(8), Color.FromArgb(bgAlpha, 14, 17, 24), Color.FromArgb(Math.Min(200, bgAlpha), acc));
 
                 float fs = Math.Max(8f, Math.Min(16f, cfg.FontSize));
                 int pad = Theme.Px(Math.Max(4, cfg.Padding));
@@ -436,37 +517,60 @@ namespace WinFolderCleanerApp
                 }
                 else
                 {
+                    int headH = Theme.Px(20);
+                    int barLeft = bounds.X + Theme.Px(2);
+                    Theme.FillRound(g, new Rectangle(barLeft, bounds.Y + Theme.Px(8), Theme.Px(3), bounds.Height - Theme.Px(16)), 2, acc, null);
+
                     int y = bounds.Y + pad;
-                    int keyW = Theme.Px(74);
+                    int x0 = bounds.X + pad + Theme.Px(4);
+                    int contentW = Math.Max(40, bounds.Width - pad * 2 - Theme.Px(4));
+
+                    // cabeçalho compacto da HUD
+                    Theme.Draw(g, "WFC HUD", Theme.F(7.4f, FontStyle.Bold), Theme.Muted, new Rectangle(x0, y, contentW - Theme.Px(14), Theme.Px(16)), StringAlignment.Near, StringAlignment.Center);
+                    using (SolidBrush live = new SolidBrush(Theme.Green))
+                        g.FillEllipse(live, x0 + contentW - Theme.Px(7), y + Theme.Px(5), Theme.Px(6), Theme.Px(6));
+                    using (Pen div = new Pen(Color.FromArgb(45, Theme.Border)))
+                        g.DrawLine(div, x0, y + Theme.Px(17), x0 + contentW, y + Theme.Px(17));
+                    y += headH;
+
+                    int keyW = Theme.Px(72);
                     foreach (HudLine it in lines)
                     {
                         if (it.Graph != null)
                         {
                             int gh = GraphHeight(rowH);
-                            PaintGraph(g, new Rectangle(bounds.X + pad, y + 2, bounds.Width - pad * 2, gh - 4), it.Graph, acc);
+                            PaintGraph(g, new Rectangle(x0, y + 2, contentW, gh - 4), it.Graph, acc);
                             y += gh;
                             continue;
                         }
                         if (it.Bars != null)
                         {
                             int bh = BarsHeight(rowH);
-                            PaintBars(g, new Rectangle(bounds.X + pad, y + 2, bounds.Width - pad * 2, bh - 4), it.Bars, acc);
+                            PaintBars(g, new Rectangle(x0, y + 2, contentW, bh - 4), it.Bars, acc);
                             y += bh;
                             continue;
                         }
-                        Theme.Draw(g, it.Key, fKey, acc, new Rectangle(bounds.X + pad, y, keyW, rowH), StringAlignment.Near, StringAlignment.Center);
-                        Theme.Draw(g, it.Value, fVal, it.Color, new Rectangle(bounds.X + pad + keyW, y, Math.Max(20, bounds.Width - pad * 2 - keyW), rowH), StringAlignment.Far, StringAlignment.Center);
+                        int dotSz = Theme.Px(5);
+                        using (SolidBrush db = new SolidBrush(it.Color))
+                            g.FillEllipse(db, x0, y + (rowH - dotSz) / 2, dotSz, dotSz);
+
+                        Theme.Draw(g, it.Key, fKey, acc, new Rectangle(x0 + Theme.Px(10), y, keyW - Theme.Px(10), rowH), StringAlignment.Near, StringAlignment.Center);
+                        Theme.Draw(g, it.Value, fVal, it.Color, new Rectangle(x0 + keyW, y, Math.Max(20, contentW - keyW), rowH), StringAlignment.Far, StringAlignment.Center);
                         y += rowH;
+                        if (it.Pct >= 0)
+                        {
+                            Rectangle tr = new Rectangle(x0 + Theme.Px(10), y - Theme.Px(2), Math.Max(20, contentW - Theme.Px(10)), Theme.Px(2));
+                            Theme.FillRound(g, tr, 1, Color.FromArgb(50, Theme.Border), null);
+                            int fw = Math.Max(2, (int)(tr.Width * Math.Min(100.0, Math.Max(0.0, it.Pct)) / 100.0));
+                            Theme.FillRound(g, new Rectangle(tr.X, tr.Y, fw, tr.Height), 1, it.Color, null);
+                            y += Theme.Px(4);
+                        }
                     }
                 }
             }
             catch (Exception ex) { Crash.Log("HUD", "PaintHud", ex); }
         }
 
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            e.Graphics.Clear(BackColor);
-            PaintHud(e.Graphics, new Rectangle(0, 0, Width, Height), cfg, lines);
-        }
+        protected override void OnPaint(PaintEventArgs e) { }
     }
 }

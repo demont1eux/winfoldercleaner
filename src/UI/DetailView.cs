@@ -77,8 +77,19 @@ namespace WinFolderCleanerApp
             {
                 if (draw)
                 {
-                    Theme.Draw(g, "Selecione um item", Theme.F(11.5f, FontStyle.Bold), Theme.Text, new Rectangle(pad, Theme.Px(24), (int)w, Theme.Px(26)), StringAlignment.Near, StringAlignment.Center);
-                    Theme.Wrapped(g, "Clique em qualquer linha da lista para ver o que é, se dá para limpar e os detalhes.", Theme.F(9.5f, FontStyle.Regular), Theme.Muted, pad, Theme.Px(56), w);
+                    int cy = Math.Max(Theme.Px(60), Height / 2 - Theme.Px(46));
+                    int sz = Theme.Px(44);
+                    Rectangle circle = new Rectangle((Width - sz) / 2, cy, sz, sz);
+                    Theme.FillRound(g, circle, sz / 2, Theme.Panel2, Theme.Border);
+                    Ico.Draw(g, Ico.Search, new Rectangle(circle.X + Theme.Px(12), circle.Y + Theme.Px(12), Theme.Px(20), Theme.Px(20)), Theme.Muted);
+                    Theme.Draw(g, "Selecione um item", Theme.F(11f, FontStyle.Bold), Theme.Text, new Rectangle(pad, circle.Bottom + Theme.Px(14), (int)w, Theme.Px(24)), StringAlignment.Center, StringAlignment.Center);
+                    string hint = "Clique em qualquer linha da lista para ver o que é, se dá para limpar e os detalhes.";
+                    using (StringFormat sf = new StringFormat())
+                    using (SolidBrush hb = new SolidBrush(Theme.Muted))
+                    {
+                        sf.Alignment = StringAlignment.Center;
+                        g.DrawString(hint, Theme.F(9.2f, FontStyle.Regular), hb, new RectangleF(pad + Theme.Px(8), circle.Bottom + Theme.Px(42), w - Theme.Px(16), Theme.Px(60)), sf);
+                    }
                 }
                 return 0;
             }

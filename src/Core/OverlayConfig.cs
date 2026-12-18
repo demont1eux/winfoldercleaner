@@ -26,7 +26,7 @@ namespace WinFolderCleanerApp
         public int ConfigVersion = 2;
         public bool ShowFps = true, ShowFpsLow = true, ShowFrameGraph, ShowTarget;
         public bool ShowRefreshFps = true, ShowFrameTime = true;
-        public int RefreshMs = 500;                 // intervalo de atualização da HUD (250 a 2000 ms)
+        public int RefreshMs = 250;                 // intervalo de atualização da HUD (250 a 2000 ms)
         public bool HotkeyEnabled = true;
         public string Hotkey = "Ctrl+Alt+F10";      // mostra/oculta a HUD, mesmo com o jogo em primeiro plano
         public bool RunElevated;                    // FPS real exige administrador

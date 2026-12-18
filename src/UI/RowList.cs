@@ -16,6 +16,7 @@ namespace WinFolderCleanerApp
         public string Title = "", Sub = "", SizeText = "", M1 = "", M1Sub = "", M2 = "", M2Sub = "", Pill = "", IconPath = "";
         public Color M1Color = Theme.Green, M2Color = Theme.Text, PillColor = Theme.Muted, BarColor = Theme.Accent, StripeColor = Color.Empty;
         public double Bar; public bool Locked, Shield, Checkable, Checked; public int Icon;  // 0 pasta, 1 arquivo, 2 pasta de cache, 3 exe/letra
+        public int VectorIcon;  // se > 0, desenha um ícone vetorial (Ico.*) em destaque
         public object Tag; public Func<Detail> DetailFn;
     }
 
@@ -27,9 +28,9 @@ namespace WinFolderCleanerApp
         public string EmptyText = "Nada aqui.";
         public bool ToggleOnRowClick;
         public string ColTitle = "ITEM", ColM1 = "", ColM2 = "", ColSize = "TAMANHO", ColPill = "STATUS";
-        readonly DarkScrollBar sb = new DarkScrollBar();
+        readonly DarkScrollBar sb = new DarkScrollBar { TrackColor = Theme.Panel, Dock = DockStyle.None };
         int top, hoverIdx = -1;
-        int HeadH { get { return Theme.Px(26); } }
+        int HeadH { get { return Theme.Px(32); } }
         int RowH { get { return Theme.Px(58); } }
 
         public RowList()
@@ -52,7 +53,8 @@ namespace WinFolderCleanerApp
 
         void Relayout(bool keepScroll)
         {
-            int total = Items.Count * RowH, page = Math.Max(1, Height - HeadH);
+            sb.SetBounds(Width - Theme.Px(12), HeadH + Theme.Px(4), Theme.Px(10), Math.Max(10, Height - HeadH - Theme.Px(8)));
+            int total = Items.Count * RowH, page = Math.Max(1, Height - HeadH - Theme.Px(4));
             sb.Minimum = 0; sb.Maximum = Math.Max(0, total - 1); sb.LargeChange = page; sb.SmallChange = RowH;
             int maxTop = Math.Max(0, total - page);
             if (!keepScroll) top = 0;
@@ -130,8 +132,10 @@ namespace WinFolderCleanerApp
         protected override void OnPaint(PaintEventArgs pe)
         {
             Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            g.Clear(Theme.Bg);
-            int w = Width - (sb.Visible ? sb.Width : 0);
+            g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
+            Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.Px(10), Theme.Panel, Theme.Border);
+
+            int w = Width - (sb.Visible ? Theme.Px(14) : Theme.Px(4));
             int wPill = Theme.Px(106), wSize = Theme.Px(88), wM2 = Theme.Px(98), wM1 = Theme.Px(96);
             bool showM2 = w > Theme.Px(540), showM1 = w > Theme.Px(700) && ColM1 != "";
             int right = w - Theme.Px(14);
@@ -139,34 +143,39 @@ namespace WinFolderCleanerApp
             int xM2 = showM2 ? xSize - wM2 - Theme.Px(8) : xSize;
             int xM1 = showM1 ? xM2 - wM1 - Theme.Px(6) : xM2;
 
-            Font fHead = Theme.F(8f, FontStyle.Bold);
-            Theme.Draw(g, ColTitle, fHead, Theme.Muted, new Rectangle(Theme.Px(14), 0, Theme.Px(240), HeadH), StringAlignment.Near, StringAlignment.Center);
-            if (showM1 && ColM1 != "") Theme.Draw(g, ColM1, fHead, Theme.Muted, new Rectangle(xM1, 0, wM1, HeadH), StringAlignment.Far, StringAlignment.Center);
-            if (showM2 && ColM2 != "") Theme.Draw(g, ColM2, fHead, Theme.Muted, new Rectangle(xM2, 0, wM2, HeadH), StringAlignment.Far, StringAlignment.Center);
-            Theme.Draw(g, ColSize, fHead, Theme.Muted, new Rectangle(xSize, 0, wSize, HeadH), StringAlignment.Far, StringAlignment.Center);
-            Theme.Draw(g, ColPill, fHead, Theme.Muted, new Rectangle(xPill, 0, wPill, HeadH), StringAlignment.Center, StringAlignment.Center);
-            using (Pen pen = new Pen(Theme.Border)) g.DrawLine(pen, Theme.Px(4), HeadH - 1, w - Theme.Px(4), HeadH - 1);
-
-            if (Items.Count == 0)
+            using (GraphicsPath cardPath = Theme.Round(new Rectangle(1, 1, Math.Max(1, Width - 3), Math.Max(1, Height - 3)), Theme.Px(9)))
             {
-                Theme.Draw(g, EmptyText, Theme.F(10.5f, FontStyle.Regular), Theme.Muted, new Rectangle(0, HeadH, w, Math.Max(40, Height - HeadH)), StringAlignment.Center, StringAlignment.Center);
-                return;
-            }
+                g.SetClip(cardPath);
+                using (SolidBrush hb = new SolidBrush(Theme.Panel2)) g.FillRectangle(hb, 0, 0, Width, HeadH);
+                using (Pen pen = new Pen(Theme.Border)) g.DrawLine(pen, 0, HeadH - 1, Width, HeadH - 1);
 
-            g.SetClip(new Rectangle(0, HeadH, w, Math.Max(1, Height - HeadH)));
-            int first = Math.Max(0, top / RowH), last = Math.Min(Items.Count - 1, (top + Height - HeadH) / RowH);
-            Font fName = Theme.F(10f, FontStyle.Bold), fSub = Theme.F(8.8f, FontStyle.Regular), fSm = Theme.F(9.2f, FontStyle.Regular);
-            for (int i = first; i <= last; i++)
-            {
-                Row r = Items[i];
-                int y = HeadH + i * RowH - top;
-                Rectangle row = new Rectangle(Theme.Px(2), y + Theme.Px(1), w - Theme.Px(6), RowH - Theme.Px(2));
-                bool sel = r == Selected;
-                // linhas planas com filete (em vez de cartões com borda): menos ruído visual, leitura mais limpa
-                if (sel) Theme.FillRound(g, row, Theme.Px(6), Color.FromArgb(22, 36, 52), null);
-                else if (i == hoverIdx) Theme.FillRound(g, row, Theme.Px(6), Theme.Panel, null);
-                if (!sel && i != hoverIdx) using (Pen dv = new Pen(Color.FromArgb(30, 36, 48))) g.DrawLine(dv, Theme.Px(14), y + RowH - 1, w - Theme.Px(14), y + RowH - 1);
-                if (sel) Theme.FillRound(g, new Rectangle(row.X, row.Y + Theme.Px(10), Theme.Px(3), row.Height - Theme.Px(20)), 2, Theme.Accent, null);
+                Font fHead = Theme.F(7.9f, FontStyle.Bold);
+                Theme.Draw(g, ColTitle, fHead, Theme.Muted, new Rectangle(Theme.Px(16), 0, Theme.Px(240), HeadH), StringAlignment.Near, StringAlignment.Center);
+                if (showM1 && ColM1 != "") Theme.Draw(g, ColM1, fHead, Theme.Muted, new Rectangle(xM1, 0, wM1, HeadH), StringAlignment.Far, StringAlignment.Center);
+                if (showM2 && ColM2 != "") Theme.Draw(g, ColM2, fHead, Theme.Muted, new Rectangle(xM2, 0, wM2, HeadH), StringAlignment.Far, StringAlignment.Center);
+                Theme.Draw(g, ColSize, fHead, Theme.Muted, new Rectangle(xSize, 0, wSize, HeadH), StringAlignment.Far, StringAlignment.Center);
+                Theme.Draw(g, ColPill, fHead, Theme.Muted, new Rectangle(xPill, 0, wPill, HeadH), StringAlignment.Center, StringAlignment.Center);
+
+                if (Items.Count == 0)
+                {
+                    Theme.Draw(g, EmptyText, Theme.F(10.5f, FontStyle.Regular), Theme.Muted, new Rectangle(0, HeadH, w, Math.Max(40, Height - HeadH)), StringAlignment.Center, StringAlignment.Center);
+                    g.ResetClip();
+                    return;
+                }
+
+                g.SetClip(new Rectangle(Theme.Px(2), HeadH, Math.Max(1, w - Theme.Px(2)), Math.Max(1, Height - HeadH - Theme.Px(3))));
+                int first = Math.Max(0, top / RowH), last = Math.Min(Items.Count - 1, (top + Height - HeadH) / RowH);
+                Font fName = Theme.F(10f, FontStyle.Bold), fSub = Theme.F(8.8f, FontStyle.Regular), fSm = Theme.F(9.2f, FontStyle.Regular);
+                for (int i = first; i <= last; i++)
+                {
+                    Row r = Items[i];
+                    int y = HeadH + i * RowH - top;
+                    Rectangle row = new Rectangle(Theme.Px(6), y + Theme.Px(2), w - Theme.Px(10), RowH - Theme.Px(4));
+                    bool sel = r == Selected;
+                    if (sel) Theme.FillRound(g, row, Theme.Px(7), Color.FromArgb(24, Theme.Accent), Color.FromArgb(50, Theme.Accent));
+                    else if (i == hoverIdx) Theme.FillRound(g, row, Theme.Px(7), Theme.Hover, null);
+                    if (!sel && i != hoverIdx) using (Pen dv = new Pen(Color.FromArgb(35, Theme.Border))) g.DrawLine(dv, Theme.Px(16), y + RowH - 1, w - Theme.Px(14), y + RowH - 1);
+                    if (sel) Theme.FillRound(g, new Rectangle(row.X + Theme.Px(2), row.Y + Theme.Px(10), Theme.Px(3), row.Height - Theme.Px(20)), 2, Theme.Accent, null);
 
                 int x = Theme.Px(14);
                 if (r.Checkable || r.Locked || r.Shield)
@@ -183,10 +192,10 @@ namespace WinFolderCleanerApp
                     x = cr.Right + Theme.Px(12);
                 }
                 int leftLimit = (showM1 && r.M1 != "" ? xM1 : (showM2 ? xM2 : xSize)) - Theme.Px(10);
-                bool hasIcon = r.Icon != 3 || (!string.IsNullOrEmpty(r.IconPath) && IconCache.Get(r.IconPath, false) != null);   // sem ícone real: sem o "selo" de letra colorida
-                int tx = x + (hasIcon ? Theme.Px(30) : Theme.Px(2));
+                bool hasIcon = r.VectorIcon > 0 || r.Icon != 3 || (!string.IsNullOrEmpty(r.IconPath) && IconCache.Get(r.IconPath, false) != null);   // sem ícone real: sem o "selo" de letra colorida
+                int tx = x + (hasIcon ? Theme.Px(32) : Theme.Px(2));
                 int tw = Math.Max(40, leftLimit - tx);
-                DrawIcon(g, r, new Rectangle(x, row.Y + (row.Height - Theme.Px(20)) / 2, Theme.Px(20), Theme.Px(20)));
+                DrawIcon(g, r, new Rectangle(x, row.Y + (row.Height - Theme.Px(22)) / 2, Theme.Px(22), Theme.Px(22)));
                 Theme.Draw(g, r.Title, fName, Theme.Text, new Rectangle(tx, row.Y + Theme.Px(7), tw, Theme.Px(20)), StringAlignment.Near, StringAlignment.Center);
                 Theme.Draw(g, r.Sub, fSub, Theme.Muted, new Rectangle(tx, row.Y + Theme.Px(27), tw, Theme.Px(19)), StringAlignment.Near, StringAlignment.Center);
 
@@ -214,12 +223,21 @@ namespace WinFolderCleanerApp
                     Theme.FillRound(g, pr, Theme.Px(12), Color.FromArgb(22, r.PillColor), Color.FromArgb(70, r.PillColor));
                     Theme.Draw(g, r.Pill, Theme.F(8.3f, FontStyle.Bold), r.PillColor, pr, StringAlignment.Center, StringAlignment.Center);
                 }
+                }
+                g.ResetClip();
             }
-            g.ResetClip();
         }
 
         static void DrawIcon(Graphics g, Row r, Rectangle rc)
         {
+            if (r.VectorIcon > 0)
+            {
+                Color ic = r.StripeColor != Color.Empty ? r.StripeColor : (r.PillColor != Theme.Muted ? r.PillColor : Theme.Accent);
+                Theme.FillRound(g, rc, Theme.Px(6), Color.FromArgb(26, ic), Color.FromArgb(60, ic));
+                int pad = Theme.Px(4);
+                Ico.Draw(g, r.VectorIcon, new Rectangle(rc.X + pad, rc.Y + pad, rc.Width - pad * 2, rc.Height - pad * 2), ic);
+                return;
+            }
             Bitmap real = null;
             if (r.Icon == 0) real = IconCache.Get(r.IconPath, true);
             else if (r.Icon == 1 || (r.Icon == 3 && r.IconPath != "")) real = IconCache.Get(r.IconPath, false);

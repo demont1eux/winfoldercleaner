@@ -15,7 +15,8 @@ namespace WinFolderCleanerApp
     {
         public const int Back = 1, Folder = 2, Sort = 3, Refresh = 4, Export = 5, Trash = 6, Chevron = 7, Shield = 8, Sparkle = 9, Enter = 10,
             Search = 11, Close = 12, External = 13, Pencil = 14, CheckAll = 15, Plus = 16, Up = 17, FolderMinus = 18, ShieldOff = 19,
-            Power = 20, Monitor = 21, Chip = 22, Activity = 23, Check = 24;
+            Power = 20, Monitor = 21, Chip = 22, Activity = 23, Check = 24,
+            Sliders = 25, Gauge = 26, History = 27, Layers = 28;
 
         static PointF[] P(params float[] v)
         {
@@ -113,6 +114,27 @@ namespace WinFolderCleanerApp
                         g.DrawLine(p, 2, 9, 6, 9); g.DrawLine(p, 2, 15, 6, 15); g.DrawLine(p, 18, 9, 22, 9); g.DrawLine(p, 18, 15, 22, 15);
                         break;
                     case Activity: g.DrawLines(p, P(22, 12, 18, 12, 15, 21, 9, 3, 6, 12, 2, 12)); break;
+                    case Sliders:
+                        g.DrawLine(p, 4, 6, 20, 6); g.DrawLine(p, 4, 12, 20, 12); g.DrawLine(p, 4, 18, 20, 18);
+                        g.FillEllipse(soft, 7, 3.5f, 5, 5); g.DrawEllipse(p, 7, 3.5f, 5, 5);
+                        g.FillEllipse(soft, 13, 9.5f, 5, 5); g.DrawEllipse(p, 13, 9.5f, 5, 5);
+                        g.FillEllipse(soft, 6, 15.5f, 5, 5); g.DrawEllipse(p, 6, 15.5f, 5, 5);
+                        break;
+                    case Gauge:
+                        g.DrawArc(p, 3, 4, 18, 18, 150, 240);
+                        g.DrawLine(p, 12, 13, 16.5f, 8.5f);
+                        g.FillEllipse(soft, 10, 11, 4, 4); g.DrawEllipse(p, 10, 11, 4, 4);
+                        break;
+                    case History:
+                        g.DrawArc(p, 4, 4, 16, 16, 45, 290);
+                        g.DrawLines(p, P(4, 4, 4, 9, 9, 9));
+                        g.DrawLines(p, P(12, 8, 12, 12.5f, 15.5f, 14.5f));
+                        break;
+                    case Layers:
+                        g.DrawPolygon(p, P(12, 3, 21, 7.5f, 12, 12, 3, 7.5f));
+                        g.DrawLines(p, P(3, 12, 12, 16.5f, 21, 12));
+                        g.DrawLines(p, P(3, 16.5f, 12, 21, 21, 16.5f));
+                        break;
                 }
             }
             g.Restore(st);

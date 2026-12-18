@@ -1,5 +1,12 @@
 ﻿# Changelog
 
+## 2.5.0
+
+- **Nova interface com barra lateral agrupada**: 12 módulos organizados em *Limpeza & Disco*, *Sistema & Saúde*, *Desempenho & Jogos* e *Registro*, cabeçalho estruturado e listas em cartões.
+- **HUD redesenhada e ultraleve**: renderização *per-pixel alpha* (`UpdateLayeredWindow`) sem bordas pretas, consumo mínimo de VRAM, atualização a 250 ms, barras de carga inline, fallback de temperatura da CPU sem administrador e exibição clara de `Temp N/D` quando indisponível.
+- **Fundo com blur (`ProgressPanel`)**: operações em andamento exibem o cartão sobre um desfoque suave da interface anterior em vez de tela opaca.
+- **Otimização expandida e ordenação padrão do maior para o menor**: barra de modos com ícones, novos ajustes seguros (aceleração do mouse off, otimização para jogos em janela, extensões de arquivos, tela de bloqueio, telemetria de digitação) e ordenação padrão por tamanho/uso decrescente.
+
 ## 2.3.0
 
 **Windows modificado (AtlasOS e similares) e versão do Windows**

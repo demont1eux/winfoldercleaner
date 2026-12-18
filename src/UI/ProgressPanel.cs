@@ -18,6 +18,7 @@ namespace WinFolderCleanerApp
         Op op; Action<Op> after;
         readonly Timer timer = new Timer();
         readonly FlatBtn btn;
+        Bitmap blurBg;
         bool done; int tick;
 
         public ProgressPanel()
@@ -48,10 +49,43 @@ namespace WinFolderCleanerApp
         public void Start(Op o, Action<Op> afterClose)
         {
             op = o; after = afterClose; done = false; tick = 0;
+            CaptureBlurBackdrop();
             if (Parent != null) SetBounds(0, 0, Parent.ClientSize.Width, Parent.ClientSize.Height);
             btn.Text = "Cancelar"; btn.Style = 0; btn.Enabled = o.Cancellable; btn.Visible = true;
             Visible = true; BringToFront(); Layout2(); Focus();
             timer.Start(); Invalidate();
+        }
+
+        void CaptureBlurBackdrop()
+        {
+            if (blurBg != null) { blurBg.Dispose(); blurBg = null; }
+            if (Parent == null) return;
+            int w = Parent.ClientSize.Width, h = Parent.ClientSize.Height;
+            if (w < 64 || h < 64) return;
+            try
+            {
+                using (Bitmap full = new Bitmap(w, h))
+                {
+                    Parent.DrawToBitmap(full, new Rectangle(0, 0, w, h));
+                    int sw = Math.Max(32, w / 10), sh = Math.Max(24, h / 10);
+                    int mw = Math.Max(64, w / 4), mh = Math.Max(48, h / 4);
+                    using (Bitmap small = new Bitmap(sw, sh))
+                    {
+                        using (Graphics gs = Graphics.FromImage(small))
+                        {
+                            gs.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            gs.DrawImage(full, new Rectangle(0, 0, sw, sh), new Rectangle(0, 0, w, h), GraphicsUnit.Pixel);
+                        }
+                        blurBg = new Bitmap(mw, mh);
+                        using (Graphics gm = Graphics.FromImage(blurBg))
+                        {
+                            gm.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            gm.DrawImage(small, new Rectangle(0, 0, mw, mh), new Rectangle(0, 0, sw, sh), GraphicsUnit.Pixel);
+                        }
+                    }
+                }
+            }
+            catch { if (blurBg != null) { blurBg.Dispose(); blurBg = null; } }
         }
 
         void Press()
@@ -64,8 +98,19 @@ namespace WinFolderCleanerApp
         void Close()
         {
             timer.Stop(); Visible = false;
+            if (blurBg != null) { blurBg.Dispose(); blurBg = null; }
             Action<Op> a = after; Op o = op; op = null; after = null;
             if (a != null) { try { a(o); } catch (Exception ex) { Crash.Report(ex); } }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                timer.Dispose();
+                if (blurBg != null) { blurBg.Dispose(); blurBg = null; }
+            }
+            base.Dispose(disposing);
         }
 
         void Tick()
@@ -108,9 +153,16 @@ namespace WinFolderCleanerApp
         protected override void OnPaint(PaintEventArgs pe)
         {
             Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            g.Clear(Theme.Bg);
+            if (blurBg != null)
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(blurBg, ClientRectangle);
+                using (SolidBrush dim = new SolidBrush(Color.FromArgb(148, 8, 10, 16))) g.FillRectangle(dim, ClientRectangle);
+            }
+            else g.Clear(Theme.Bg);
             Op o = op; if (o == null) return;
             Rectangle c = Card();
+            Theme.FillRound(g, new Rectangle(c.X - 2, c.Y + 4, c.Width + 4, c.Height + 4), Theme.Px(18), Color.FromArgb(90, 0, 0, 0), null);
             Theme.FillRound(g, c, Theme.Px(16), Theme.Panel, Theme.Border);
             int pad = Theme.Px(28), x = c.X + pad, w = c.Width - pad * 2;
             bool fail = o.Failed, cancelled = o.Cancel && done && !fail;

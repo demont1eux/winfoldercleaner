@@ -31,10 +31,52 @@ namespace WinFolderCleanerApp
         RepoReport repoRep;
         readonly List<MaintTask> maint = Maintenance.All();
         readonly FlatBtn btnMain, btnSecond, btnOpen, btnThird;
+        readonly FlatBtn[] modeBtns = new FlatBtn[6];
+        readonly Panel modeBar = new Panel();
 
-        public OptPage() : base("Otimização", "")
+        public OptPage() : base("Otimização", "Ajustes seguros, modo gamer, rede, manutenção, duplicados e drivers em um só lugar")
         {
             List.ColTitle = "ITEM"; List.ColM1 = ""; List.ColM2 = ""; List.ColSize = "VALOR"; List.ColPill = "SITUAÇÃO";
+
+            string[] modeNames = { "Ajustes", "Modo Gamer", "Rede", "Manutenção", "Duplicados", "Drivers" };
+            int[] modeIcons = { Ico.Sliders, Ico.Power, Ico.Activity, Ico.Sparkle, Ico.Folder, Ico.Layers };
+            string[] modeTips = {
+                "Ajustes seguros e reversíveis de desempenho, privacidade e interface",
+                "Feche apps pesados em segundo plano antes de jogar",
+                "Teste de velocidade, ping e estabilidade da conexão",
+                "Ferramentas oficiais de manutenção do Windows",
+                "Encontre arquivos duplicados, instaladores órfãos e analise repositórios",
+                "Auditoria de drivers e verificação de integridade (SFC / DISM)"
+            };
+            modeBar.BackColor = Theme.Panel;
+            modeBar.Paint += delegate(object s, PaintEventArgs pe)
+            {
+                using (Pen p = new Pen(Theme.Border)) pe.Graphics.DrawRectangle(p, 0, 0, modeBar.Width - 1, modeBar.Height - 1);
+            };
+            for (int i = 0; i < modeBtns.Length; i++)
+            {
+                int k = i;
+                FlatBtn b = new FlatBtn(modeNames[i], 3, modeIcons[i]);
+                b.Font = Theme.F(9.0f, FontStyle.Regular);
+                b.Height = Theme.Px(34);
+                b.Tip = modeTips[i];
+                b.Click += delegate { SetMode(k); };
+                modeBtns[i] = b;
+                modeBar.Controls.Add(b);
+            }
+            modeBar.Resize += delegate
+            {
+                int x = Theme.Px(8), y = (modeBar.Height - Theme.Px(34)) / 2, gap = Theme.Px(6);
+                foreach (FlatBtn b in modeBtns)
+                {
+                    int w = Math.Max(Theme.Px(96), b.Measure() + Theme.Px(4));
+                    b.SetBounds(x, y, w, Theme.Px(34));
+                    x += w + gap;
+                }
+            };
+            Extra = modeBar;
+            ExtraH = Theme.Px(50);
+
             btnMain = new FlatBtn("", 4, Ico.Sparkle); btnSecond = new FlatBtn("", 0, Ico.Refresh); btnThird = new FlatBtn("Configurações de rede", 0, Ico.External); btnOpen = new FlatBtn("Abrir configuração", 0, Ico.External);
             btnMain.Click += delegate { Main(); }; btnSecond.Click += delegate { Second(); };
             btnThird.Click += delegate { Third(); };
@@ -84,16 +126,21 @@ namespace WinFolderCleanerApp
             Rebuild();
         }
 
+        static int TweakIcon(string cat)
+        {
+            if (cat == "Privacidade") return Ico.Shield;
+            if (cat == "Interface") return Ico.Monitor;
+            if (cat == "Restauração") return Ico.History;
+            return Ico.Sparkle;
+        }
+
         void Rebuild()
         {
+            for (int i = 0; i < modeBtns.Length; i++) { modeBtns[i].Active = (mode == i); modeBtns[i].Invalidate(); }
             ClearChips();
-            string[] names = { "Ajustes", "Modo Gamer", "Rede", "Manutenção", "Duplicados", "Drivers" };
-            FlatBtn lastChip = null;
-            for (int i = 0; i < names.Length; i++) { int k = i; lastChip = Chip(names[i], mode == k, delegate { SetMode(k); }); }
             if (mode == 0)
             {
-                Chips.SetFlowBreak(lastChip, true);
-                ChipLabel("Mostrar:");
+                ChipLabel("Filtrar:");
                 List<string> cats = new List<string> { "Recomendados", "Todos" };
                 foreach (string c in new[] { "Desempenho", "Privacidade", "Interface", "Restauração" }) if (tweaks.Any(t => t.Category == c)) cats.Add(c);
                 foreach (string c in cats) { string cc = c; Chip(c, cat == cc, delegate { cat = cc; Rebuild(); }); }
@@ -104,19 +151,20 @@ namespace WinFolderCleanerApp
             if (mode == 0)
             {
                 WinInfo wi = WinInfo.Current();
-                Sub.Text = wi.Display + (wi.LooksModified ? "  ·  sistema modificado (" + string.Join(", ", wi.ModHints.ToArray()) + ")" : "") + "  ·  só aparecem ajustes que existem nesta versão. Tudo é reversível.";
+                Sub.Text = wi.Display + (wi.LooksModified ? "  ·  sistema modificado (" + string.Join(", ", wi.ModHints.ToArray()) + ")" : "") + "  ·  ajustes seguros e reversíveis";
                 List.EmptyText = cat == "Recomendados" ? "Os ajustes recomendados já estão aplicados." : "Nenhum ajuste nesta categoria.";
                 foreach (Tweak x in tweaks)
                 {
                     Tweak t = x; bool on = On(t); string blocked = t.BlockedReason();
                     if (cat == "Recomendados" && !(t.Recommended || blocked != null)) continue;
                     if (cat != "Recomendados" && cat != "Todos" && t.Category != cat) continue;
-                    Row r = new Row { Title = t.Title, Sub = t.Category + "  ·  " + t.Sub, Tag = t, Icon = 3, Checkable = !on && blocked == null, Checked = !on && blocked == null && marked.Contains(t.Id) };
+                    Row r = new Row { Title = t.Title, Sub = t.Category + "  ·  " + t.Sub, Tag = t, Icon = 3, VectorIcon = TweakIcon(t.Category), Checkable = !on && blocked == null, Checked = !on && blocked == null && marked.Contains(t.Id) };
                     r.Pill = blocked != null ? "Bloqueado" : (on ? "Já aplicado" : (t.Recommended ? "Recomendado" : (t.IsRestore ? "Restaurar" : "Opcional")));
                     r.PillColor = blocked != null ? Theme.Amber : (on ? Theme.Green : (t.Recommended ? Theme.Blue : Theme.Muted));
                     r.DetailFn = delegate
                     {
                         Detail d = D(t.Title, t.Changes);
+                        d.Pill = r.Pill; d.PillColor = r.PillColor;
                         d.Advice = (blocked != null ? "BLOQUEADO: " + blocked + "\n\n" : "") + "O que muda: " + t.Changes +
                             (t.Benefits != "" ? "\n\nO que você ganha: " + t.Benefits : "") +
                             (t.Risks != "" ? "\n\nRisco: " + t.Risks : "") +
@@ -150,7 +198,7 @@ namespace WinFolderCleanerApp
                 {
                     MaintTask t = x;
                     if (t.Id == "sfc" || t.Id == "dism" || t.Id == "sfc_verify" || t.Id == "dism_check" || t.Id == "chkdsk_scan" || t.Id == "driver_backup") continue;   // ficam em "Drivers & Integridade"
-                    Row r = new Row { Title = t.Title, Sub = t.Sub, Tag = t, Icon = 3, SizeText = t.Time, Pill = t.Admin ? "Pede admin" : "Sem admin", PillColor = t.Admin ? Theme.Amber : Theme.Green, StripeColor = t.Admin ? Theme.Amber : Theme.Green };
+                    Row r = new Row { Title = t.Title, Sub = t.Sub, Tag = t, Icon = 3, VectorIcon = t.Admin ? Ico.Shield : Ico.Sliders, SizeText = t.Time, Pill = t.Admin ? "Pede admin" : "Sem admin", PillColor = t.Admin ? Theme.Amber : Theme.Green, StripeColor = t.Admin ? Theme.Amber : Theme.Green };
                     r.DetailFn = delegate { return D(t.Title, t.Advice + (t.Admin ? "\n\nO Windows vai mostrar o aviso de permissão de administrador. Se você negar, nada é feito." : "")); };
                     rows.Add(r);
                 }
@@ -164,14 +212,14 @@ namespace WinFolderCleanerApp
                 {
                     MaintTask t = x;
                     if (t.Id != "sfc_verify" && t.Id != "dism_check" && t.Id != "chkdsk_scan" && t.Id != "driver_backup" && t.Id != "sfc" && t.Id != "dism") continue;
-                    Row r = new Row { Title = t.Title, Sub = "Integridade  ·  " + t.Sub, Tag = t, Icon = 3, SizeText = t.Time, Pill = "Executar", PillColor = Theme.Blue };
+                    Row r = new Row { Title = t.Title, Sub = "Integridade  ·  " + t.Sub, Tag = t, Icon = 3, VectorIcon = Ico.Shield, SizeText = t.Time, Pill = "Executar", PillColor = Theme.Blue };
                     r.DetailFn = delegate { return D(t.Title, t.Advice + "\n\nO Windows vai mostrar o aviso de permissão de administrador. Se você negar, nada é feito."); };
                     rows.Add(r);
                 }
                 foreach (DriverItem x in drivers)
                 {
                     DriverItem d = x;
-                    Row r = new Row { Title = d.Device, Sub = d.Class + "  ·  " + d.Maker + (d.Date != DateTime.MinValue ? "  ·  " + d.Date.ToString("dd/MM/yyyy") : ""), Tag = d, Icon = 3, SizeText = d.Version, Pill = d.Status };
+                    Row r = new Row { Title = d.Device, Sub = d.Class + "  ·  " + d.Maker + (d.Date != DateTime.MinValue ? "  ·  " + d.Date.ToString("dd/MM/yyyy") : ""), Tag = d, Icon = 3, VectorIcon = Ico.Layers, SizeText = d.Version, Pill = d.Status };
                     r.PillColor = d.Status == "OK" ? Theme.Green : (d.Status == "Antigo" ? Theme.Amber : Theme.Red);
                     r.DetailFn = delegate
                     {
@@ -245,7 +293,7 @@ namespace WinFolderCleanerApp
                 foreach (Info2 x in netSpeed.Concat(netStab))
                 {
                     Info2 i = x;
-                    Row r = new Row { Title = i.Title, Sub = i.Sub, Tag = i, Icon = 3, SizeText = i.Value, Pill = i.Pill, PillColor = i.Warn ? Theme.Amber : Theme.Green };
+                    Row r = new Row { Title = i.Title, Sub = i.Sub, Tag = i, Icon = 3, VectorIcon = Ico.Activity, SizeText = i.Value, Pill = i.Pill, PillColor = i.Warn ? Theme.Amber : Theme.Green };
                     r.DetailFn = delegate { return D(i.Title, i.Advice); };
                     rows.Add(r);
                 }
@@ -263,41 +311,43 @@ namespace WinFolderCleanerApp
             btnSecond.Visible = true; btnThird.Visible = false;
             if (mode == 0)
             {
-                btnMain.Text = "Aplicar marcados (" + marked.Count + ")"; btnMain.Enabled = !busy && marked.Count > 0;
-                btnSecond.Text = "Desfazer ajustes"; btnSecond.Enabled = !busy && Optimizer.CanUndo;
-                btnThird.Text = "Criar Ponto de Restauração"; btnThird.Visible = true; btnThird.Enabled = !busy;
+                btnMain.Text = "Aplicar marcados (" + marked.Count + ")"; btnMain.BtnIcon = Ico.Sparkle; btnMain.Style = 4; btnMain.Enabled = !busy && marked.Count > 0;
+                btnSecond.Text = "Desfazer ajustes"; btnSecond.BtnIcon = Ico.Back; btnSecond.Enabled = !busy && Optimizer.CanUndo;
+                btnThird.Text = "Criar Ponto de Restauração"; btnThird.BtnIcon = Ico.Shield; btnThird.Visible = true; btnThird.Enabled = !busy;
             }
             else if (mode == 1)
             {
-                btnMain.Text = "Fechar marcados"; btnMain.Enabled = !busy && apps.Any(a => a.Checked);
-                btnSecond.Text = "Reabrir fechados (" + GameMode.ClosedCount + ")"; btnSecond.Enabled = !busy && GameMode.ClosedCount > 0;
-                btnThird.Text = "HUD Sobreposição & FPS"; btnThird.Visible = true; btnThird.Enabled = !busy;
+                btnMain.Text = "Fechar marcados"; btnMain.BtnIcon = Ico.Power; btnMain.Style = 2; btnMain.Enabled = !busy && apps.Any(a => a.Checked);
+                btnSecond.Text = "Reabrir fechados (" + GameMode.ClosedCount + ")"; btnSecond.BtnIcon = Ico.Refresh; btnSecond.Enabled = !busy && GameMode.ClosedCount > 0;
+                btnThird.Text = "Abrir configurações da HUD"; btnThird.BtnIcon = Ico.Monitor; btnThird.Visible = true; btnThird.Enabled = !busy;
             }
             else if (mode == 2)
             {
-                btnMain.Text = "Teste de velocidade"; btnMain.Enabled = !busy;
-                btnSecond.Text = "Testar estabilidade (ping e DNS)"; btnSecond.Enabled = !busy;
-                btnThird.Text = "Configurações de rede"; btnThird.Visible = true; btnThird.Enabled = true;
+                btnMain.Text = "Teste de velocidade"; btnMain.BtnIcon = Ico.Activity; btnMain.Style = 1; btnMain.Enabled = !busy;
+                btnSecond.Text = "Testar estabilidade (ping e DNS)"; btnSecond.BtnIcon = Ico.Refresh; btnSecond.Enabled = !busy;
+                btnThird.Text = "Configurações de rede"; btnThird.BtnIcon = Ico.External; btnThird.Visible = true; btnThird.Enabled = true;
             }
             else if (mode == 3)
             {
-                btnMain.Text = "Executar"; btnMain.Enabled = !busy && List.Selected != null && List.Selected.Tag is MaintTask;
+                btnMain.Text = "Executar ferramenta"; btnMain.BtnIcon = Ico.Sparkle; btnMain.Style = 1; btnMain.Enabled = !busy && List.Selected != null && List.Selected.Tag is MaintTask;
                 btnSecond.Visible = false;
             }
             else if (mode == 5)
             {
                 bool selM = List.Selected != null && List.Selected.Tag is MaintTask;
-                btnMain.Text = selM ? "Executar" : "Analisar drivers"; btnMain.Enabled = !busy;
-                btnSecond.Text = "Windows Update (drivers)"; btnSecond.Enabled = true;
-                btnThird.Text = "Gerenciador de dispositivos"; btnThird.Visible = true; btnThird.Enabled = true;
+                btnMain.Text = selM ? "Executar verificação" : "Analisar drivers"; btnMain.BtnIcon = selM ? Ico.Shield : Ico.Layers; btnMain.Style = 1; btnMain.Enabled = !busy;
+                btnSecond.Text = "Windows Update (drivers)"; btnSecond.BtnIcon = Ico.External; btnSecond.Enabled = true;
+                btnThird.Text = "Gerenciador de dispositivos"; btnThird.BtnIcon = Ico.Sliders; btnThird.Visible = true; btnThird.Enabled = true;
             }
             else
             {
                 btnMain.Text = markedDup.Count > 0 ? "Mover marcados p/ Lixeira (" + markedDup.Count + ")" : "Buscar duplicados em pasta";
+                btnMain.BtnIcon = markedDup.Count > 0 ? Ico.Trash : Ico.Search;
+                btnMain.Style = markedDup.Count > 0 ? 2 : 1;
                 btnMain.Enabled = !busy;
-                btnSecond.Text = "Buscar instaladores/órfãos"; btnSecond.Enabled = !busy;
+                btnSecond.Text = "Buscar instaladores/órfãos"; btnSecond.BtnIcon = Ico.Folder; btnSecond.Enabled = !busy;
                 btnThird.Text = (repoRep != null && repoRep.Ok && List.Selected != null && object.Equals(List.Selected.Tag, "add_kb")) ? "Adicionar regra ao KB" : "Analisar repositório GitHub";
-                btnThird.Visible = true; btnThird.Enabled = !busy;
+                btnThird.BtnIcon = Ico.External; btnThird.Visible = true; btnThird.Enabled = !busy;
             }
             Info2 sel = List.Selected != null ? List.Selected.Tag as Info2 : null;
             btnOpen.Visible = sel != null && sel.Link != "";
@@ -378,9 +428,10 @@ namespace WinFolderCleanerApp
             {
                 List<string> paths = markedDup.ToList();
                 if (MessageBox.Show(this, "Mover " + paths.Count + " arquivo(s) selecionado(s) para a Lixeira?", "Confirmar Lixeira", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-                int ok = 0, fail = 0;
+                int ok = 0, fail = 0, blocked = 0;
                 foreach (string p in paths)
                 {
+                    if (Protect.Has(p) || Guard.IsSystem(p) || Guard.IsRoot(p)) { blocked++; continue; }
                     if (Recycle.Trash(p) == null) { ok++; markedDup.Remove(p); } else fail++;
                 }
                 dupGroups.ForEach(g => g.Files.RemoveAll(f => !File.Exists(f.Path)));
@@ -388,7 +439,7 @@ namespace WinFolderCleanerApp
                 orphanItems.RemoveAll(o => !File.Exists(o.Path));
                 HistoryLog.Add("Limpeza", "Remover duplicados/órfãos", ok + " arquivo(s)", fail == 0 ? "Sucesso" : "Parcial", paths.Count + " itens", "Movidos para Lixeira (" + ok + ")", true, "", "recycle_bin");
                 Rebuild();
-                Info(this, ok + " arquivo(s) movido(s) para a Lixeira." + (fail > 0 ? " (" + fail + " falharam)" : ""));
+                Info(this, ok + " arquivo(s) movido(s) para a Lixeira." + (blocked > 0 ? " (" + blocked + " protegido(s) pulado(s))" : "") + (fail > 0 ? " (" + fail + " falharam)" : ""));
                 return;
             }
             using (FolderBrowserDialog fbd = new FolderBrowserDialog())
