@@ -25,6 +25,13 @@ namespace WinFolderCleanerApp
         readonly Dictionary<string, bool> applied = new Dictionary<string, bool>();
         readonly HashSet<string> marked = new HashSet<string>();
         List<RunningApp> apps = new List<RunningApp>();
+        List<GameMode.DetectedGame> detectedGames = new List<GameMode.DetectedGame>();
+        List<GameMode.GameProfile> gameProfiles = new List<GameMode.GameProfile>();
+        List<GameMode.GameSession> gameSessions = new List<GameMode.GameSession>();
+        GameMode.GameSession activeSession;
+        DateTime activeSessionStart;
+        int sessionSamples; double sessionCpuSum;
+        readonly System.Windows.Forms.Timer sessionTimer = new System.Windows.Forms.Timer { Interval = 2000 };
         List<Info2> netSpeed = new List<Info2>(), netStab = new List<Info2>(), diag = new List<Info2>();
         List<DupGroup> dupGroups = new List<DupGroup>();
         List<OrphanItem> orphanItems = new List<OrphanItem>();
@@ -48,7 +55,7 @@ namespace WinFolderCleanerApp
                 "Encontre arquivos duplicados, instaladores órfãos e analise repositórios",
                 "Auditoria de drivers e verificação de integridade (SFC / DISM)"
             };
-            modeBar.BackColor = Theme.Panel;
+            modeBar.BackColor = Theme.Panel; modeBar.Tag = "panel";
             modeBar.Paint += delegate(object s, PaintEventArgs pe)
             {
                 using (Pen p = new Pen(Theme.Border)) pe.Graphics.DrawRectangle(p, 0, 0, modeBar.Width - 1, modeBar.Height - 1);
@@ -91,6 +98,7 @@ namespace WinFolderCleanerApp
                 OrphanItem oi = r.Tag as OrphanItem; if (oi != null) { if (r.Checked) markedDup.Add(oi.Path); else markedDup.Remove(oi.Path); }
                 UpdateBtns();
             };
+            sessionTimer.Tick += delegate { SampleActiveSession(); };
         }
         readonly HashSet<string> markedDup = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -122,8 +130,38 @@ namespace WinFolderCleanerApp
         {
             if (busy) return;
             mode = m;
-            if (m == 1) apps = GameMode.Running();
+            if (m == 1) RefreshGameModeData();
             Rebuild();
+        }
+
+        void RefreshGameModeData()
+        {
+            apps = GameMode.Running();
+            detectedGames = GameMode.DetectRunningGames();
+            gameProfiles = GameMode.LoadProfiles();
+            gameSessions = GameMode.LoadSessions();
+        }
+
+        void SampleActiveSession()
+        {
+            if (activeSession == null) { sessionTimer.Stop(); return; }
+            Work.Run(delegate
+            {
+                HwSnapshot hw = HwMonitor.Capture(false);
+                Work.Post(this, delegate
+                {
+                    if (activeSession == null) return;
+                    sessionSamples++;
+                    sessionCpuSum += hw.CpuUsagePct;
+                    activeSession.AvgCpuPct = Math.Round(sessionCpuSum / sessionSamples, 1);
+                    if (hw.CpuTempC.HasValue && hw.CpuTempC.Value > activeSession.PeakCpuTempC) activeSession.PeakCpuTempC = hw.CpuTempC.Value;
+                    if (hw.GpuTempC.HasValue && hw.GpuTempC.Value > activeSession.PeakGpuTempC) activeSession.PeakGpuTempC = hw.GpuTempC.Value;
+                    if (hw.RamUsagePct > activeSession.PeakRamPct) activeSession.PeakRamPct = (int)Math.Round(hw.RamUsagePct);
+                    if (hw.VramUsedBytes > activeSession.PeakVramBytes) activeSession.PeakVramBytes = hw.VramUsedBytes;
+                    activeSession.DurationSec = Math.Max(1, (int)(DateTime.Now - activeSessionStart).TotalSeconds);
+                    if (mode == 1 && Visible) UpdateBtns();
+                });
+            });
         }
 
         static int TweakIcon(string cat)
@@ -179,14 +217,74 @@ namespace WinFolderCleanerApp
                 HwSnapshot hw = HwMonitor.Capture(false);
                 Sub.Text = "Modo Gamer · RAM: " + hw.RamUsagePct + "% (" + Fmt.Size(hw.RamUsedBytes) + ") · CPU: " + hw.CpuUsagePct + "%" +
                     (hw.CpuTempC.HasValue ? " · Temp: " + hw.CpuTempC.Value + " °C" : "") +
-                    " · HUD: " + (HudHost.IsRunning() ? "Ligado" : "Desligado");
-                List.EmptyText = "Nenhum app opcional aberto. Use o botão 'HUD Sobreposição & FPS' para ativar o overlay.";
+                    (activeSession != null ? " · Gravando sessão: " + activeSession.GameName + " (" + activeSession.DurationSec + "s)" : " · Jogos detectados: " + detectedGames.Count);
+                List.EmptyText = "Nenhum jogo ou app opcional detectado agora. Clique em 'Detectar jogos / atualizar'.";
+
+                foreach (GameMode.DetectedGame g in detectedGames)
+                {
+                    GameMode.DetectedGame dg = g;
+                    rows.Add(new Row
+                    {
+                        Title = "[Jogo detectado] " + dg.Name,
+                        Sub = dg.Exe + ".exe  ·  " + (dg.HasProfile ? "Perfil salvo" : "Sem perfil ainda"),
+                        Tag = dg,
+                        Icon = 3,
+                        IconPath = dg.Path,
+                        SizeText = Fmt.Size(dg.VramBytes),
+                        Pill = dg.HasProfile ? "Perfil OK" : "Em execução",
+                        PillColor = dg.HasProfile ? Theme.Green : Theme.Accent,
+                        StripeColor = Theme.Accent,
+                        DetailFn = delegate { return D(dg.Name, "Executável: " + dg.Exe + ".exe\nVRAM em uso: " + Fmt.Size(dg.VramBytes) + "\n\nUse os botões abaixo para salvar um perfil individual ou iniciar o monitoramento de sessão."); }
+                    });
+                }
+
+                foreach (GameMode.GameProfile gp in gameProfiles)
+                {
+                    GameMode.GameProfile p = gp;
+                    rows.Add(new Row
+                    {
+                        Title = "[Perfil] " + p.Name,
+                        Sub = p.Exe + ".exe · HUD: " + p.HudPreset + (p.CloseBgApps ? " · Fecha apps" : "") + (p.HighPerfPower ? " · Alto desempenho" : ""),
+                        Tag = p,
+                        Icon = 3,
+                        VectorIcon = Ico.Power,
+                        SizeText = p.TargetFps > 0 ? p.TargetFps + " FPS" : "Livre",
+                        Pill = "Perfil",
+                        PillColor = Theme.Purple,
+                        DetailFn = delegate { return D("Perfil: " + p.Name, "Exe: " + p.Exe + ".exe\nPreset HUD: " + p.HudPreset + "\nFechar apps em segundo plano: " + (p.CloseBgApps ? "Sim" : "Não") + "\nPlano Alto Desempenho: " + (p.HighPerfPower ? "Sim" : "Não")); }
+                    });
+                }
+
                 foreach (RunningApp x in apps)
                 {
                     RunningApp a = x;
                     Row r = new Row { Title = a.Info.Title, Sub = a.Info.Note, Tag = a, Icon = 3, IconPath = a.Path, Checkable = true, Checked = a.Checked, SizeText = Fmt.Size(a.Mem), Pill = "Aberto", PillColor = Theme.Blue, StripeColor = Theme.Blue };
                     r.DetailFn = delegate { return D(a.Info.Title, a.Info.Note + (a.Info.Force ? "\n\nÉ encerrado se não fechar sozinho." : "\n\nSó recebe o pedido para fechar. Se continuar aberto, feche você mesmo.")); };
                     rows.Add(r);
+                }
+
+                foreach (GameMode.GameSession gs in gameSessions.Take(10))
+                {
+                    GameMode.GameSession s = gs;
+                    rows.Add(new Row
+                    {
+                        Title = "[Sessão] " + s.GameName,
+                        Sub = s.StartedAt + " · Duração: " + s.DurationSec + "s · CPU média: " + s.AvgCpuPct + "%",
+                        Tag = s,
+                        Icon = 3,
+                        VectorIcon = Ico.History,
+                        SizeText = s.PeakGpuTempC > 0 ? s.PeakGpuTempC.ToString("0") + " °C" : s.PeakRamPct + "% RAM",
+                        Pill = "Registrada",
+                        PillColor = Theme.Green,
+                        DetailFn = delegate
+                        {
+                            return D("Sessão: " + s.GameName,
+                                "Início: " + s.StartedAt + "\nDuração: " + s.DurationSec + " s\nCPU média: " + s.AvgCpuPct + "%\n" +
+                                "Pico Temp CPU: " + (s.PeakCpuTempC > 0 ? s.PeakCpuTempC + " °C" : "N/D") + "\n" +
+                                "Pico Temp GPU: " + (s.PeakGpuTempC > 0 ? s.PeakGpuTempC + " °C" : "N/D") + "\n" +
+                                "Pico RAM: " + s.PeakRamPct + "%\nPico VRAM: " + Fmt.Size(s.PeakVramBytes));
+                        }
+                    });
                 }
             }
             else if (mode == 3)
@@ -317,8 +415,22 @@ namespace WinFolderCleanerApp
             }
             else if (mode == 1)
             {
-                btnMain.Text = "Fechar marcados"; btnMain.BtnIcon = Ico.Power; btnMain.Style = 2; btnMain.Enabled = !busy && apps.Any(a => a.Checked);
-                btnSecond.Text = "Reabrir fechados (" + GameMode.ClosedCount + ")"; btnSecond.BtnIcon = Ico.Refresh; btnSecond.Enabled = !busy && GameMode.ClosedCount > 0;
+                object selTag = List.Selected != null ? List.Selected.Tag : null;
+                if (activeSession != null)
+                {
+                    btnMain.Text = "Encerrar sessão (" + activeSession.DurationSec + "s)"; btnMain.BtnIcon = Ico.Power; btnMain.Style = 2; btnMain.Enabled = true;
+                }
+                else if (selTag is GameMode.DetectedGame || selTag is GameMode.GameProfile)
+                {
+                    btnMain.Text = "Iniciar sessão monitorada"; btnMain.BtnIcon = Ico.Activity; btnMain.Style = 4; btnMain.Enabled = true;
+                }
+                else
+                {
+                    btnMain.Text = "Fechar apps marcados"; btnMain.BtnIcon = Ico.Power; btnMain.Style = 2; btnMain.Enabled = !busy && apps.Any(a => a.Checked);
+                }
+                btnSecond.Text = selTag is GameMode.DetectedGame ? "Salvar perfil do jogo" : (GameMode.ClosedCount > 0 ? "Reabrir fechados (" + GameMode.ClosedCount + ")" : "Detectar jogos / atualizar");
+                btnSecond.BtnIcon = selTag is GameMode.DetectedGame ? Ico.Plus : Ico.Refresh;
+                btnSecond.Enabled = !busy;
                 btnThird.Text = "Abrir configurações da HUD"; btnThird.BtnIcon = Ico.Monitor; btnThird.Visible = true; btnThird.Enabled = !busy;
             }
             else if (mode == 2)
@@ -367,6 +479,30 @@ namespace WinFolderCleanerApp
             }
             else if (mode == 1)
             {
+                if (activeSession != null)
+                {
+                    sessionTimer.Stop();
+                    GameMode.RecordSession(activeSession);
+                    GameMode.GameSession done = activeSession;
+                    activeSession = null;
+                    RefreshGameModeData();
+                    Rebuild();
+                    Info(this, "Sessão '" + done.GameName + "' salva (" + done.DurationSec + "s, CPU média " + done.AvgCpuPct + "%).");
+                    return;
+                }
+                object selTag = List.Selected != null ? List.Selected.Tag : null;
+                if (selTag is GameMode.DetectedGame || selTag is GameMode.GameProfile)
+                {
+                    string gName = selTag is GameMode.DetectedGame ? ((GameMode.DetectedGame)selTag).Name : ((GameMode.GameProfile)selTag).Name;
+                    string gExe = selTag is GameMode.DetectedGame ? ((GameMode.DetectedGame)selTag).Exe : ((GameMode.GameProfile)selTag).Exe;
+                    activeSession = new GameMode.GameSession { GameName = gName, Exe = gExe, StartedAt = DateTime.Now.ToString("dd/MM HH:mm") };
+                    activeSessionStart = DateTime.Now;
+                    sessionSamples = 0; sessionCpuSum = 0;
+                    sessionTimer.Start();
+                    SampleActiveSession();
+                    Rebuild();
+                    return;
+                }
                 List<RunningApp> todo = apps.Where(a => a.Checked).ToList();
                 if (MessageBox.Show(this, "Fechar estes apps?\n\n•  " + string.Join("\n•  ", todo.Select(a => a.Info.Title).ToArray()) + "\n\nSalve seu trabalho antes.", "Modo jogo", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
                 RunOp(new Op { Title = "Fechando apps para jogar", Step = "Pedindo para " + todo.Count + " app(s) fecharem...", Indeterminate = true, ShowStats = false },
@@ -386,7 +522,25 @@ namespace WinFolderCleanerApp
         void Second()
         {
             if (mode == 0) { string err = Optimizer.Undo(); Load(); Info(this, err ?? "Configurações anteriores restauradas."); }
-            else if (mode == 1) { List<string> f = GameMode.Reopen(); apps = GameMode.Running(); Rebuild(); if (f.Count > 0) Info(this, "Abra manualmente:\n" + string.Join("\n", f.ToArray())); }
+            else if (mode == 1)
+            {
+                GameMode.DetectedGame dg = List.Selected != null ? List.Selected.Tag as GameMode.DetectedGame : null;
+                if (dg != null)
+                {
+                    GameMode.SaveProfile(new GameMode.GameProfile { Name = dg.Name, Exe = dg.Exe, CloseBgApps = true, HighPerfPower = true, HudPreset = "Completa" });
+                    RefreshGameModeData(); Rebuild();
+                    Info(this, "Perfil salvo para " + dg.Name + " (" + dg.Exe + ".exe).");
+                }
+                else if (GameMode.ClosedCount > 0)
+                {
+                    List<string> f = GameMode.Reopen(); RefreshGameModeData(); Rebuild();
+                    if (f.Count > 0) Info(this, "Abra manualmente:\n" + string.Join("\n", f.ToArray()));
+                }
+                else
+                {
+                    RefreshGameModeData(); Rebuild();
+                }
+            }
             else if (mode == 2) RunStability();
             else if (mode == 5) Open("ms-settings:windowsupdate-optionalupdates");
             else RunOrphans();

@@ -50,7 +50,8 @@ namespace WinFolderCleanerApp
                 }
             };
 
-            Panel bar = new Panel(); bar.BackColor = Theme.Panel; BottomCtl = bar; BottomH = Theme.Px(52);
+            Panel bar = new Panel(); bar.BackColor = Theme.Panel; bar.Tag = "panel"; BottomCtl = bar; BottomH = Theme.Px(52);
+            selInfo.Tag = "muted";
             bar.Paint += delegate(object s, PaintEventArgs pe)
             {
                 using (Pen p = new Pen(Theme.Border)) pe.Graphics.DrawRectangle(p, 0, 0, bar.Width - 1, bar.Height - 1);

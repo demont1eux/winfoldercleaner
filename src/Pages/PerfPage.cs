@@ -17,6 +17,8 @@ namespace WinFolderCleanerApp
         readonly Panel chartHost = new Panel();
         readonly SparkChart cpuChart = new SparkChart { Title = "CPU (%)", LineColor = Theme.Accent, MaxValue = 100 };
         readonly SparkChart ramChart = new SparkChart { Title = "Memória RAM (%)", LineColor = Theme.Green, MaxValue = 100 };
+        readonly Panel histHost = new Panel();
+        readonly SparkChart histChart = new SparkChart { Title = "Evolução de Benchmarks", LineColor = Theme.Blue };
         readonly FlatBtn btnRun, btnRefresh;
         HwSnapshot lastSnap;
 
@@ -40,6 +42,9 @@ namespace WinFolderCleanerApp
             chartHost.Controls.Add(cpuChart);
             chartHost.Controls.Add(ramChart);
             chartHost.Resize += delegate { LayoutCharts(); };
+            histHost.BackColor = Theme.Bg;
+            histHost.Controls.Add(histChart);
+            histHost.Resize += delegate { histChart.SetBounds(0, 0, histHost.Width, histHost.Height); };
             Extra = chartHost;
             ExtraH = Theme.Px(122);
 
@@ -67,10 +72,12 @@ namespace WinFolderCleanerApp
             if (busy) return;
             mode = m;
             if (m == 0 && Visible) liveTimer.Start(); else liveTimer.Stop();
-            Extra = (m == 0) ? chartHost : null;
-            ExtraH = (m == 0) ? Theme.Px(122) : 0;
+            Extra = (m == 0) ? (Control)chartHost : (m == 2 ? (Control)histHost : null);
+            ExtraH = (m == 0 || m == 2) ? Theme.Px(122) : 0;
             chartHost.Visible = (m == 0);
-            if (Extra == null && chartHost.Parent == this) Controls.Remove(chartHost);
+            histHost.Visible = (m == 2);
+            if (Extra != chartHost && chartHost.Parent == this) Controls.Remove(chartHost);
+            if (Extra != histHost && histHost.Parent == this) Controls.Remove(histHost);
             Rebuild();
         }
 
@@ -119,6 +126,7 @@ namespace WinFolderCleanerApp
 
             if (mode == 0)
             {
+                List.ColM1 = "";
                 Sub.Text = "Leitura nativa em tempo real. Sensores não expostos pelo BIOS são indicados claramente.";
                 if (lastSnap != null)
                 {
@@ -160,6 +168,7 @@ namespace WinFolderCleanerApp
             }
             else if (mode == 1)
             {
+                List.ColM1 = "";
                 Sub.Text = "Benchmarks medem velocidade; Testes de Estabilidade validam operação contínua com rampa gradual e corte em 90 °C.";
                 rows.Add(MakeBenchRow("cpu_bench", "[Benchmark] CPU Single-Core + Multi-Core", "Carga matemática real (crivo de primos + FPU) em 1 thread e todos os núcleos", intensity == BenchIntensity.Prolongado ? "~30 s" : (intensity == BenchIntensity.Intermediario ? "~16 s" : "~8 s"), "Desempenho", Theme.Blue));
                 rows.Add(MakeBenchRow("gpu_bench", "[Benchmark] GPU Renderização 3D (OpenGL)", "Mede FPS real em cena 3D acelerada por hardware", intensity == BenchIntensity.Prolongado ? "~20 s" : (intensity == BenchIntensity.Intermediario ? "~12 s" : "~6 s"), "Desempenho", Theme.Blue));
@@ -171,20 +180,45 @@ namespace WinFolderCleanerApp
             }
             else
             {
-                Sub.Text = "Histórico salvo dos seus benchmarks e testes de estabilidade.";
+                List.ColM1 = "VARIAÇÃO";
+                Sub.Text = "Histórico salvo com comparação automática e variação percentual entre execuções.";
                 List<BenchmarkResult> hist = Benchmark.History();
                 if (hist.Count == 0) List.EmptyText = "Nenhum benchmark executado ainda.";
-                foreach (BenchmarkResult h in hist)
+                var chartPts = hist.Where(x => x.Score > 0).Reverse().Select(x => x.Score).ToList();
+                histChart.Title = "Evolução de Pontuações (" + chartPts.Count + " execuções)";
+                histChart.RightText = chartPts.Count > 0 ? chartPts.Last().ToString("0.##") : "";
+                histChart.SetData(chartPts);
+
+                for (int i = 0; i < hist.Count; i++)
                 {
-                    BenchmarkResult item = h;
+                    BenchmarkResult item = hist[i];
+                    BenchmarkResult prev = null;
+                    for (int j = i + 1; j < hist.Count; j++)
+                        if (hist[j].Kind == item.Kind && hist[j].IsStabilityTest == item.IsStabilityTest && hist[j].Score > 0) { prev = hist[j]; break; }
+
+                    string deltaTxt = "—";
+                    Color deltaCol = Theme.Muted;
+                    string cmpNote = "Primeira execução registrada para este teste.";
+                    if (prev != null && item.Score > 0 && prev.Score > 0)
+                    {
+                        double pct = ((item.Score - prev.Score) / prev.Score) * 100.0;
+                        deltaTxt = (pct >= 0 ? "+" : "") + pct.ToString("0.0") + "%";
+                        deltaCol = pct > 1.0 ? Theme.Green : (pct < -1.0 ? Theme.Red : Theme.Muted);
+                        cmpNote = "Anterior (" + prev.Timestamp + "): " + prev.Score.ToString("0.##") + " " + prev.Unit + "\nVariação: " + deltaTxt;
+                    }
+
                     Row r = new Row
                     {
                         Title = (item.IsStabilityTest ? "[Estabilidade] " : "[Bench] ") + item.Kind + " · " + item.Summary,
                         Sub = item.Timestamp + " (" + item.Intensity + ") — " + item.Detail.Replace("\n", " · "),
+                        M1 = deltaTxt,
+                        M1Color = deltaCol,
                         SizeText = item.Score > 0 ? item.Score.ToString("0.##") + " " + item.Unit : (item.SafetyAborted ? "Abortado" : "0"),
                         Pill = item.SafetyAborted ? "Corte térmico" : (item.ErrorsDetected > 0 ? item.ErrorsDetected + " erros" : item.Kind),
                         PillColor = (item.SafetyAborted || item.ErrorsDetected > 0) ? Theme.Red : (item.IsStabilityTest ? Theme.Amber : Theme.Blue),
-                        DetailFn = delegate { return D(item.Kind + " (" + item.Timestamp + ")", item.Summary + "\n\n" + item.Detail); }
+                        VectorIcon = item.IsStabilityTest ? Ico.Shield : Ico.Activity,
+                        Icon = 3,
+                        DetailFn = delegate { return D(item.Kind + " (" + item.Timestamp + ")", item.Summary + "\n\n" + cmpNote + "\n\n" + item.Detail); }
                     };
                     rows.Add(r);
                 }

@@ -67,22 +67,34 @@ namespace WinFolderCleanerApp
                 using (Bitmap full = new Bitmap(w, h))
                 {
                     Parent.DrawToBitmap(full, new Rectangle(0, 0, w, h));
-                    int sw = Math.Max(32, w / 10), sh = Math.Max(24, h / 10);
-                    int mw = Math.Max(64, w / 4), mh = Math.Max(48, h / 4);
-                    using (Bitmap small = new Bitmap(sw, sh))
+                    int sw = Math.Max(48, w / 4), sh = Math.Max(36, h / 4);
+                    Bitmap cur = new Bitmap(sw, sh);
+                    using (Graphics gs = Graphics.FromImage(cur))
                     {
-                        using (Graphics gs = Graphics.FromImage(small))
-                        {
-                            gs.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                            gs.DrawImage(full, new Rectangle(0, 0, sw, sh), new Rectangle(0, 0, w, h), GraphicsUnit.Pixel);
-                        }
-                        blurBg = new Bitmap(mw, mh);
-                        using (Graphics gm = Graphics.FromImage(blurBg))
-                        {
-                            gm.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                            gm.DrawImage(small, new Rectangle(0, 0, mw, mh), new Rectangle(0, 0, sw, sh), GraphicsUnit.Pixel);
-                        }
+                        gs.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        gs.DrawImage(full, new Rectangle(0, 0, sw, sh), new Rectangle(0, 0, w, h), GraphicsUnit.Pixel);
                     }
+                    // Blur multi-passagem suave (downscale progressivo + upscale bicúbico) sem aspecto pixelado
+                    int[] steps = { 2, 2 };
+                    foreach (int div in steps)
+                    {
+                        int nw = Math.Max(24, cur.Width / div), nh = Math.Max(18, cur.Height / div);
+                        Bitmap next = new Bitmap(nw, nh);
+                        using (Graphics gn = Graphics.FromImage(next))
+                        {
+                            gn.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            gn.DrawImage(cur, new Rectangle(0, 0, nw, nh));
+                        }
+                        cur.Dispose();
+                        cur = next;
+                    }
+                    blurBg = new Bitmap(sw, sh);
+                    using (Graphics gm = Graphics.FromImage(blurBg))
+                    {
+                        gm.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        gm.DrawImage(cur, new Rectangle(0, 0, sw, sh));
+                    }
+                    cur.Dispose();
                 }
             }
             catch { if (blurBg != null) { blurBg.Dispose(); blurBg = null; } }
@@ -157,12 +169,13 @@ namespace WinFolderCleanerApp
             {
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.DrawImage(blurBg, ClientRectangle);
-                using (SolidBrush dim = new SolidBrush(Color.FromArgb(148, 8, 10, 16))) g.FillRectangle(dim, ClientRectangle);
+                Color veil = Theme.IsLight ? Color.FromArgb(140, 241, 245, 249) : Color.FromArgb(156, 6, 8, 12);
+                using (SolidBrush dim = new SolidBrush(veil)) g.FillRectangle(dim, ClientRectangle);
             }
             else g.Clear(Theme.Bg);
             Op o = op; if (o == null) return;
             Rectangle c = Card();
-            Theme.FillRound(g, new Rectangle(c.X - 2, c.Y + 4, c.Width + 4, c.Height + 4), Theme.Px(18), Color.FromArgb(90, 0, 0, 0), null);
+            Theme.FillRound(g, new Rectangle(c.X - 3, c.Y + 6, c.Width + 6, c.Height + 6), Theme.Px(18), Color.FromArgb(Theme.IsLight ? 45 : 110, 0, 0, 0), null);
             Theme.FillRound(g, c, Theme.Px(16), Theme.Panel, Theme.Border);
             int pad = Theme.Px(28), x = c.X + pad, w = c.Width - pad * 2;
             bool fail = o.Failed, cancelled = o.Cancel && done && !fail;

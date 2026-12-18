@@ -224,97 +224,116 @@ namespace WinFolderCleanerApp
             if (cfg == null) return;
             Color acc = cfg.AccentColor();
             bool ok = fps != null && fps.Valid;
+            var blocks = new Dictionary<string, List<HudLine>>(StringComparer.OrdinalIgnoreCase);
+            Action<string, HudLine> add = delegate(string key, HudLine ln)
+            {
+                List<HudLine> lst;
+                if (!blocks.TryGetValue(key, out lst)) { lst = new List<HudLine>(); blocks[key] = lst; }
+                lst.Add(ln);
+            };
 
             if (cfg.ShowFps)
             {
                 if (ok)
-                    outLines.Add(new HudLine { Key = "FPS", Value = fps.Fps.ToString("0") + (cfg.ShowTarget && fps.Process != "" ? " · " + fps.Process : ""), Color = FpsColor(fps.Fps) });
+                    add("FPS", new HudLine { Key = "FPS", Value = fps.Fps.ToString("0") + (cfg.ShowTarget && fps.Process != "" ? " · " + fps.Process : ""), Color = FpsColor(fps.Fps) });
                 else
-                    outLines.Add(new HudLine { Key = "FPS", Value = FpsUnavailableText(fpsError), Color = Theme.Muted });
+                    add("FPS", new HudLine { Key = "FPS", Value = FpsUnavailableText(fpsError), Color = Theme.Muted });
             }
             if (cfg.ShowFpsLow)
-                outLines.Add(new HudLine { Key = "1% LOW", Value = ok && fps.Low1PctFps > 0 ? fps.Low1PctFps.ToString("0") : "N/D", Color = ok && fps.Low1PctFps > 0 ? FpsColor(fps.Low1PctFps) : Theme.Muted });
+                add("FPS", new HudLine { Key = "1% LOW", Value = ok && fps.Low1PctFps > 0 ? fps.Low1PctFps.ToString("0") : "N/D", Color = ok && fps.Low1PctFps > 0 ? FpsColor(fps.Low1PctFps) : Theme.Muted });
             if (cfg.ShowFrameTime)
-                outLines.Add(new HudLine { Key = "FRAME", Value = ok && fps.AvgFrameMs > 0 ? fps.AvgFrameMs.ToString("0.0") + " ms (máx " + fps.MaxFrameMs.ToString("0") + ")" : "N/D", Color = ok ? Theme.Text : Theme.Muted });
+                add("FPS", new HudLine { Key = "FRAME", Value = ok && fps.AvgFrameMs > 0 ? fps.AvgFrameMs.ToString("0.0") + " ms (máx " + fps.MaxFrameMs.ToString("0") + ")" : "N/D", Color = ok ? Theme.Text : Theme.Muted });
             if (cfg.ShowFrameGraph && !cfg.Horizontal)
-                outLines.Add(new HudLine { Key = "", Value = "", Graph = ok ? fps.RecentFrameMs : new double[0] });
+                add("FPS", new HudLine { Key = "", Value = "", Graph = ok ? fps.RecentFrameMs : new double[0] });
             if (cfg.ShowRefreshFps && fpsSt != null)
-                outLines.Add(new HudLine { Key = "TELA", Value = fpsSt.MonitorHz + " Hz" + (fpsSt.RtssInstalled && fpsSt.CurrentRtssLimit > 0 ? " · limite " + fpsSt.CurrentRtssLimit : ""), Color = acc });
+                add("FPS", new HudLine { Key = "TELA", Value = fpsSt.MonitorHz + " Hz" + (fpsSt.RtssInstalled && fpsSt.CurrentRtssLimit > 0 ? " · limite " + fpsSt.CurrentRtssLimit : ""), Color = acc });
 
-            if (snap == null) return;
-
-            if (cfg.ShowGpu || cfg.ShowGpuTemp || cfg.ShowGpuClock)
+            if (snap != null)
             {
-                List<string> parts = new List<string>();
-                if (cfg.ShowGpu) parts.Add(snap.GpuUsagePct.HasValue ? snap.GpuUsagePct.Value.ToString("0") + "%" : "N/D");
-                if (cfg.ShowGpuClock && snap.GpuClockMhz > 0) parts.Add(snap.GpuClockMhz + " MHz");
-                if (cfg.ShowGpuTemp && snap.GpuTempC.HasValue) parts.Add(snap.GpuTempC.Value.ToString("0") + "°C");
-                if (cfg.ShowGpuPower && snap.GpuPowerW.HasValue) parts.Add(snap.GpuPowerW.Value.ToString("0") + " W");
-                if (cfg.ShowGpuFan && snap.GpuFanPct.HasValue) parts.Add("fan " + snap.GpuFanPct.Value.ToString("0") + "%");
-                if (parts.Count > 0)
-                    outLines.Add(new HudLine { Key = "GPU", Value = string.Join(" · ", parts.ToArray()), Color = TempColor(snap.GpuTempC, acc), Pct = snap.GpuUsagePct ?? -1 });
-            }
-
-            if (cfg.ShowVram && snap.VramTotalBytes > 0)
-                outLines.Add(new HudLine { Key = "VRAM", Value = Fmt.Size(snap.VramUsedBytes) + " / " + Fmt.Size(snap.VramTotalBytes), Color = Theme.Text, Pct = Math.Min(100.0, 100.0 * snap.VramUsedBytes / Math.Max(1L, snap.VramTotalBytes)) });
-
-            if (cfg.ShowCpu || cfg.ShowCpuTemp || cfg.ShowCpuClock)
-            {
-                List<string> parts = new List<string>();
-                if (cfg.ShowCpu) parts.Add(snap.CpuUsagePct.ToString("0") + "%");
-                if (cfg.ShowCpuClock && snap.CpuClockMhz > 0) parts.Add(snap.CpuClockMhz + " MHz");
-                if (cfg.ShowCpuTemp)
+                if (cfg.ShowGpu || cfg.ShowGpuTemp || cfg.ShowGpuClock)
                 {
-                    if (snap.CpuTempC.HasValue) parts.Add((snap.CpuTempApprox ? "~" : "") + snap.CpuTempC.Value.ToString("0") + "°C");   // "~" = zona térmica ACPI, aproximada
-                    else parts.Add("Temp N/D");
+                    List<string> parts = new List<string>();
+                    if (cfg.ShowGpu) parts.Add(snap.GpuUsagePct.HasValue ? snap.GpuUsagePct.Value.ToString("0") + "%" : "N/D");
+                    if (cfg.ShowGpuClock && snap.GpuClockMhz > 0) parts.Add(snap.GpuClockMhz + " MHz");
+                    if (cfg.ShowGpuTemp && snap.GpuTempC.HasValue) parts.Add(snap.GpuTempC.Value.ToString("0") + "°C");
+                    if (cfg.ShowGpuPower && snap.GpuPowerW.HasValue) parts.Add(snap.GpuPowerW.Value.ToString("0") + " W");
+                    if (cfg.ShowGpuFan && snap.GpuFanPct.HasValue) parts.Add("fan " + snap.GpuFanPct.Value.ToString("0") + "%");
+                    if (parts.Count > 0)
+                        add("GPU", new HudLine { Key = "GPU", Value = string.Join(" · ", parts.ToArray()), Color = TempColor(snap.GpuTempC, acc), Pct = snap.GpuUsagePct ?? -1 });
                 }
-                if (parts.Count > 0)
-                    outLines.Add(new HudLine { Key = "CPU", Value = string.Join(" · ", parts.ToArray()), Color = TempColor(snap.CpuTempC, acc), Pct = snap.CpuUsagePct });
-            }
 
-            // por thread lógica: só quando o contador existe; sem dados mostra N/D (nunca zeros inventados)
-            if (!cfg.Horizontal && (cfg.ShowCoreBars || cfg.ShowCoreList))
-            {
-                bool has = snap.CoreUsage != null && snap.CoreUsage.Length > 0;
-                if (cfg.ShowCoreBars) outLines.Add(has ? new HudLine { Key = "", Value = "", Bars = snap.CoreUsage } : new HudLine { Key = "THREADS", Value = "N/D", Color = Theme.Muted });
-                if (cfg.ShowCoreList && has)
-                    for (int i = 0; i < snap.CoreUsage.Length && i < 32; i++)
+                if (cfg.ShowVram && snap.VramTotalBytes > 0)
+                    add("VRAM", new HudLine { Key = "VRAM", Value = Fmt.Size(snap.VramUsedBytes) + " / " + Fmt.Size(snap.VramTotalBytes), Color = Theme.Text, Pct = Math.Min(100.0, 100.0 * snap.VramUsedBytes / Math.Max(1L, snap.VramTotalBytes)) });
+
+                if (cfg.ShowCpu || cfg.ShowCpuTemp || cfg.ShowCpuClock)
+                {
+                    List<string> parts = new List<string>();
+                    if (cfg.ShowCpu) parts.Add(snap.CpuUsagePct.ToString("0") + "%");
+                    if (cfg.ShowCpuClock && snap.CpuClockMhz > 0) parts.Add(snap.CpuClockMhz + " MHz");
+                    if (cfg.ShowCpuTemp)
                     {
-                        int mhz = snap.CoreClockMhz != null && i < snap.CoreClockMhz.Length ? snap.CoreClockMhz[i] : 0;
-                        outLines.Add(new HudLine { Key = "T" + i, Value = snap.CoreUsage[i].ToString("0") + "%" + (mhz > 0 ? " · " + (mhz / 1000.0).ToString("0.00") + " GHz" : ""), Color = LoadColor(snap.CoreUsage[i]) });
+                        if (snap.CpuTempC.HasValue) parts.Add((snap.CpuTempApprox ? "~" : "") + snap.CpuTempC.Value.ToString("0") + "°C");
+                        else parts.Add("Temp N/D");
                     }
-            }
-            if (cfg.ShowCoreTemp)
-            {
-                List<string> ct = new List<string>();
-                if (snap.CoreTempC != null) foreach (double? t in snap.CoreTempC) if (t.HasValue) ct.Add(t.Value.ToString("0"));
-                if (ct.Count > 0) outLines.Add(new HudLine { Key = "NÚCLEOS", Value = string.Join(" ", ct.ToArray()) + " °C", Color = Theme.Text });
-                else outLines.Add(new HudLine { Key = "NÚCLEOS", Value = "N/D (LibreHW)", Color = Theme.Muted });
-            }
+                    if (parts.Count > 0)
+                        add("CPU", new HudLine { Key = "CPU", Value = string.Join(" · ", parts.ToArray()), Color = TempColor(snap.CpuTempC, acc), Pct = snap.CpuUsagePct });
+                }
 
-            if (cfg.ShowRam)
-                outLines.Add(new HudLine { Key = "RAM", Value = Fmt.Size(snap.RamUsedBytes) + " (" + snap.RamUsagePct + "%)", Color = snap.RamUsagePct >= 88 ? Theme.Red : Theme.Text, Pct = snap.RamUsagePct });
+                if (!cfg.Horizontal && (cfg.ShowCoreBars || cfg.ShowCoreList))
+                {
+                    bool has = snap.CoreUsage != null && snap.CoreUsage.Length > 0;
+                    if (cfg.ShowCoreBars) add("CPU", has ? new HudLine { Key = "", Value = "", Bars = snap.CoreUsage } : new HudLine { Key = "THREADS", Value = "N/D", Color = Theme.Muted });
+                    if (cfg.ShowCoreList && has)
+                        for (int i = 0; i < snap.CoreUsage.Length && i < 32; i++)
+                        {
+                            int mhz = snap.CoreClockMhz != null && i < snap.CoreClockMhz.Length ? snap.CoreClockMhz[i] : 0;
+                            add("CPU", new HudLine { Key = "T" + i, Value = snap.CoreUsage[i].ToString("0") + "%" + (mhz > 0 ? " · " + (mhz / 1000.0).ToString("0.00") + " GHz" : ""), Color = LoadColor(snap.CoreUsage[i]) });
+                        }
+                }
+                if (cfg.ShowCoreTemp)
+                {
+                    List<string> ct = new List<string>();
+                    if (snap.CoreTempC != null) foreach (double? t in snap.CoreTempC) if (t.HasValue) ct.Add(t.Value.ToString("0"));
+                    if (ct.Count > 0) add("CPU", new HudLine { Key = "NÚCLEOS", Value = string.Join(" ", ct.ToArray()) + " °C", Color = Theme.Text });
+                    else add("CPU", new HudLine { Key = "NÚCLEOS", Value = "N/D (LibreHW)", Color = Theme.Muted });
+                }
 
-            if (cfg.ShowDiskActivity && snap.DiskActivityPct.HasValue)
-                outLines.Add(new HudLine { Key = "DISCO", Value = snap.DiskActivityPct.Value.ToString("0") + "% ativo", Color = LoadColor(snap.DiskActivityPct.Value), Pct = snap.DiskActivityPct.Value });
-            if (cfg.ShowNet)
-                outLines.Add(new HudLine { Key = "REDE", Value = snap.NetDownBps >= 0 ? "↓ " + Fmt.Size((long)snap.NetDownBps) + "/s  ↑ " + Fmt.Size((long)snap.NetUpBps) + "/s" : "medindo...", Color = Theme.Text });
+                if (cfg.ShowRam)
+                    add("RAM", new HudLine { Key = "RAM", Value = Fmt.Size(snap.RamUsedBytes) + " (" + snap.RamUsagePct + "%)", Color = snap.RamUsagePct >= 88 ? Theme.Red : Theme.Text, Pct = snap.RamUsagePct });
 
-            if (cfg.ShowDiskTemp)
-            {
-                foreach (DiskTempInfo d in snap.Disks)
-                    if (d.TempC.HasValue)
-                    {
-                        outLines.Add(new HudLine { Key = "SSD", Value = d.TempC.Value.ToString("0") + "°C", Color = TempColor(d.TempC, Theme.Green) });
-                        break;
-                    }
+                if (cfg.ShowDiskActivity && snap.DiskActivityPct.HasValue)
+                    add("DISCO", new HudLine { Key = "DISCO", Value = snap.DiskActivityPct.Value.ToString("0") + "% ativo", Color = LoadColor(snap.DiskActivityPct.Value), Pct = snap.DiskActivityPct.Value });
+                if (cfg.ShowNet)
+                    add("REDE", new HudLine { Key = "REDE", Value = snap.NetDownBps >= 0 ? "↓ " + Fmt.Size((long)snap.NetDownBps) + "/s  ↑ " + Fmt.Size((long)snap.NetUpBps) + "/s" : "medindo...", Color = Theme.Text });
+
+                if (cfg.ShowDiskTemp)
+                {
+                    foreach (DiskTempInfo d in snap.Disks)
+                        if (d.TempC.HasValue)
+                        {
+                            add("SSD", new HudLine { Key = "SSD", Value = d.TempC.Value.ToString("0") + "°C", Color = TempColor(d.TempC, Theme.Green) });
+                            break;
+                        }
+                }
             }
 
             if (cfg.ShowUptime)
-                outLines.Add(new HudLine { Key = "TEMPO", Value = string.Format("{0:00}:{1:00}:{2:00}", (int)uptime.TotalHours, uptime.Minutes, uptime.Seconds), Color = Theme.Muted });
+                add("TEMPO", new HudLine { Key = "TEMPO", Value = string.Format("{0:00}:{1:00}:{2:00}", (int)uptime.TotalHours, uptime.Minutes, uptime.Seconds), Color = Theme.Muted });
 
             if (cfg.ShowClock)
-                outLines.Add(new HudLine { Key = "HORA", Value = DateTime.Now.ToString("HH:mm:ss"), Color = Theme.Muted });
+                add("HORA", new HudLine { Key = "HORA", Value = DateTime.Now.ToString("HH:mm:ss"), Color = Theme.Muted });
+
+            string[] order = (string.IsNullOrEmpty(cfg.MetricOrder) ? "FPS,GPU,VRAM,CPU,RAM,DISCO,REDE,SSD,TEMPO,HORA" : cfg.MetricOrder)
+                .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+            HashSet<string> emitted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string raw in order)
+            {
+                string k = raw.Trim();
+                List<HudLine> lst;
+                if (emitted.Add(k) && blocks.TryGetValue(k, out lst)) outLines.AddRange(lst);
+            }
+            foreach (var kv in blocks)
+                if (emitted.Add(kv.Key)) outLines.AddRange(kv.Value);
         }
 
         Screen TargetScreen()

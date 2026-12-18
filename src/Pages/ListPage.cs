@@ -25,13 +25,13 @@ namespace WinFolderCleanerApp
         public ListPage(string title, string sub)
         {
             BackColor = Theme.Bg; DoubleBuffered = true;
-            header.BackColor = Theme.Panel;
+            header.BackColor = Theme.Panel; header.Tag = "panel";
             header.Paint += delegate(object s, PaintEventArgs pe)
             {
                 using (Pen p = new Pen(Theme.Border)) pe.Graphics.DrawLine(p, 0, header.Height - 1, header.Width, header.Height - 1);
             };
             Title.Text = title; Title.Font = Theme.F(15.5f, FontStyle.Bold); Title.ForeColor = Theme.Text; Title.BackColor = Theme.Panel; Title.AutoSize = false;
-            Sub.Text = sub; Sub.Font = Theme.F(9.2f, FontStyle.Regular); Sub.ForeColor = Theme.Muted; Sub.BackColor = Theme.Panel; Sub.AutoSize = false;
+            Sub.Text = sub; Sub.Font = Theme.F(9.2f, FontStyle.Regular); Sub.ForeColor = Theme.Muted; Sub.BackColor = Theme.Panel; Sub.AutoSize = false; Sub.Tag = "muted";
             header.Controls.Add(Title); header.Controls.Add(Sub); header.Controls.Add(Busy);
 
             Chips.BackColor = Theme.Bg; Chips.WrapContents = true; Chips.AutoScroll = false; Chips.Padding = new Padding(0); Chips.Margin = new Padding(0);

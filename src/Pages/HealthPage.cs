@@ -16,9 +16,11 @@ namespace WinFolderCleanerApp
         readonly SparkChart trend = new SparkChart { Title = "Evolução da Saúde do PC", LineColor = Theme.Green, MaxValue = 100 };
         readonly FlatBtn btnFix, btnScan;
         HealthReport current;
+        List<DiagFinding> findings = new List<DiagFinding>();
+        int viewMode; // 0 = Diagnóstico Inteligente, 1 = Pontuação (0-100)
         bool scanning;
 
-        public HealthPage() : base("Saúde do PC", "Nota transparente (0 a 100) baseada em integridade, discos, drivers, logs e temperaturas")
+        public HealthPage() : base("Saúde & Diagnóstico", "Diagnóstico inteligente de CPU, GPU, temperatura, RAM, VRAM e drivers + nota de saúde (0–100)")
         {
             List.ColTitle = "INDICADOR"; List.ColM1 = ""; List.ColM2 = ""; List.ColSize = "PONTOS"; List.ColPill = "STATUS";
 
@@ -55,11 +57,18 @@ namespace WinFolderCleanerApp
             {
                 HealthReport rep = HealthScore.Evaluate();
                 List<HealthHistoryPoint> hist = HealthScore.History();
+                HwSnapshot snap = HwMonitor.Capture(true);
+                List<DriverItem> drv = new List<DriverItem>();
+                try { string drvNote; drv = DriverAudit.Scan(out drvNote); } catch { }
+                List<GpuRow> gpu = new List<GpuRow>();
+                try { gpu = SysInfo.Gpu(); } catch { }
+                List<DiagFinding> diag = Diagnostics.Analyze(snap, drv, gpu);
                 Work.Post(this, delegate
                 {
                     scanning = false;
                     SetBusy(null);
                     current = rep;
+                    findings = diag;
                     gauge.Score = rep.TotalScore;
                     gauge.GradeText = rep.Grade;
                     gauge.Invalidate();
@@ -77,45 +86,99 @@ namespace WinFolderCleanerApp
 
         void UpdateBtns()
         {
+            DiagFinding df = List.Selected != null ? List.Selected.Tag as DiagFinding : null;
+            if (df != null)
+            {
+                bool has = df.GoTab >= 0 && !string.IsNullOrEmpty(df.ActionLabel);
+                btnFix.Visible = has;
+                if (has) btnFix.Text = df.ActionLabel;
+                DoLayout();
+                return;
+            }
             HealthMetric m = Sel();
-            bool has = m != null && !string.IsNullOrEmpty(m.FixAction);
-            btnFix.Visible = has;
-            if (has) btnFix.Text = m.FixLabel;
+            bool hasM = m != null && !string.IsNullOrEmpty(m.FixAction);
+            btnFix.Visible = hasM;
+            if (hasM) btnFix.Text = m.FixLabel;
             DoLayout();
         }
 
         void Rebuild()
         {
+            ClearChips();
+            int issues = findings.Count(f => f.Severity != "OK");
+            Chip("Diagnóstico Inteligente" + (issues > 0 ? " (" + issues + " alerta" + (issues > 1 ? "s" : "") + ")" : ""), viewMode == 0, delegate { viewMode = 0; Rebuild(); });
+            Chip("Pontuação (0–100)", viewMode == 1, delegate { viewMode = 1; Rebuild(); });
             UpdateBtns();
             if (current == null) return;
             string q = Search.Text.Trim().ToLowerInvariant();
             List<Row> rows = new List<Row>();
-            foreach (HealthMetric m in current.Metrics)
+            if (viewMode == 0)
             {
-                HealthMetric item = m;
-                if (q != "" && !(item.Name + " " + item.Summary).ToLowerInvariant().Contains(q)) continue;
-                Color col = item.Status == "Bom" ? Theme.Green : (item.Status == "Atenção" ? Theme.Amber : Theme.Red);
-                rows.Add(new Row
+                List.ColTitle = "DIAGNÓSTICO"; List.ColSize = "ÁREA"; List.ColPill = "STATUS";
+                foreach (DiagFinding f in findings)
                 {
-                    Title = item.Name,
-                    Sub = item.Summary,
-                    SizeText = item.Score + " / " + item.MaxScore,
-                    Pill = item.Status,
-                    PillColor = col,
-                    Tag = item,
-                    Icon = 3,
-                    DetailFn = delegate
+                    DiagFinding item = f;
+                    if (q != "" && !(item.Category + " " + item.Title + " " + item.Summary).ToLowerInvariant().Contains(q)) continue;
+                    Color col = item.Severity == "OK" ? Theme.Green : (item.Severity == "Atenção" ? Theme.Amber : Theme.Red);
+                    rows.Add(new Row
                     {
-                        return new Detail
+                        Title = item.Title,
+                        Sub = item.Summary,
+                        SizeText = item.Category,
+                        Pill = item.Severity,
+                        PillColor = col,
+                        StripeColor = col,
+                        VectorIcon = item.Severity == "OK" ? Ico.Check : Ico.Shield,
+                        Icon = 3,
+                        Tag = item,
+                        DetailFn = delegate
                         {
-                            Title = item.Name + " (" + item.Score + "/" + item.MaxScore + " pts)",
-                            Pill = item.Status,
-                            PillColor = col,
-                            AdviceHead = "DIAGNÓSTICO",
-                            Advice = item.Detail
-                        };
-                    }
-                });
+                            Detail d = new Detail
+                            {
+                                Title = item.Title,
+                                Pill = item.Category + " · " + item.Severity,
+                                PillColor = col,
+                                AdviceHead = "DIAGNÓSTICO",
+                                Advice = item.Summary
+                            };
+                            d.Add("CAUSAS POSSÍVEIS", item.Causes);
+                            d.Add("SOLUÇÕES RECOMENDADAS", item.Solutions);
+                            return d;
+                        }
+                    });
+                }
+            }
+            else
+            {
+                List.ColTitle = "INDICADOR"; List.ColSize = "PONTOS"; List.ColPill = "STATUS";
+                foreach (HealthMetric m in current.Metrics)
+                {
+                    HealthMetric item = m;
+                    if (q != "" && !(item.Name + " " + item.Summary).ToLowerInvariant().Contains(q)) continue;
+                    Color col = item.Status == "Bom" ? Theme.Green : (item.Status == "Atenção" ? Theme.Amber : Theme.Red);
+                    rows.Add(new Row
+                    {
+                        Title = item.Name,
+                        Sub = item.Summary,
+                        SizeText = item.Score + " / " + item.MaxScore,
+                        Pill = item.Status,
+                        PillColor = col,
+                        VectorIcon = item.Status == "Bom" ? Ico.Check : Ico.Shield,
+                        Tag = item,
+                        Icon = 3,
+                        DetailFn = delegate
+                        {
+                            return new Detail
+                            {
+                                Title = item.Name + " (" + item.Score + "/" + item.MaxScore + " pts)",
+                                Pill = item.Status,
+                                PillColor = col,
+                                AdviceHead = "DIAGNÓSTICO",
+                                Advice = item.Detail
+                            };
+                        }
+                    });
+                }
             }
             List.SetItems(rows, true);
             ShowDetail();
@@ -123,6 +186,13 @@ namespace WinFolderCleanerApp
 
         void RunFix()
         {
+            DiagFinding df = List.Selected != null ? List.Selected.Tag as DiagFinding : null;
+            if (df != null && df.GoTab >= 0)
+            {
+                MainForm mf0 = FindForm() as MainForm;
+                if (mf0 != null) mf0.ShowTab(df.GoTab);
+                return;
+            }
             HealthMetric m = Sel();
             if (m == null || string.IsNullOrEmpty(m.FixAction)) return;
             MainForm mf = FindForm() as MainForm;

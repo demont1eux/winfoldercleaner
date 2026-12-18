@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace WinFolderCleanerApp
@@ -15,19 +16,86 @@ namespace WinFolderCleanerApp
         public string FpsError = "";
         readonly List<HudLine> lines = new List<HudLine>();
         readonly DateTime started = DateTime.Now;
+        Rectangle lastHudRect;
+        bool draggingHud;
+        Point dragStart, dragOrig;
+        public event Action ConfigEdited;
 
         public HudPreviewBox()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             BackColor = Theme.Panel;
+            Cursor = Cursors.Hand;
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (Config != null && e.Button == MouseButtons.Left && lastHudRect.Contains(e.Location))
+            {
+                draggingHud = true;
+                dragStart = e.Location;
+                dragOrig = lastHudRect.Location;
+            }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (draggingHud && Config != null)
+            {
+                int dx = e.X - dragStart.X, dy = e.Y - dragStart.Y;
+                if (Math.Abs(dx) > 4 || Math.Abs(dy) > 4)
+                {
+                    Rectangle area = Screen.PrimaryScreen.WorkingArea;
+                    int nx = Math.Max(0, Math.Min(Math.Max(1, Width - lastHudRect.Width), dragOrig.X + dx));
+                    int ny = Math.Max(Theme.Px(30), Math.Min(Math.Max(Theme.Px(30), Height - lastHudRect.Height), dragOrig.Y + dy));
+                    double rx = (double)nx / Math.Max(1, Width - lastHudRect.Width);
+                    double ry = (double)(ny - Theme.Px(30)) / Math.Max(1, Height - Theme.Px(30) - lastHudRect.Height);
+                    Config.Corner = "Custom";
+                    Config.PosX = area.Left + (int)(rx * Math.Max(0, area.Width - lastHudRect.Width));
+                    Config.PosY = area.Top + (int)(ry * Math.Max(0, area.Height - lastHudRect.Height));
+                    Invalidate();
+                }
+            }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (draggingHud && Config != null)
+            {
+                bool moved = Math.Abs(e.X - dragStart.X) > 4 || Math.Abs(e.Y - dragStart.Y) > 4;
+                draggingHud = false;
+                if (!moved && !Config.Horizontal && lines.Count > 1)
+                {
+                    float fs = Math.Max(8f, Math.Min(16f, Config.FontSize));
+                    int rowH = (int)(fs * 1.9f) + Theme.Px(Math.Max(0, Config.Spacing));
+                    int relY = e.Y - lastHudRect.Y - Theme.Px(Math.Max(4, Config.Padding)) - Theme.Px(20);
+                    int idx = Math.Max(0, Math.Min(lines.Count - 1, relY / Math.Max(1, rowH)));
+                    string key = lines[idx].Key;
+                    if (key == "1% LOW" || key == "FRAME" || key == "TELA") key = "FPS";
+                    if (!string.IsNullOrEmpty(key))
+                    {
+                        var order = (string.IsNullOrEmpty(Config.MetricOrder) ? "FPS,GPU,VRAM,CPU,RAM,DISCO,REDE,SSD,TEMPO,HORA" : Config.MetricOrder)
+                            .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).ToList();
+                        int pos = order.FindIndex(s => string.Equals(s, key, StringComparison.OrdinalIgnoreCase));
+                        if (pos > 0) { string tmp = order[pos - 1]; order[pos - 1] = order[pos]; order[pos] = tmp; }
+                        else if (pos == 0 && order.Count > 1) { order.RemoveAt(0); order.Add(key); }
+                        Config.MetricOrder = string.Join(",", order.ToArray());
+                    }
+                }
+                if (ConfigEdited != null) ConfigEdited();
+                Invalidate();
+            }
+            base.OnMouseUp(e);
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
             g.Clear(Theme.Bg);
-            Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.Px(10), Color.FromArgb(14, 18, 26), Theme.Border);
-            Theme.Draw(g, "PRÉVIA DA HUD  ·  FPS vem da HUD ligada", Theme.F(8f, FontStyle.Bold), Theme.Muted, new Rectangle(Theme.Px(14), Theme.Px(10), Width - Theme.Px(28), Theme.Px(18)), StringAlignment.Near, StringAlignment.Center);
+            Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.Px(10), Theme.Panel, Theme.Border);
+            Theme.Draw(g, "PRÉVIA INTERATIVA  ·  Arraste para posicionar · Clique na linha para subir", Theme.F(7.9f, FontStyle.Bold), Theme.Muted, new Rectangle(Theme.Px(14), Theme.Px(10), Width - Theme.Px(28), Theme.Px(18)), StringAlignment.Near, StringAlignment.Center);
 
             if (Config == null) return;
             OverlayForm.BuildLines(Config, Snap, Fps, Reading, FpsError, DateTime.Now - started, lines);
@@ -38,7 +106,16 @@ namespace WinFolderCleanerApp
             int h = Math.Min(sz.Height, maxH);
             int x = (Width - w) / 2;
             int y = Theme.Px(32) + (maxH - h) / 2;
-            OverlayForm.PaintHud(g, new Rectangle(x, y, w, h), Config, lines);
+            if (Config.Corner == "Custom")
+            {
+                Rectangle area = Screen.PrimaryScreen.WorkingArea;
+                double rx = Math.Max(0, Math.Min(1, (double)(Config.PosX - area.Left) / Math.Max(1, area.Width - w)));
+                double ry = Math.Max(0, Math.Min(1, (double)(Config.PosY - area.Top) / Math.Max(1, area.Height - h)));
+                x = Theme.Px(12) + (int)(rx * Math.Max(0, Width - Theme.Px(24) - w));
+                y = Theme.Px(32) + (int)(ry * Math.Max(0, Height - Theme.Px(42) - h));
+            }
+            lastHudRect = new Rectangle(x, y, w, h);
+            OverlayForm.PaintHud(g, lastHudRect, Config, lines);
         }
     }
 
@@ -89,6 +166,7 @@ namespace WinFolderCleanerApp
             AddHead(btnDrag);
 
             BuildUi();
+            preview.ConfigEdited += delegate { if (!loadingUi && cfg != null) { cfg.Save(); SyncFromConfig(); } };
             timer.Interval = 500;
             timer.Tick += delegate { if (Visible) { SyncToggleBtn(); PollPreview(); } };
             VisibleChanged += delegate { if (Visible) { BeginInvoke(new Action(delegate { scrollY = 0; vsb.Value = 0; LayoutInner(); })); PollPreview(); timer.Start(); } else timer.Stop(); };

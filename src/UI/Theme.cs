@@ -10,24 +10,152 @@ using System.Windows.Forms;
 
 namespace WinFolderCleanerApp
 {
+    public enum ThemeMode { Padrao, Branco, Preto, Amoled }
+
     public static class Theme
     {
         public static float S = 1f;
         public static int Px(int v) { return (int)Math.Round(v * S); }
-        public static readonly Color Bg = Color.FromArgb(11, 13, 18);
-        public static readonly Color Panel = Color.FromArgb(18, 21, 29);
-        public static readonly Color Panel2 = Color.FromArgb(26, 31, 42);
-        public static readonly Color Hover = Color.FromArgb(34, 40, 54);
-        public static readonly Color Border = Color.FromArgb(42, 49, 64);
-        public static readonly Color Text = Color.FromArgb(238, 241, 246);
-        public static readonly Color Muted = Color.FromArgb(139, 148, 166);
-        public static readonly Color Accent = Color.FromArgb(14, 165, 233);
-        public static readonly Color AccentHover = Color.FromArgb(56, 189, 248);
+        public static ThemeMode CurrentMode = ThemeMode.Padrao;
+        public static bool IsLight { get { return CurrentMode == ThemeMode.Branco; } }
+
+        public static Color Bg = Color.FromArgb(11, 13, 18);
+        public static Color Panel = Color.FromArgb(18, 21, 29);
+        public static Color Panel2 = Color.FromArgb(26, 31, 42);
+        public static Color Hover = Color.FromArgb(34, 40, 54);
+        public static Color Border = Color.FromArgb(42, 49, 64);
+        public static Color Text = Color.FromArgb(238, 241, 246);
+        public static Color Muted = Color.FromArgb(139, 148, 166);
+        public static Color Accent = Color.FromArgb(14, 165, 233);
+        public static Color AccentHover = Color.FromArgb(56, 189, 248);
         public static readonly Color Green = Color.FromArgb(34, 197, 94);
         public static readonly Color Amber = Color.FromArgb(245, 158, 11);
         public static readonly Color Blue = Color.FromArgb(56, 189, 248);
         public static readonly Color Red = Color.FromArgb(239, 68, 68);
         public static readonly Color Purple = Color.FromArgb(168, 85, 247);
+
+        static Theme() { LoadSaved(); }
+
+        public static string ModeName(ThemeMode m)
+        {
+            switch (m)
+            {
+                case ThemeMode.Branco: return "Branco";
+                case ThemeMode.Preto: return "Preto";
+                case ThemeMode.Amoled: return "AMOLED";
+                default: return "Padrão";
+            }
+        }
+
+        public static void LoadSaved()
+        {
+            try
+            {
+                string f = AppPaths.File("theme.txt");
+                if (File.Exists(f))
+                {
+                    ThemeMode m;
+                    if (Enum.TryParse(File.ReadAllText(f).Trim(), true, out m)) { Apply(m, false); return; }
+                }
+            }
+            catch { }
+            Apply(ThemeMode.Padrao, false);
+        }
+
+        public static void Apply(ThemeMode m, bool save = true)
+        {
+            CurrentMode = m;
+            switch (m)
+            {
+                case ThemeMode.Branco:
+                    Bg = Color.FromArgb(241, 245, 249);
+                    Panel = Color.FromArgb(255, 255, 255);
+                    Panel2 = Color.FromArgb(226, 232, 240);
+                    Hover = Color.FromArgb(212, 220, 232);
+                    Border = Color.FromArgb(203, 213, 225);
+                    Text = Color.FromArgb(15, 23, 42);
+                    Muted = Color.FromArgb(71, 85, 105);
+                    Accent = Color.FromArgb(2, 132, 199);
+                    AccentHover = Color.FromArgb(14, 165, 233);
+                    break;
+                case ThemeMode.Preto:
+                    Bg = Color.FromArgb(9, 9, 11);
+                    Panel = Color.FromArgb(17, 17, 20);
+                    Panel2 = Color.FromArgb(24, 24, 28);
+                    Hover = Color.FromArgb(36, 36, 42);
+                    Border = Color.FromArgb(39, 39, 44);
+                    Text = Color.FromArgb(244, 244, 245);
+                    Muted = Color.FromArgb(161, 161, 170);
+                    Accent = Color.FromArgb(14, 165, 233);
+                    AccentHover = Color.FromArgb(56, 189, 248);
+                    break;
+                case ThemeMode.Amoled:
+                    Bg = Color.FromArgb(0, 0, 0);
+                    Panel = Color.FromArgb(8, 8, 10);
+                    Panel2 = Color.FromArgb(18, 18, 22);
+                    Hover = Color.FromArgb(28, 28, 34);
+                    Border = Color.FromArgb(32, 32, 40);
+                    Text = Color.FromArgb(255, 255, 255);
+                    Muted = Color.FromArgb(156, 163, 175);
+                    Accent = Color.FromArgb(14, 165, 233);
+                    AccentHover = Color.FromArgb(56, 189, 248);
+                    break;
+                default:
+                    Bg = Color.FromArgb(11, 13, 18);
+                    Panel = Color.FromArgb(18, 21, 29);
+                    Panel2 = Color.FromArgb(26, 31, 42);
+                    Hover = Color.FromArgb(34, 40, 54);
+                    Border = Color.FromArgb(42, 49, 64);
+                    Text = Color.FromArgb(238, 241, 246);
+                    Muted = Color.FromArgb(139, 148, 166);
+                    Accent = Color.FromArgb(14, 165, 233);
+                    AccentHover = Color.FromArgb(56, 189, 248);
+                    break;
+            }
+            if (save)
+            {
+                try
+                {
+                    string f = AppPaths.File("theme.txt");
+                    Directory.CreateDirectory(Path.GetDirectoryName(f));
+                    File.WriteAllText(f, m.ToString());
+                }
+                catch { }
+            }
+        }
+
+        public static void ApplyRecursive(Control c)
+        {
+            if (c == null) return;
+            if (c is Form || c is ListPage || c is FlowLayoutPanel) c.BackColor = Bg;
+            else if (c is Panel)
+            {
+                string tag = c.Tag as string;
+                c.BackColor = (tag == "panel") ? Panel : Bg;
+            }
+            else if (c is Label)
+            {
+                Label l = (Label)c;
+                if (l.Parent != null) l.BackColor = l.Parent.BackColor;
+                string role = l.Tag as string;
+                if (role == "muted") l.ForeColor = Muted;
+                else if (role == "accent") l.ForeColor = Accent;
+                else l.ForeColor = Text;
+            }
+            else if (c is TextBox || c is SearchBox)
+            {
+                c.BackColor = Panel2;
+                c.ForeColor = Text;
+            }
+            else if (c is DarkScrollBar)
+            {
+                DarkScrollBar sb = (DarkScrollBar)c;
+                if (c.Parent is DetailView || c.Parent is RowList) sb.TrackColor = Panel;
+                else sb.TrackColor = Bg;
+            }
+            c.Invalidate();
+            foreach (Control ch in c.Controls) ApplyRecursive(ch);
+        }
         static readonly Color[] badge = new Color[] { Color.FromArgb(88, 102, 242), Color.FromArgb(64, 201, 160), Color.FromArgb(232, 160, 74), Color.FromArgb(180, 120, 240), Color.FromArgb(235, 104, 120), Color.FromArgb(80, 180, 230), Color.FromArgb(150, 160, 80) };
         public static Color BadgeColor(string s) { int h = 0; foreach (char c in s ?? "") h = (h * 31 + c) & 0x7fffffff; return badge[h % badge.Length]; }
         public static Color KindColor(string k) { switch (k) { case "cache": return Green; case "regen": return Amber; case "user": return Red; case "config": return Accent; default: return Color.FromArgb(110, 118, 134); } }
@@ -114,7 +242,7 @@ namespace WinFolderCleanerApp
         public static float Measure(Graphics g, string s, Font f, float w) { return string.IsNullOrEmpty(s) || w <= 10 ? 0 : g.MeasureString(s, f, (int)w).Height; }
 
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
-        public static void DarkTitle(Form f) { if (!Ctx.IsWindows) return; try { int v = 1; DwmSetWindowAttribute(f.Handle, 20, ref v, 4); } catch { } }
+        public static void DarkTitle(Form f) { if (!Ctx.IsWindows) return; try { int v = IsLight ? 0 : 1; DwmSetWindowAttribute(f.Handle, 20, ref v, 4); } catch { } }
 
         class DarkColors : ProfessionalColorTable
         {
