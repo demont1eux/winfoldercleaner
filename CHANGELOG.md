@@ -1,5 +1,15 @@
 ﻿# Changelog
 
+## 2.6.0
+
+- **4 Temas com troca instantânea e preferência salva**: *Padrão*, *Branco*, *Preto* e *AMOLED (`#000000`)* direto no menu da barra lateral, com atualização em tempo real de toda a interface e barra de título.
+- **Nova aba Armazenamento (Mapa Treemap)**: visualização proporcional interativa de pastas e grandes arquivos, navegação por diretórios, barra de percentual e exclusão segura protegida por `Guard`/`Protect`.
+- **Diagnóstico Inteligente (`Saúde & Diagnóstico`)**: identifica gargalos e problemas de CPU, GPU, temperatura, RAM, VRAM e drivers com explicação de causas possíveis, soluções práticas e atalhos diretos.
+- **Histórico de Desempenho com gráficos e variação %**: gráfico de evolução das pontuações de benchmark e comparação automática com a execução anterior (`+X%` / `-Y%`).
+- **Modo Gamer avançado**: detecção de jogos em execução (via uso de GPU), criação de perfis individuais por jogo e monitoramento/registro de sessões (duração, CPU média, picos de temperatura, RAM e VRAM).
+- **Editor interativo da HUD**: prévia arrastável para posicionar a HUD na tela e clique direto nas linhas para reordenar métricas (`MetricOrder`), além de cores, fontes, transparência e presets.
+- **Correções e melhorias**: corrigido o filtro de `EmptyScan` que ignorava subpastas em `AppData\Local\Temp` (todos os 204+ testes passando), e aprimorado o desfoque multi-passagem do `ProgressPanel`.
+
 ## 2.5.0
 
 - **Nova interface com barra lateral agrupada**: 12 módulos organizados em *Limpeza & Disco*, *Sistema & Saúde*, *Desempenho & Jogos* e *Registro*, cabeçalho estruturado e listas em cartões.

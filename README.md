@@ -5,6 +5,8 @@ Mostra o que está ocupando espaço no disco, explica o que cada pasta é (e se 
 
 ![Screenshot do WinFolderCleaner](docs/screenshot.png)
 
+> **Versão 2.6** — 4 temas (Padrão, Branco, Preto, AMOLED `#000000`), nova aba **Armazenamento (Treemap)**, **Diagnóstico Inteligente** (CPU, GPU, temperaturas, RAM, VRAM e drivers), histórico de desempenho com variação %, **Modo Gamer** com detecção/perfis/sessões, editor interativo da **HUD** e correção do `EmptyScan`. Veja o [CHANGELOG](CHANGELOG.md).
+>
 > **Versão 2.3** — opções por versão do Windows (10/11) e suporte a Windows modificado (AtlasOS: reparo de Widgets), auditoria de drivers e integridade, análise do computador/disco inteiro e HUD com uso por thread. Veja o [CHANGELOG](CHANGELOG.md).
 >
 > **Versão 2.2** — FPS real na HUD (ETW), HUD em processo independente, benchmark de GPU reescrito, diagnóstico de sensores e verificação de pastas mais rigorosa. Veja o [CHANGELOG](CHANGELOG.md). O FPS real precisa de administrador e deve ser validado no seu hardware: [docs/VALIDACAO-WINDOWS.md](docs/VALIDACAO-WINDOWS.md).
@@ -16,6 +18,7 @@ Mostra o que está ocupando espaço no disco, explica o que cada pasta é (e se 
 | **Pastas** | Auditoria do `%APPDATA%` / `%LOCALAPPDATA%`: maiores pastas, qual app é dono de cada uma, tamanho de cache limpável e último uso. |
 | **Scanner** | Analisa **qualquer pasta** do PC e classifica cada item em *Pode apagar*, *Revisar*, *Em uso* ou *Não mexa*. Filtros por tempo parado (+30 dias, +90 dias, +1 ano). |
 | **Limpeza** | Alvos conhecidos: Lixeira, Temp, cache de shaders (NVIDIA/AMD/DirectX), Recent, CrashDumps. |
+| **Armazenamento** | Mapa visual **Treemap** interativo de pastas e arquivos grandes com navegação por diretórios. |
 | **Inicialização** | Programas que iniciam com o Windows. |
 | **GPU** | Apps usando a GPU e uso de VRAM. |
 | **Processos** | Processos em segundo plano. |
