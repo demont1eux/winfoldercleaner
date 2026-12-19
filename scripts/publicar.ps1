@@ -51,6 +51,9 @@ git config user.email 'demont1eux@users.noreply.github.com'
 git add -A 2>&1 | Out-Null; Checar 'git add'
 if (git status --porcelain) { git commit -q -m "WinFolderCleaner $tag"; Checar 'git commit' }
 git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD 2>&1 | Out-Host; Checar 'git push'
+# a tag precisa apontar para este commit; sem isso, republicar a mesma versão deixava o "Source code" da release no código antigo
+git tag -f $tag 2>&1 | Out-Null
+git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -f origin $tag 2>&1 | Out-Host; Checar 'mover a tag da versão'
 
 gh release view $tag --repo $repo 2>&1 | Out-Null
 if ($LASTEXITCODE -eq 0) {

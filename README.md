@@ -1,6 +1,6 @@
 <div align="center">
 
-# WinFolderCleaner v3.1
+# WinFolderCleaner v3.2
 
 **Descubra o que está ocupando seu disco, limpe com segurança e deixe o Windows mais rápido, em um único `.exe` portátil de ~500 KB.**
 
