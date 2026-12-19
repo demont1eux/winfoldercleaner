@@ -2,6 +2,13 @@
 
 ## 3.1.0
 
+### HUD em tempo real (como o Afterburner)
+- **NVIDIA lida direto do driver (NVML)**: uso, temperatura, clock, consumo, ventoinha e VRAM a cada ciclo, sem abrir o `nvidia-smi`.
+- **Fim dos travamentos e saltos**: leituras lentas (sensores, discos) agora rodam em outra thread e não seguram mais a HUD; antes um ciclo demorado congelava tudo e o valor pulava de 8% para 30%.
+- **Atualização de 100 ms**, suavização opcional dos percentuais (Nenhuma, Leve, Média) e processo novo de jogo detectado em até 2 s.
+- **FPS mais correto**: ignora swapchains de overlays (Discord, Steam, NVIDIA) que inflavam o número e, sem leitura própria, usa o FPS do **RTSS** (Vulkan, OpenGL e tela cheia exclusiva).
+- **Gráficos de histórico** sob CPU, GPU, VRAM e RAM.
+
 ### Teste de velocidade refeito
 - **Upload confiável**: só conta o que o servidor confirmou (antes contava o buffer do Windows e inflava o resultado).
 - **Conexões automáticas**: começa com poucas e aumenta enquanto a velocidade sobe, então enche links de fibra/gigabit.
@@ -28,6 +35,9 @@
 
 ### Histórico e logs
 - Filtros por resultado, resumo no topo, visualizador de logs (erros e atividade), exportar em JSON/CSV e limpar histórico.
+
+### Correções
+- Tela de atualização fechava com "Parâmetro inválido" ao trocar de versão na lista (fonte compartilhada era descartada).
 
 ### Desempenho
 - **Modo econômico**: minimizado, o programa para de redesenhar, pausa os atualizadores de tela e devolve memória ao Windows.

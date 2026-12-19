@@ -47,6 +47,8 @@ namespace WinFolderCleanerApp
         public string AccentHex = "";              // "#RRGGBB"; vale quando AccentName = "Personalizada"
         public bool ColorByLoad = true;            // verde/âmbar/vermelho por carga e temperatura
         public bool ShowHeader = true, ShowDots = true, ShowLoadBars = true;
+        public bool ShowSparklines = true;         // mini-gráfico do histórico recente de CPU/GPU/VRAM/RAM (modo vertical)
+        public int Smoothing = 1;                  // 0 = valores crus, 1 = leve, 2 = média (só percentuais de uso; FPS e temperaturas nunca são suavizados)
         public float Fs() { return Math.Max(8f, Math.Min(26f, FontSize * Math.Max(70, Math.Min(200, ScalePct)) / 100f)); }
         public bool NeedsDetail() { return ShowCoreBars || ShowCoreList || ShowCoreTemp || ShowGpuPower || ShowGpuFan || ShowNet || ShowDiskActivity; }
 
@@ -126,7 +128,8 @@ namespace WinFolderCleanerApp
 
         public void Sanitize()
         {
-            RefreshMs = Math.Max(250, Math.Min(2000, RefreshMs));
+            RefreshMs = Math.Max(100, Math.Min(2000, RefreshMs));
+            Smoothing = Math.Max(0, Math.Min(2, Smoothing));
             OpacityPct = Math.Max(40, Math.Min(96, OpacityPct));
             FontSize = Math.Max(8f, Math.Min(16f, FontSize));
             if (MonitorIndex < 0) MonitorIndex = 0;
@@ -174,7 +177,7 @@ namespace WinFolderCleanerApp
             OpacityPct = 86; FontSize = 10f; Spacing = 4; Padding = 10;
             FontFamily = "Consolas"; AccentName = "Ciano";
             BgStyle = "Vidro"; CornerRadius = 8; ShowBorder = true; ScalePct = 100; AccentHex = "";
-            ColorByLoad = true; ShowHeader = true; ShowDots = true; ShowLoadBars = true;
+            ColorByLoad = true; ShowHeader = true; ShowDots = true; ShowLoadBars = true; ShowSparklines = true; Smoothing = 1;
             ApplyPreset("Completa");
         }
 

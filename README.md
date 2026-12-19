@@ -51,7 +51,7 @@ Além da limpeza, reúne diagnóstico de saúde, otimização reversível, bench
 | **Desempenho e Benchmarks** | CPU, GPU, RAM e disco (leitura sem cache do Windows), testes de estabilidade com corte térmico e histórico com variação %. |
 | **Otimização e Modo Gamer** | Ajustes 100% reversíveis, detecção de jogos, perfis por jogo, gravação de sessões, manutenção e auditoria de drivers. |
 | **GPU e Processos** | Preferência de GPU por app, VRAM por processo e gerenciador de processos. |
-| **HUD (overlay)** | Processo independente com FPS real, 1% low, frame time, CPU/GPU/RAM. Fundo Vidro, Sólido ou Sem fundo, cantos, escala, cor própria e 5 presets. |
+| **HUD (overlay)** | Processo independente com FPS real (ETW ou RTSS), 1% low, frame time, CPU/GPU/RAM em tempo real (NVML nas placas NVIDIA, atualização de 100 ms) e gráficos de histórico. Fundo Vidro, Sólido ou Sem fundo, cantos, escala, cor própria e 5 presets. |
 | **Histórico e Logs** | Registro de tudo que o programa fez, com antes/depois, desfazer, filtros, exportação (CSV/JSON) e visualizador de logs. |
 | **Atualizações** | Central com changelog formatado, canal Estável/Beta e verificação SHA-256 antes de instalar. |
 | **Temas** | 8 temas (Padrão, Branco, Preto, AMOLED, Grafite, Oceano, Nord e **Automático**, que segue o Windows) e 9 cores de destaque. |

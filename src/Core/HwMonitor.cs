@@ -424,7 +424,7 @@ namespace WinFolderCleanerApp
 
         static void RefreshGpuCounters()
         {
-            if ((DateTime.Now - lastGpuRefresh).TotalSeconds < 5) return;
+            if ((DateTime.Now - lastGpuRefresh).TotalSeconds < 2) return;   // v3.1: processo novo de jogo aparece em até 2 s (era 5)
             lastGpuRefresh = DateTime.Now;
             try
             {
@@ -541,6 +541,76 @@ namespace WinFolderCleanerApp
             return list;
         }
 
+        // ---------------------------------------------------------------- leituras lentas (thread própria)
+        static Thread slowThread;
+        static volatile bool slowStop;
+        static DateTime lastDiskPoll = DateTime.MinValue;
+
+        static void EnsureSlowThread()
+        {
+            if (slowThread != null) return;
+            slowThread = new Thread(delegate()
+            {
+                while (!slowStop)
+                {
+                    try { SlowPoll(false); } catch (Exception ex) { Crash.Log("HW", "SlowPoll", ex); }
+                    Thread.Sleep(1500);
+                }
+            }) { IsBackground = true, Name = "WFC-HW-slow" };
+            slowThread.Start();
+        }
+
+        // Os valores novos são montados em variáveis locais e só então publicados: antes eram zerados no começo da leitura
+        // e a HUD piscava "N/D" no meio do ciclo.
+        static void SlowPoll(bool forceDisks)
+        {
+            double? cpuT; string cpuSrc; ReadCpuTemp(out cpuT, out cpuSrc);
+            double?[] coreT = null;
+            if (CollectDetail)
+            {
+                string cs; List<KeyValuePair<string, double>> ct = ReadExternalSensors("/intelcpu/|/amdcpu/|/cpu/", "Temperature", out cs);
+                int maxIdx = 0; foreach (KeyValuePair<string, double> kv in ct) maxIdx = Math.Max(maxIdx, GpuCounters.CoreTempIndex(kv.Key));
+                double?[] arr = new double?[maxIdx];
+                foreach (KeyValuePair<string, double> kv in ct) { int ix = GpuCounters.CoreTempIndex(kv.Key); if (ix > 0 && kv.Value > 5 && kv.Value < 125) arr[ix - 1] = Math.Round(kv.Value, 1); }
+                coreT = arr;
+                if (arr.Length == 0) Why("cpu.coretemp", "Temperatura por núcleo exige o LibreHardwareMonitor (ou OpenHardwareMonitor) aberto; o Windows não expõe esse sensor sozinho.");
+            }
+            if (lastClockMhz <= 0)
+            {
+                try
+                {
+                    using (ManagementObjectSearcher s = new ManagementObjectSearcher("SELECT CurrentClockSpeed FROM Win32_Processor"))
+                        foreach (ManagementObject o in s.Get()) { lastClockMhz = Convert.ToInt32(o["CurrentClockSpeed"] ?? 0); break; }
+                }
+                catch { }
+            }
+            double? gPower = null, gFan = null, gTemp = null, sUse = null; string gSrc = ""; int gClk = 0; long sMemU = 0, sMemT = 0;
+            if (!Nvml.Available)
+            {
+                GpuCounters.SmiReading smi = ReadNvidiaSmi();
+                if (smi != null)
+                {
+                    gTemp = smi.TempC; if (smi.TempC.HasValue) gSrc = "nvidia-smi";
+                    gPower = smi.PowerW; gFan = smi.FanPct; gClk = smi.ClockMhz; sUse = smi.UsePct; sMemU = smi.MemUsedBytes; sMemT = smi.MemTotalBytes;
+                    if (sMemT > 0 && cachedVramTotal < sMemT) cachedVramTotal = sMemT;
+                }
+            }
+            if (!gTemp.HasValue && !Nvml.Available)
+            {
+                string src;
+                List<KeyValuePair<string, double>> g = ReadExternalSensors("/gpu", "Temperature", out src);
+                double? gt = GpuCounters.PickCpuTemp(g);
+                if (gt.HasValue) { gTemp = Math.Round(gt.Value, 1); gSrc = src; }
+            }
+            List<DiskTempInfo> disks = null;
+            if (forceDisks || (DateTime.Now - lastDiskPoll).TotalSeconds >= 20) { disks = ReadDiskTemps(); lastDiskPoll = DateTime.Now; }   // temperatura de disco muda devagar
+
+            lastCpuTemp = cpuT; lastCpuTempSrc = cpuSrc;
+            if (coreT != null) lastCoreTemps = coreT;
+            lastGpuPower = gPower; lastGpuFan = gFan; lastGpuTemp = gTemp; lastGpuTempSrc = gSrc; lastGpuClockMhz = gClk; lastSmiUse = sUse; lastSmiMemUsed = sMemU; lastSmiMemTotal = sMemT;
+            if (disks != null) lastDisks = disks;
+        }
+
         // ---------------------------------------------------------------- captura
         public static HwSnapshot Capture(bool fullRefresh)
         {
@@ -569,57 +639,30 @@ namespace WinFolderCleanerApp
                 }
                 catch (Exception ex) { Why("ram", ex.Message); }   // fora do Windows (testes/CI) a API não existe
 
-                double? gpuUse; long vramUsed;
-                ReadGpuMetrics(out gpuUse, out vramUsed);
+                // v3.1: NVIDIA lê direto do driver (NVML, como o MSI Afterburner): instantâneo, sem abrir processo.
+                // Outras placas usam os contadores do Windows. As leituras lentas (sensores WMI, discos, nvidia-smi) rodam em outra thread
+                // e só deixam valores prontos aqui, então nada disso atrasa o ciclo rápido da HUD.
+                Nvml.Reading nv = Nvml.Read();
+                double? gpuUse = null; long vramUsed = 0;
+                if (nv != null) { gpuUse = nv.UsePct; vramUsed = nv.MemUsed; if (nv.MemTotal > cachedVramTotal) cachedVramTotal = nv.MemTotal; }
+                else ReadGpuMetrics(out gpuUse, out vramUsed);
                 snap.GpuUsagePct = gpuUse;
                 snap.VramUsedBytes = vramUsed;
-
-                if (fullRefresh || (DateTime.Now - lastSlowPoll).TotalSeconds >= 1.5)
-                {
-                    lastSlowPoll = DateTime.Now;
-                    ReadCpuTemp(out lastCpuTemp, out lastCpuTempSrc);
-                    lastClockMhz = ReadCpuClock();
-                    if (CollectDetail)
-                    {
-                        string cs; List<KeyValuePair<string, double>> ct = ReadExternalSensors("/intelcpu/|/amdcpu/|/cpu/", "Temperature", out cs);
-                        int maxIdx = 0; foreach (KeyValuePair<string, double> kv in ct) maxIdx = Math.Max(maxIdx, GpuCounters.CoreTempIndex(kv.Key));
-                        double?[] arr = new double?[maxIdx];
-                        foreach (KeyValuePair<string, double> kv in ct) { int ix = GpuCounters.CoreTempIndex(kv.Key); if (ix > 0 && kv.Value > 5 && kv.Value < 125) arr[ix - 1] = Math.Round(kv.Value, 1); }
-                        lastCoreTemps = arr;
-                        if (arr.Length == 0) Why("cpu.coretemp", "Temperatura por núcleo exige o LibreHardwareMonitor (ou OpenHardwareMonitor) aberto; o Windows não expõe esse sensor sozinho.");
-                    }
-                    if (lastClockMhz <= 0)
-                    {
-                        try
-                        {
-                            using (ManagementObjectSearcher s = new ManagementObjectSearcher("SELECT CurrentClockSpeed FROM Win32_Processor"))
-                                foreach (ManagementObject o in s.Get()) { lastClockMhz = Convert.ToInt32(o["CurrentClockSpeed"] ?? 0); break; }
-                        }
-                        catch { }
-                    }
-                    GpuCounters.SmiReading smi = ReadNvidiaSmi();
-                    lastGpuPower = null; lastGpuFan = null; lastGpuTemp = null; lastGpuTempSrc = ""; lastGpuClockMhz = 0; lastSmiUse = null; lastSmiMemUsed = lastSmiMemTotal = 0;
-                    if (smi != null)
-                    {
-                        lastGpuTemp = smi.TempC; if (smi.TempC.HasValue) lastGpuTempSrc = "nvidia-smi";
-                        lastGpuPower = smi.PowerW; lastGpuFan = smi.FanPct; lastGpuClockMhz = smi.ClockMhz; lastSmiUse = smi.UsePct; lastSmiMemUsed = smi.MemUsedBytes; lastSmiMemTotal = smi.MemTotalBytes;
-                        if (lastSmiMemTotal > 0 && cachedVramTotal < lastSmiMemTotal) cachedVramTotal = lastSmiMemTotal;
-                    }
-                    if (!lastGpuTemp.HasValue)
-                    {
-                        string src;
-                        List<KeyValuePair<string, double>> g = ReadExternalSensors("/gpu", "Temperature", out src);
-                        double? gt = GpuCounters.PickCpuTemp(g);
-                        if (gt.HasValue) { lastGpuTemp = Math.Round(gt.Value, 1); lastGpuTempSrc = src; }
-                    }
-                    lastDisks = ReadDiskTemps();
-                }
+                lastClockMhz = ReadCpuClock();
+                if (fullRefresh) SlowPoll(true); else EnsureSlowThread();
 
                 snap.CpuTempC = lastCpuTemp; snap.CpuTempSource = lastCpuTempSrc;
                 snap.CpuTempApprox = lastCpuTemp.HasValue && lastCpuTempSrc.StartsWith("ACPI");
                 if (CollectDetail) ReadDetail(snap);
                 snap.GpuTempC = lastGpuTemp; snap.GpuTempSource = lastGpuTempSrc;
                 snap.GpuClockMhz = lastGpuClockMhz;
+                if (nv != null)
+                {
+                    if (nv.TempC.HasValue) { snap.GpuTempC = nv.TempC; snap.GpuTempSource = "NVML (driver NVIDIA)"; }
+                    if (nv.ClockMhz > 0) snap.GpuClockMhz = nv.ClockMhz;
+                    if (nv.PowerW.HasValue) snap.GpuPowerW = nv.PowerW;
+                    if (nv.FanPct.HasValue) snap.GpuFanPct = nv.FanPct;
+                }
                 if (!snap.GpuUsagePct.HasValue && lastSmiUse.HasValue) snap.GpuUsagePct = lastSmiUse;
                 if (snap.VramUsedBytes <= 0 && lastSmiMemUsed > 0) snap.VramUsedBytes = lastSmiMemUsed;
                 snap.VramTotalBytes = cachedVramTotal;

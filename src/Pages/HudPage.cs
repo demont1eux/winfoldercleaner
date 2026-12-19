@@ -142,7 +142,9 @@ namespace WinFolderCleanerApp
         Label lblOp, lblFn, lblSp, lblFpsInfo, lblCorner, lblScale;
         DarkSelect cbBg;
         TextBox tbHex;
-        CheckBox ckBorder, ckHeader, ckDots, ckLoadBars, ckByLoad;
+        CheckBox ckBorder, ckHeader, ckDots, ckLoadBars, ckByLoad, ckSpark;
+        DarkSelect cbSmooth;
+        static readonly string[] SmoothNames = { "Nenhuma (valores crus)", "Leve", "Média" };
         static readonly string[] BgNames = { "Vidro", "Sólido", "Sem fundo" }, BgKeys = { "Vidro", "Solido", "SemFundo" };
 
         CheckBox StyleCk(string text, string hint)
@@ -156,7 +158,7 @@ namespace WinFolderCleanerApp
         void ReadStyleToConfig()
         {
             cfg.ShowBorder = ckBorder.Checked; cfg.ShowHeader = ckHeader.Checked; cfg.ShowDots = ckDots.Checked;
-            cfg.ShowLoadBars = ckLoadBars.Checked; cfg.ColorByLoad = ckByLoad.Checked;
+            cfg.ShowLoadBars = ckLoadBars.Checked; cfg.ColorByLoad = ckByLoad.Checked; cfg.ShowSparklines = ckSpark.Checked;
         }
         CheckBox ckHoriz, ckFps, ckFt, ckCpu, ckCpuT, ckCpuC, ckGpu, ckGpuT, ckGpuC, ckVram, ckRam, ckDisk, ckUp, ckClock;
 
@@ -468,7 +470,12 @@ namespace WinFolderCleanerApp
             ckDots = StyleCk("Pontos de status", "Bolinha colorida antes de cada linha.");
             ckLoadBars = StyleCk("Barras de carga", "Barra fina sob CPU, GPU, VRAM e RAM.");
             ckByLoad = StyleCk("Cores por carga", "Verde, âmbar e vermelho conforme uso e temperatura. Desligado, os valores ficam na cor do texto.");
-            Grid(ref y, ckBorder, ckHeader, ckDots, ckLoadBars, ckByLoad);
+            ckSpark = StyleCk("Gráficos de histórico", "Mini-gráfico dos últimos segundos sob CPU, GPU, VRAM e RAM (modo vertical). Substitui a barra fina.");
+            Grid(ref y, ckBorder, ckHeader, ckDots, ckLoadBars, ckByLoad, ckSpark);
+            cbSmooth = MakeCombo(0, y, 200, "Suavização dos percentuais", SmoothNames);
+            tip.SetToolTip(cbSmooth, "Evita degraus falsos (8% -> 30% sem motivo) nos percentuais de uso. FPS e temperaturas nunca são suavizados. Com 'Nenhuma' você vê o valor cru do contador.");
+            cbSmooth.SelectedIndexChanged += delegate { if (!loadingUi && cbSmooth.SelectedIndex >= 0) { cfg.Smoothing = cbSmooth.SelectedIndex; ApplyLive(); } };
+            y += Theme.Px(58);
 
             Section(ref y, "Desempenho no jogo", "FPS real medido pelos eventos de apresentação de quadros (precisa de administrador). Sem medição: N/D.");
             ckFps = Ck("FPS", "FPS real medido por ETW (DXGI/D3D9).");
@@ -510,7 +517,7 @@ namespace WinFolderCleanerApp
             lblHudState = new Label { Text = "HUD desligada.", ForeColor = Theme.Muted, BackColor = Theme.Bg, Font = Theme.F(8.5f, FontStyle.Regular) };
             AddAt(lblHudState, 0, y, 620, 18); y += Theme.Px(24);
 
-            cbRefresh = MakeCombo(0, y, 145, "Atualização", new[] { "250 ms", "500 ms", "1000 ms", "2000 ms" });
+            cbRefresh = MakeCombo(0, y, 145, "Atualização", new[] { "100 ms", "200 ms", "250 ms", "500 ms", "1000 ms", "2000 ms" });
             cbRefresh.SelectedIndexChanged += delegate { if (!loadingUi) { cfg.RefreshMs = int.Parse(cbRefresh.SelectedItem.ToString().Replace(" ms", "")); ApplyLive(); } };
             string[] mons = new string[Screen.AllScreens.Length];
             for (int i = 0; i < mons.Length; i++) mons[i] = (i == 0 ? "Principal" : "Monitor " + (i + 1));
@@ -588,7 +595,8 @@ namespace WinFolderCleanerApp
             tbHex.Text = cfg.AccentHex ?? "";
             tbCorner.Value = Math.Max(0, Math.Min(20, cfg.CornerRadius)); lblCorner.Text = "Cantos (" + tbCorner.Value + " px)";
             tbScale.Value = Math.Max(70, Math.Min(200, cfg.ScalePct)); lblScale.Text = "Escala geral (" + tbScale.Value + "%)";
-            ckBorder.Checked = cfg.ShowBorder; ckHeader.Checked = cfg.ShowHeader; ckDots.Checked = cfg.ShowDots; ckLoadBars.Checked = cfg.ShowLoadBars; ckByLoad.Checked = cfg.ColorByLoad;
+            ckBorder.Checked = cfg.ShowBorder; ckHeader.Checked = cfg.ShowHeader; ckDots.Checked = cfg.ShowDots; ckLoadBars.Checked = cfg.ShowLoadBars; ckByLoad.Checked = cfg.ColorByLoad; ckSpark.Checked = cfg.ShowSparklines;
+            cbSmooth.SelectedIndex = Math.Max(0, Math.Min(2, cfg.Smoothing));
             ckHoriz.Checked = cfg.Horizontal;
             tbOpacity.Value = Math.Max(40, Math.Min(96, cfg.OpacityPct));
             lblOp.Text = "Opacidade (" + tbOpacity.Value + "%)";

@@ -80,7 +80,8 @@ namespace WinFolderCleanerApp
         const ulong INVALID_HANDLE = 0xFFFFFFFFFFFFFFFFUL;
 
         static readonly object lk = new object();
-        static readonly Dictionary<uint, FrameStats> perPid = new Dictionary<uint, FrameStats>();
+        // por processo e por swapchain: overlays (Discord, Steam, NVIDIA) apresentam a própria swapchain dentro do jogo e somavam quadros falsos
+        static readonly Dictionary<uint, Dictionary<ulong, FrameStats>> perPid = new Dictionary<uint, Dictionary<ulong, FrameStats>>();
         static readonly Dictionary<uint, string> names = new Dictionary<uint, string>();
         static EventRecordCallback callback;           // referência estática: o GC não pode coletar o delegate
         static ulong session, trace;
@@ -217,10 +218,14 @@ namespace WinFolderCleanerApp
                 uint pid = (uint)Marshal.ReadInt32(rec, 12);
                 long ts = Marshal.ReadInt64(rec, 16);
                 double t = ts / (double)Stopwatch.Frequency;
-                FrameStats fs;
+                ulong chain = 0;   // 1º campo do evento Present = ponteiro da swapchain (EVENT_RECORD: UserDataLength em 86, UserData em 96)
+                ushort udLen = (ushort)Marshal.ReadInt16(rec, 86);
+                if (udLen >= 8) { IntPtr ud = Marshal.ReadIntPtr(rec, 96); if (ud != IntPtr.Zero) chain = (ulong)Marshal.ReadInt64(ud); }
+                FrameStats fs; Dictionary<ulong, FrameStats> chains;
                 lock (perPid)
                 {
-                    if (!perPid.TryGetValue(pid, out fs)) { fs = new FrameStats(1.0, 2.0, 2400); perPid[pid] = fs; }
+                    if (!perPid.TryGetValue(pid, out chains)) { chains = new Dictionary<ulong, FrameStats>(); perPid[pid] = chains; }
+                    if (!chains.TryGetValue(chain, out fs)) { fs = new FrameStats(1.0, 2.0, 2400); chains[chain] = fs; }
                 }
                 fs.Add(t);
             }
@@ -247,8 +252,17 @@ namespace WinFolderCleanerApp
             if (!running) return new FpsReading();
             double now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
             List<FpsSelector.Candidate> cands = new List<FpsSelector.Candidate>();
-            Dictionary<uint, FrameStats> copy;
-            lock (perPid) { copy = new Dictionary<uint, FrameStats>(perPid); }
+            Dictionary<uint, FrameStats> copy = new Dictionary<uint, FrameStats>();
+            lock (perPid)
+            {
+                // de cada processo vale a swapchain que mais apresenta quadros (a do jogo); as de overlays ficam de fora
+                foreach (KeyValuePair<uint, Dictionary<ulong, FrameStats>> kv in perPid)
+                {
+                    FrameStats top = null; double topFps = -1;
+                    foreach (FrameStats fs in kv.Value.Values) { FpsReading rr = fs.Read(now, 0); double f = rr.Valid ? rr.Fps : 0; if (f > topFps) { topFps = f; top = fs; } }
+                    if (top != null) copy[kv.Key] = top;
+                }
+            }
             foreach (KeyValuePair<uint, FrameStats> kv in copy)
             {
                 if (kv.Key == selfPid) continue;
@@ -260,7 +274,15 @@ namespace WinFolderCleanerApp
             if (now - lastCleanup > 30)
             {
                 lastCleanup = now;
-                lock (perPid) { foreach (uint k in new List<uint>(perPid.Keys)) if (now - perPid[k].LastTime > 30) perPid.Remove(k); }
+                lock (perPid)
+                {
+                    foreach (uint k in new List<uint>(perPid.Keys))
+                    {
+                        Dictionary<ulong, FrameStats> ch = perPid[k];
+                        foreach (ulong c in new List<ulong>(ch.Keys)) if (now - ch[c].LastTime > 30) ch.Remove(c);
+                        if (ch.Count == 0) perPid.Remove(k);
+                    }
+                }
             }
             if (pick == null) return new FpsReading();
             FpsReading res = copy[pick.Pid].Read(now, graphPoints);

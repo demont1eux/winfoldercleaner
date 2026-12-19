@@ -16,6 +16,7 @@ namespace WinFolderCleanerApp
         public double Pct = -1;  // 0..100 para barra de carga inline (-1 = sem barra)
         public double[] Bars;    // % de uso por thread lógica (0..100); desenhado como barras verticais
         public double[] Graph;   // frame times (ms) reais; quando preenchido a linha é desenhada como gráfico
+        public double[] Spark;   // v3.1: histórico recente do percentual (mini-gráfico sob a linha)
     }
 
     // Sobreposição (HUD) flutuante transparente. Roda no processo próprio da HUD (HudHost), independente da janela principal.
@@ -154,6 +155,21 @@ namespace WinFolderCleanerApp
             base.OnMouseUp(e);
         }
 
+        // v3.1: suavização dos percentuais de uso (o FPS e as temperaturas nunca passam por aqui)
+        readonly Smoother smCpu = new Smoother(), smGpu = new Smoother();
+        readonly List<Smoother> smCores = new List<Smoother>();
+        void SmoothSnapshot(HwSnapshot s)
+        {
+            double a = Smoother.AlphaFor(cfg.Smoothing, cfg.RefreshMs);
+            s.CpuUsagePct = Math.Round(smCpu.Next(s.CpuUsagePct, a), 1);
+            if (s.GpuUsagePct.HasValue) s.GpuUsagePct = Math.Round(smGpu.Next(s.GpuUsagePct.Value, a), 1);
+            if (s.CoreUsage != null)
+            {
+                while (smCores.Count < s.CoreUsage.Length) smCores.Add(new Smoother());
+                for (int i = 0; i < s.CoreUsage.Length; i++) s.CoreUsage[i] = Math.Round(smCores[i].Next(s.CoreUsage[i], a), 1);
+            }
+        }
+
         void Tick()
         {
             if (busy || cfg == null) return;
@@ -165,9 +181,12 @@ namespace WinFolderCleanerApp
                 {
                     HwMonitor.CollectDetail = cfg != null && cfg.NeedsDetail();
                     HwSnapshot s = HwMonitor.Capture(false);
+                    SmoothSnapshot(s);
                     FpsLimiterStatus f = fpsSt;
                     if (f == null || (DateTime.Now - lastRtss).TotalSeconds > 5) { f = FpsLimiter.GetStatus(); lastRtss = DateTime.Now; }
                     FpsReading r = needFps ? FpsMonitor.Read(120) : new FpsReading();
+                    // sem leitura própria (sem admin, Vulkan/OpenGL ou tela cheia exclusiva): usa o FPS do RTSS, a mesma fonte do Afterburner
+                    if (needFps && !r.Valid) { FpsReading rt = RtssFps.Read(); if (rt.Valid) r = rt; }
                     Work.Post(this, delegate
                     {
                         busy = false;
@@ -335,6 +354,10 @@ namespace WinFolderCleanerApp
             foreach (var kv in blocks)
                 if (emitted.Add(kv.Key)) outLines.AddRange(kv.Value);
 
+ // v3.1: histórico para os mini-gráficos
+            if (cfg.ShowSparklines && !cfg.Horizontal)
+                foreach (HudLine ln in outLines) if (ln.Pct >= 0 && ln.Key != "") ln.Spark = PushHistory(ln.Key, ln.Pct);
+
             // v3.1: sem "cores por carga" todos os valores ficam na cor do texto (as barras seguem a cor de destaque)
             if (!cfg.ColorByLoad)
             {
@@ -466,13 +489,41 @@ namespace WinFolderCleanerApp
                 catch { }
                 int headH = cfg.ShowHeader ? Theme.Px(20) : 0;
                 int h = pad * 2 + headH;
-                foreach (HudLine it in lines) h += it.Graph != null ? GraphHeight(rowH) : (it.Bars != null ? BarsHeight(rowH) : (rowH + (it.Pct >= 0 && cfg.ShowLoadBars ? Theme.Px(4) : 0)));
+                foreach (HudLine it in lines) h += it.Graph != null ? GraphHeight(rowH) : (it.Bars != null ? BarsHeight(rowH) : (rowH + (it.Spark != null ? SparkHeight(rowH) : (it.Pct >= 0 && cfg.ShowLoadBars ? Theme.Px(4) : 0))));
                 return new Size(w, Math.Max(Theme.Px(48), h));
             }
         }
 
         static int GraphHeight(int rowH) { return (int)(rowH * 2.2f); }
         static int BarsHeight(int rowH) { return (int)(rowH * 1.9f); }
+
+        static int SparkHeight(int rowH) { return Math.Max(Theme.Px(14), (int)(rowH * 0.85)); }
+
+        // histórico recente de cada medidor (60 pontos), guardado por nome da linha
+        static readonly Dictionary<string, List<double>> history = new Dictionary<string, List<double>>();
+        static double[] PushHistory(string key, double v)
+        {
+            lock (history)
+            {
+                List<double> l; if (!history.TryGetValue(key, out l)) { l = new List<double>(); history[key] = l; }
+                l.Add(Math.Max(0, Math.Min(100, v)));
+                if (l.Count > 60) l.RemoveRange(0, l.Count - 60);
+                return l.ToArray();
+            }
+        }
+
+        static void PaintSpark(Graphics g, Rectangle r, double[] pts, Color c)
+        {
+            if (pts == null || pts.Length < 2 || r.Width < 10 || r.Height < 6) return;
+            using (SolidBrush bg = new SolidBrush(Color.FromArgb(40, 255, 255, 255))) g.FillRectangle(bg, r);
+            PointF[] p = new PointF[pts.Length];
+            for (int i = 0; i < pts.Length; i++) p[i] = new PointF(r.X + r.Width * (float)i / (pts.Length - 1), r.Bottom - 1 - (r.Height - 2) * (float)(pts[i] / 100.0));
+            PointF[] fill = new PointF[pts.Length + 2];
+            Array.Copy(p, fill, pts.Length); fill[pts.Length] = new PointF(r.Right, r.Bottom - 1); fill[pts.Length + 1] = new PointF(r.X, r.Bottom - 1);
+            using (SolidBrush fb = new SolidBrush(Color.FromArgb(70, c))) g.FillPolygon(fb, fill);
+            using (Pen pen = new Pen(c, 1.4f)) g.DrawLines(pen, p);
+            using (SolidBrush dot = new SolidBrush(c)) g.FillEllipse(dot, p[p.Length - 1].X - 2, p[p.Length - 1].Y - 2, 4, 4);
+        }
 
         static void PaintBars(Graphics g, Rectangle r, double[] pct, Color acc, bool byLoad)
         {
@@ -605,7 +656,13 @@ namespace WinFolderCleanerApp
                         txt(it.Key, fKey, acc, new Rectangle(x0 + kOff, y, keyW - kOff, rowH), StringAlignment.Near);
                         txt(it.Value, fVal, it.Color, new Rectangle(x0 + keyW, y, Math.Max(20, contentW - keyW), rowH), StringAlignment.Far);
                         y += rowH;
-                        if (it.Pct >= 0 && cfg.ShowLoadBars)
+                        if (it.Spark != null)
+                        {
+                            int sh = SparkHeight(rowH);
+                            PaintSpark(g, new Rectangle(x0, y, contentW, sh - Theme.Px(3)), it.Spark, cfg.ColorByLoad ? it.Color : acc);
+                            y += sh;
+                        }
+                        else if (it.Pct >= 0 && cfg.ShowLoadBars)
                         {
                             Rectangle tr = new Rectangle(x0 + Theme.Px(10), y - Theme.Px(2), Math.Max(20, contentW - Theme.Px(10)), Theme.Px(2));
                             Theme.FillRound(g, tr, 1, Color.FromArgb(50, Theme.Border), null);

@@ -214,7 +214,8 @@ namespace WinFolderCleanerApp
             else if (installed) pills.Add(new KeyValuePair<string, Color>("INSTALADA", Theme.Accent));
             if (r.IsPrerelease) pills.Add(new KeyValuePair<string, Color>("BETA", Theme.Amber));
             int x = b.Right - 12;
-            using (Font pf = Theme.F(7.2f, FontStyle.Bold))
+            Font pf = Theme.F(7.2f, FontStyle.Bold);   // fonte em cache do Theme: NUNCA descartar com using
+            {
                 foreach (KeyValuePair<string, Color> pl in pills)
                 {
                     SizeF sz = g.MeasureString(pl.Key, pf); int w = (int)sz.Width + 12;
@@ -222,6 +223,7 @@ namespace WinFolderCleanerApp
                     Theme.FillRound(g, pr, 8, Color.FromArgb(40, pl.Value), Color.FromArgb(120, pl.Value));
                     Theme.Draw(g, pl.Key, pf, pl.Value, pr, StringAlignment.Center, StringAlignment.Center);
                 }
+            }
         }
 
         void ShowSelectedRelease()
