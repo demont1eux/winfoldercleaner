@@ -143,6 +143,25 @@ namespace WinFolderCleanerApp
             return err;
         }
 
+        // v3.1: resumo para o topo da tela e limpeza/exportação extra
+        public static string Summary(List<HistoryEntry> list)
+        {
+            if (list == null || list.Count == 0) return "Nenhuma operação registrada ainda";
+            int ok = list.Count(e => e.Result == "Sucesso" && !e.Undone), err = list.Count(e => e.Result == "Erro"), rev = list.Count(e => e.Reversible && !e.Undone);
+            return list.Count + " operações  ·  " + ok + " com sucesso  ·  " + err + (err == 1 ? " erro" : " erros") + "  ·  " + rev + " reversíveis  ·  última em " + list[0].Timestamp;
+        }
+
+        public static void Clear()
+        {
+            lock (sync) { Save(new List<HistoryEntry>()); }
+        }
+
+        public static void ExportJson(string path)
+        {
+            JavaScriptSerializer ser = new JavaScriptSerializer(); ser.MaxJsonLength = 16 * 1024 * 1024;
+            File.WriteAllText(path, ser.Serialize(All()), new UTF8Encoding(true));
+        }
+
         public static void ExportCsv(string path)
         {
             List<HistoryEntry> list = All();

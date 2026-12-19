@@ -10,8 +10,8 @@ using System.Windows.Forms;
 
 namespace WinFolderCleanerApp
 {
-    public enum ThemeMode { Padrao, Branco, Preto, Amoled }
-    public enum AccentMode { Ciano, Azul, Esmeralda, Roxo, Ambar, Coral, Rosa }
+    public enum ThemeMode { Padrao, Branco, Preto, Amoled, Grafite, Oceano, Nord, Auto }
+    public enum AccentMode { Ciano, Azul, Esmeralda, Roxo, Ambar, Coral, Rosa, Lima, Laranja }
 
     public static class Theme
     {
@@ -19,7 +19,22 @@ namespace WinFolderCleanerApp
         public static int Px(int v) { return (int)Math.Round(v * S); }
         public static ThemeMode CurrentMode = ThemeMode.Padrao;
         public static AccentMode CurrentAccent = AccentMode.Ciano;
-        public static bool IsLight { get { return CurrentMode == ThemeMode.Branco; } }
+        // Efetivo: no modo Auto segue o aplicativo do Windows (claro/escuro); nos demais é o próprio modo.
+        public static ThemeMode Effective { get { return CurrentMode == ThemeMode.Auto ? (WindowsPrefersLight() ? ThemeMode.Branco : ThemeMode.Preto) : CurrentMode; } }
+        public static bool IsLight { get { return Effective == ThemeMode.Branco; } }
+
+        public static bool WindowsPrefersLight()
+        {
+            try
+            {
+                using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    object v = k == null ? null : k.GetValue("AppsUseLightTheme");
+                    return v is int && (int)v == 1;
+                }
+            }
+            catch { return false; }
+        }
 
         public static Color Bg = Color.FromArgb(11, 13, 18);
         public static Color Panel = Color.FromArgb(18, 21, 29);
@@ -45,6 +60,10 @@ namespace WinFolderCleanerApp
                 case ThemeMode.Branco: return "Branco";
                 case ThemeMode.Preto: return "Preto";
                 case ThemeMode.Amoled: return "AMOLED";
+                case ThemeMode.Grafite: return "Grafite";
+                case ThemeMode.Oceano: return "Oceano";
+                case ThemeMode.Nord: return "Nord";
+                case ThemeMode.Auto: return "Automático";
                 default: return "Padrão";
             }
         }
@@ -59,6 +78,8 @@ namespace WinFolderCleanerApp
                 case AccentMode.Ambar: return "Âmbar";
                 case AccentMode.Coral: return "Coral";
                 case AccentMode.Rosa: return "Rosa";
+                case AccentMode.Lima: return "Lima";
+                case AccentMode.Laranja: return "Laranja";
                 default: return "Ciano";
             }
         }
@@ -87,8 +108,42 @@ namespace WinFolderCleanerApp
         {
             CurrentMode = m;
             CurrentAccent = a;
-            switch (m)
+            ThemeMode pal = Effective;
+            switch (pal)
             {
+                case ThemeMode.Grafite:
+                    Bg = Color.FromArgb(24, 25, 28);
+                    Panel = Color.FromArgb(32, 33, 37);
+                    Panel2 = Color.FromArgb(42, 44, 49);
+                    Hover = Color.FromArgb(54, 56, 63);
+                    Border = Color.FromArgb(58, 60, 67);
+                    Text = Color.FromArgb(233, 234, 238);
+                    Muted = Color.FromArgb(150, 154, 164);
+                    Accent = Color.FromArgb(14, 165, 233);
+                    AccentHover = Color.FromArgb(56, 189, 248);
+                    break;
+                case ThemeMode.Oceano:
+                    Bg = Color.FromArgb(6, 16, 28);
+                    Panel = Color.FromArgb(10, 25, 42);
+                    Panel2 = Color.FromArgb(16, 36, 58);
+                    Hover = Color.FromArgb(24, 50, 78);
+                    Border = Color.FromArgb(30, 58, 88);
+                    Text = Color.FromArgb(226, 240, 252);
+                    Muted = Color.FromArgb(122, 154, 184);
+                    Accent = Color.FromArgb(34, 211, 238);
+                    AccentHover = Color.FromArgb(103, 232, 249);
+                    break;
+                case ThemeMode.Nord:
+                    Bg = Color.FromArgb(36, 41, 51);
+                    Panel = Color.FromArgb(46, 52, 64);
+                    Panel2 = Color.FromArgb(59, 66, 82);
+                    Hover = Color.FromArgb(67, 76, 94);
+                    Border = Color.FromArgb(76, 86, 106);
+                    Text = Color.FromArgb(236, 239, 244);
+                    Muted = Color.FromArgb(158, 169, 189);
+                    Accent = Color.FromArgb(136, 192, 208);
+                    AccentHover = Color.FromArgb(163, 209, 222);
+                    break;
                 case ThemeMode.Branco:
                     Bg = Color.FromArgb(241, 245, 249);
                     Panel = Color.FromArgb(255, 255, 255);
@@ -142,8 +197,12 @@ namespace WinFolderCleanerApp
                 case AccentMode.Ambar: Accent = Color.FromArgb(245, 158, 11); AccentHover = Color.FromArgb(251, 191, 36); break;
                 case AccentMode.Coral: Accent = Color.FromArgb(239, 68, 68); AccentHover = Color.FromArgb(248, 113, 113); break;
                 case AccentMode.Rosa: Accent = Color.FromArgb(236, 72, 153); AccentHover = Color.FromArgb(244, 114, 182); break;
+                case AccentMode.Lima: Accent = Color.FromArgb(132, 204, 22); AccentHover = Color.FromArgb(163, 230, 53); break;
+                case AccentMode.Laranja: Accent = Color.FromArgb(249, 115, 22); AccentHover = Color.FromArgb(251, 146, 60); break;
                 default:
-                    if (m == ThemeMode.Branco) { Accent = Color.FromArgb(2, 132, 199); AccentHover = Color.FromArgb(14, 165, 233); }
+                    if (pal == ThemeMode.Branco) { Accent = Color.FromArgb(2, 132, 199); AccentHover = Color.FromArgb(14, 165, 233); }
+                    else if (pal == ThemeMode.Oceano) { Accent = Color.FromArgb(34, 211, 238); AccentHover = Color.FromArgb(103, 232, 249); }
+                    else if (pal == ThemeMode.Nord) { Accent = Color.FromArgb(136, 192, 208); AccentHover = Color.FromArgb(163, 209, 222); }
                     else { Accent = Color.FromArgb(14, 165, 233); AccentHover = Color.FromArgb(56, 189, 248); }
                     break;
             }

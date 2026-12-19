@@ -49,7 +49,7 @@ namespace WinFolderCleanerApp
             ExtraH = Theme.Px(122);
 
             liveTimer.Interval = 1500;
-            liveTimer.Tick += delegate { if (Visible && mode == 0 && !busy) PollOnce(false); };
+            liveTimer.Tick += delegate { if (Visible && Activity.Active && mode == 0 && !busy) PollOnce(false); };
             VisibleChanged += delegate { if (Visible && mode == 0) liveTimer.Start(); else liveTimer.Stop(); };
         }
 

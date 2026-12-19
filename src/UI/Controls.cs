@@ -234,7 +234,7 @@ namespace WinFolderCleanerApp
         public BusyBar()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-            Visible = false; t.Interval = 30; t.Tick += delegate { tick++; Invalidate(); };
+            Visible = false; t.Interval = 30; t.Tick += delegate { if (!Activity.Active) return; tick++; Invalidate(); };
         }
         protected override void OnPaint(PaintEventArgs pe)
         {

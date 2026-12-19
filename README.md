@@ -1,53 +1,96 @@
-﻿# WinFolderCleaner v3.0
+<div align="center">
+
+# WinFolderCleaner v3.1
+
+**Descubra o que está ocupando seu disco, limpe com segurança e deixe o Windows mais rápido, em um único `.exe` portátil de ~500 KB.**
 
 [![Release](https://img.shields.io/github/v/release/demont1eux/winfoldercleaner?style=flat-square&color=0ea5e9)](https://github.com/demont1eux/winfoldercleaner/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/demont1eux/winfoldercleaner/total?style=flat-square&color=22c55e)](https://github.com/demont1eux/winfoldercleaner/releases)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-1f2937?style=flat-square)](https://github.com/demont1eux/winfoldercleaner)
 [![License](https://img.shields.io/github/license/demont1eux/winfoldercleaner?style=flat-square)](LICENSE)
 
-Utilitário portátil para Windows 10/11 que une **limpeza segura de disco**, **mapa visual Treemap**, **diagnóstico inteligente de hardware**, **otimização reversível**, **benchmarks** e **HUD leve de FPS/telemetria** em um único executável (`~500 KB`, sem instalador).
+[**⬇ Baixar a última versão**](https://github.com/demont1eux/winfoldercleaner/releases/latest) · [Novidades](CHANGELOG.md) · [Como validar no Windows](docs/VALIDACAO-WINDOWS.md)
 
-![Screenshot do WinFolderCleaner](docs/screenshot.png)
+<img src="docs/screenshots/pastas.png" alt="Tela Pastas: cada pasta classificada em Pode apagar, Revisar, Em uso ou Não mexa" width="860">
+
+</div>
 
 ---
 
-## Principais Recursos
+## O que é
+
+O WinFolderCleaner olha dentro do `AppData`, de qualquer pasta ou de um disco inteiro e responde a pergunta que o Explorer não responde: **"isso aqui posso apagar?"**. Cada item recebe uma classificação, com a explicação do que é e de qual programa é:
+
+| Classificação | Significado |
+| --- | --- |
+| 🟢 **Pode apagar** | Cache e pastas vazias. Recriados sozinhos pelo programa dono. |
+| 🟠 **Revisar** | Sem uso recente ou sem dono conhecido. Você decide. |
+| 🔵 **Em uso** | Usado há pouco ou por um programa aberto. |
+| 🔴 **Não mexa** | Sistema, saves, senhas e configurações. Protegido contra exclusão. |
+
+Além da limpeza, reúne diagnóstico de saúde, otimização reversível, benchmarks, teste de velocidade e uma HUD de FPS leve, tudo sem instalador, sem serviço em segundo plano e sem telemetria.
+
+## Telas
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/armazenamento.png" alt="Mapa de armazenamento (Treemap) com pastas proporcionais ao tamanho"><br><sub><b>Armazenamento</b>: mapa Treemap do disco inteiro, do maior para o menor.</sub></td>
+<td width="50%"><img src="docs/screenshots/otimizacao.png" alt="Tela de otimização com ajustes recomendados e já aplicados"><br><sub><b>Otimização</b>: ajustes seguros, cada um explicado e reversível.</sub></td>
+</tr>
+</table>
+
+## Principais recursos
 
 | Módulo | O que faz |
-|---|---|
-| **Scanner & Pastas** | Audita `%APPDATA%`, `%LOCALAPPDATA%` ou qualquer pasta/disco, classifica cada item (*Pode apagar*, *Revisar*, *Em uso*, *Não mexa*) e separa cache de saves/configurações. |
-| **Armazenamento (Treemap)** | Mapa visual proporcional com gradiente, carregamento paralelo multi-thread, ordenação do maior para o menor e navegação por diretórios. |
-| **Limpeza** | Remove com segurança Lixeira, arquivos temporários, cache de shaders (NVIDIA/AMD/DirectX), Recent e CrashDumps. |
-| **Saúde & Diagnóstico** | Pontuação de saúde (0–100) + diagnóstico inteligente de CPU, GPU, temperaturas, RAM, VRAM e drivers com causas e soluções práticas. |
-| **Desempenho & Histórico** | Monitoramento nativo em tempo real, benchmarks de CPU, GPU (OpenGL), RAM e Disco 4K, testes de estabilidade com corte térmico e histórico com variação %. |
-| **Otimização & Modo Gamer** | Ajustes 100% reversíveis (Windows 10/11), detecção de jogos, perfis individuais, gravação de sessões, teste de velocidade de rede, manutenção e auditoria de drivers. |
-| **GPU & Processos** | Controle de preferência de GPU por app, monitoramento de VRAM por processo com guia para reduzir consumo alto (`NVIDIA Overlay`, `dwm.exe`, navegadores) e gerenciador de processos. |
-| **HUD Leve (Overlay)** | Processo independente (`--hud`) com renderização *per-pixel alpha* (sem bordas pretas), baixo consumo de VRAM, editor com prévia arrastável, ordem customizável de métricas e limitador RTSS. |
-| **Temas & Cores** | 4 temas (**Padrão**, **Branco**, **Preto**, **AMOLED `#000000`**) combinados com 7 cores de destaque, troca instantânea e preferência salva. |
+| --- | --- |
+| **Scanner e Pastas** | Audita `%APPDATA%`, `%LOCALAPPDATA%` ou qualquer pasta/disco, separa cache de saves e configurações e mostra o que mais pesa e está parado. |
+| **Armazenamento (Treemap)** | Mapa visual proporcional, medição paralela multi-thread e navegação por pastas. |
+| **Limpeza** | Lixeira, temporários, cache de shaders (NVIDIA/AMD/DirectX), Recent e CrashDumps. |
+| **Saúde e Diagnóstico** | Nota de 0 a 100 e diagnóstico de CPU, GPU, temperaturas, RAM, VRAM e drivers, com causas e soluções. |
+| **Teste de velocidade** *(refeito na 3.1)* | Download, upload, latência, variação, perda e **latência sob carga (bufferbloat)** com nota A–F, comparando com o teste anterior. |
+| **Desempenho e Benchmarks** | CPU, GPU, RAM e disco (leitura sem cache do Windows), testes de estabilidade com corte térmico e histórico com variação %. |
+| **Otimização e Modo Gamer** | Ajustes 100% reversíveis, detecção de jogos, perfis por jogo, gravação de sessões, manutenção e auditoria de drivers. |
+| **GPU e Processos** | Preferência de GPU por app, VRAM por processo e gerenciador de processos. |
+| **HUD (overlay)** | Processo independente com FPS real, 1% low, frame time, CPU/GPU/RAM. Fundo Vidro, Sólido ou Sem fundo, cantos, escala, cor própria e 5 presets. |
+| **Histórico e Logs** | Registro de tudo que o programa fez, com antes/depois, desfazer, filtros, exportação (CSV/JSON) e visualizador de logs. |
+| **Atualizações** | Central com changelog formatado, canal Estável/Beta e verificação SHA-256 antes de instalar. |
+| **Temas** | 8 temas (Padrão, Branco, Preto, AMOLED, Grafite, Oceano, Nord e **Automático**, que segue o Windows) e 9 cores de destaque. |
 
----
+## Segurança
 
-## Proteção e Segurança
+- **Nada de métricas inventadas.** Quando um sensor não existe, aparece `N/D` com o motivo.
+- **Proteção contra exclusão acidental.** Travas fixas em `Guard.cs` protegem `Windows`, `Program Files`, `AppData\Local\Microsoft`, `Packages` e raízes de disco; links simbólicos nunca são seguidos.
+- **Tudo vai para a Lixeira**, e os ajustes de otimização têm backup automático com botão **Desfazer**.
+- **Sem telemetria.** A única conexão é com o GitHub (atualizações) e com servidores públicos de teste quando você roda o teste de velocidade.
 
-- **Nenhuma métrica inventada**: quando um sensor não é exposto pelo BIOS/Windows, o programa informa `N/D` e explica o motivo real.
-- **Proteção contra exclusões acidentais**: travas fixas em `Guard.cs` protegem `Windows`, `Program Files`, `AppData\Local\Microsoft`, `Packages`, pastas-raiz e itens protegidos pelo usuário (`Protect`), além de nunca seguir links simbólicos (`ReparsePoint`).
-- **Exclusões vão para a Lixeira** e alterações de otimização possuem backup automático com botão **Desfazer**.
+## Consumo mínimo
 
----
+O programa foi feito para não pesar: um único executável de ~500 KB, sem serviços. Minimizado, ele **para de redesenhar, pausa os atualizadores de tela e devolve memória ao Windows**. A HUD escondida não coleta nada, e o FPS só é medido enquanto a HUD está visível.
 
 ## Como usar
 
 1. Baixe o `WinFolderCleaner.exe` na [última Release](https://github.com/demont1eux/winfoldercleaner/releases/latest).
-2. Execute diretamente no Windows (portátil, não precisa instalar).
-3. Parâmetros opcionais: `WinFolderCleaner.exe "C:\Pasta"` ou `--tab N` (abre diretamente na aba `N`).
+2. Execute direto (portátil, não instala nada). Algumas funções, como FPS real na HUD e reparos do sistema, pedem administrador.
+3. Opcional: `WinFolderCleaner.exe "C:\Pasta"` abre já analisando a pasta, e `--tab N` abre na aba `N`.
 
-## Compilar e Testar
+Onde ficam os dados: `%APPDATA%\WinFolderCleaner` (configurações, histórico e logs).
+
+## Compilar e testar
 
 ```powershell
-# Compilar bin\WinFolderCleaner.exe (Release x64 via csc.exe nativo do Windows)
+# Compila bin\WinFolderCleaner.exe (Release x64, usando o csc.exe que já vem no Windows)
 .\scripts\build.ps1
 
-# Rodar suíte de testes automatizados (216 verificações)
+# Roda a suíte de testes automatizados
 .\scripts\test.ps1
 ```
 
-Veja todas as novidades no [CHANGELOG](CHANGELOG.md).
+No Linux/CI: `scripts/build-mono.sh` e `scripts/test.sh` (Mono). O código é C# para .NET Framework 4.x, sem dependências externas.
+
+## Publicar uma versão
+
+Atualize a versão em `src/App/AssemblyInfo.cs`, adicione a seção no `CHANGELOG.md` e rode `Publicar.bat`. O script compila, abre o programa para você conferir, envia o código e cria a Release com as notas do changelog.
+
+## Licença
+
+[MIT](LICENSE) © 2026 Demont1eux

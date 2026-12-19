@@ -102,7 +102,7 @@ namespace WinFolderCleanerApp
             btnTheme.Width = sideW - Theme.Px(28);
             btnTheme.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
             btnTheme.Location = new Point(Theme.Px(14), sidebar.Height - Theme.Px(86));
-            btnTheme.Tip = "Trocar tema visual (Padrão, Branco, Preto, AMOLED)";
+            btnTheme.Tip = "Trocar tema visual (8 temas, incluindo Automático) e cor de destaque (9 cores)";
             btnTheme.Click += delegate { ShowThemeMenu(); };
             sidebar.Controls.Add(btnTheme);
 
@@ -127,6 +127,16 @@ namespace WinFolderCleanerApp
                 ShowTab(tab);
                 CheckUpdatesSilently();
             };
+            // v3.1: minimizada = timers de tela parados e memória recolhida
+            Resize += delegate { Activity.Set(WindowState != FormWindowState.Minimized); };
+            VisibleChanged += delegate { Activity.Set(Visible && WindowState != FormWindowState.Minimized); };
+            Microsoft.Win32.UserPreferenceChangedEventHandler prefHandler = delegate
+            {
+                if (Theme.CurrentMode != ThemeMode.Auto) return;
+                Work.Post(this, delegate { Theme.Apply(ThemeMode.Auto, Theme.CurrentAccent, false); ApplyThemeNow(); });
+            };
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged += prefHandler;
+            FormClosed += delegate { Microsoft.Win32.SystemEvents.UserPreferenceChanged -= prefHandler; };
             FormClosing += delegate(object sender, FormClosingEventArgs ev)
             {
                 if (ProgressPanel.Working && MessageBox.Show(this, "Ainda há uma operação em andamento. Sair agora pode deixá-la pela metade.\n\nSair mesmo assim?", "WinFolderCleaner", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) ev.Cancel = true;
@@ -170,11 +180,11 @@ namespace WinFolderCleanerApp
         void ShowThemeMenu()
         {
             ContextMenuStrip m = Theme.Menu();
-            ThemeMode[] modes = { ThemeMode.Padrao, ThemeMode.Branco, ThemeMode.Preto, ThemeMode.Amoled };
+            ThemeMode[] modes = { ThemeMode.Padrao, ThemeMode.Branco, ThemeMode.Preto, ThemeMode.Amoled, ThemeMode.Grafite, ThemeMode.Oceano, ThemeMode.Nord, ThemeMode.Auto };
             foreach (ThemeMode tm in modes)
             {
                 ThemeMode mode = tm;
-                string lbl = (Theme.CurrentMode == mode ? "✓  " : "     ") + Theme.ModeName(mode) + (mode == ThemeMode.Amoled ? " (#000000)" : "");
+                string lbl = (Theme.CurrentMode == mode ? "✓  " : "     ") + Theme.ModeName(mode) + (mode == ThemeMode.Amoled ? " (#000000)" : (mode == ThemeMode.Auto ? " (segue o Windows)" : ""));
                 Theme.Item(m, lbl, delegate
                 {
                     Theme.Apply(mode, Theme.CurrentAccent, true);
@@ -182,7 +192,7 @@ namespace WinFolderCleanerApp
                 });
             }
             m.Items.Add(new ToolStripSeparator());
-            AccentMode[] accents = { AccentMode.Ciano, AccentMode.Azul, AccentMode.Esmeralda, AccentMode.Roxo, AccentMode.Ambar, AccentMode.Coral, AccentMode.Rosa };
+            AccentMode[] accents = { AccentMode.Ciano, AccentMode.Azul, AccentMode.Esmeralda, AccentMode.Roxo, AccentMode.Ambar, AccentMode.Coral, AccentMode.Rosa, AccentMode.Lima, AccentMode.Laranja };
             foreach (AccentMode ac in accents)
             {
                 AccentMode acc = ac;
@@ -206,6 +216,7 @@ namespace WinFolderCleanerApp
 
         void CheckUpdatesSilently()
         {
+            if (!Updater.AutoCheckEnabled()) return;
             Updater.CheckAsync(false, delegate(UpdateInfo info)
             {
                 Work.Post(this, delegate

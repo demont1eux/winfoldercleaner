@@ -688,7 +688,7 @@ namespace WinFolderCleanerApp
 
         void RunSpeed()
         {
-            SpeedResult res = null;
+            SpeedResult res = null; SpeedRecord prev = SpeedHistory.Last();
             RunOp(new Op { Title = "Teste de velocidade", Step = "Preparando...", Total = 100, Bytes = false, ShowStats = false, Cancellable = true },
                 delegate(Op o)
                 {
@@ -697,35 +697,58 @@ namespace WinFolderCleanerApp
                     {
                         o.Big = Fmt.Mbps(res.DownMbps);
                         o.BigLabel = "download" + (res.UpMbps >= 0 ? "  ·  upload " + Fmt.Mbps(res.UpMbps) : "") + (res.PingMs >= 0 ? "  ·  latência " + res.PingMs.ToString("0") + " ms" : "");
-                        o.Result = "Medido com o servidor " + res.ServerDown + ". Resultados na lista.";
+                        o.Result = "Medido com o servidor " + res.ServerDown + (res.BloatMs >= 0 ? " · latência sob carga nota " + res.BloatGrade : "") + ". Resultados na lista.";
+                        SpeedHistory.Add(res);
+                        Crash.Info("Rede", "Teste de velocidade", "↓ " + Fmt.Mbps(res.DownMbps) + " · ↑ " + (res.UpMbps >= 0 ? Fmt.Mbps(res.UpMbps) : "N/D") + " · ping " + (res.PingMs >= 0 ? res.PingMs.ToString("0") + " ms" : "N/D") + " · servidor " + res.ServerDown);
+                        HistoryLog.Add("Benchmark", "Teste de velocidade", res.ServerDown, "Sucesso", prev == null ? "" : "↓ " + Fmt.Mbps(prev.Down) + " · ↑ " + Fmt.Mbps(prev.Up) + " · " + prev.Ping.ToString("0") + " ms",
+                            "↓ " + Fmt.Mbps(res.DownMbps) + " · ↑ " + (res.UpMbps >= 0 ? Fmt.Mbps(res.UpMbps) : "N/D") + " · " + (res.PingMs >= 0 ? res.PingMs.ToString("0") + " ms" : "N/D"), false, "");
                     }
                     else if (!res.Cancelled) o.Error = res.Note != "" ? res.Note : "Não foi possível medir.";
                 },
-                delegate(Op o) { if (res != null && !res.Cancelled) netSpeed = SpeedRows(res); });
+                delegate(Op o) { if (res != null && !res.Cancelled) netSpeed = SpeedRows(res, prev); });
         }
 
-        List<Info2> SpeedRows(SpeedResult r)
+        static string Delta(double now, double before)
+        {
+            if (before <= 0) return "";
+            double pct = (now - before) / before * 100.0;
+            if (Math.Abs(pct) < 3) return "igual ao teste anterior";
+            return (pct > 0 ? "+" : "") + pct.ToString("0") + "% vs teste anterior";
+        }
+
+        List<Info2> SpeedRows(SpeedResult r, SpeedRecord prev)
         {
             List<Info2> l = new List<Info2>();
+            string verdict = NetTest.Verdict(r);
             if (r.DownMbps >= 0)
             {
                 bool w = r.DownMbps < 25;
-                l.Add(new Info2 { Title = "Velocidade de download", Sub = "servidor " + r.ServerDown + "  ·  medido agora (" + DateTime.Now.ToString("HH:mm") + ")", Value = Fmt.Mbps(r.DownMbps), Warn = w, Pill = Grade(r.DownMbps, 10, 25),
-                    Advice = "Quanto o PC consegue baixar por segundo. Referência: 25 Mbps já serve para vídeo em 4K; jogos grandes baixam mais rápido com 100 Mbps ou mais.\n\nSe veio abaixo do contratado: use cabo de rede em vez de Wi-Fi, pause downloads e outros aparelhos, reinicie o roteador e teste de novo.\n\nO resultado também depende da distância do servidor de teste." });
+                string d = Delta(r.DownMbps, prev == null ? 0 : prev.Down);
+                l.Add(new Info2 { Title = "Velocidade de download", Sub = "servidor " + r.ServerDown + "  ·  " + r.DownConnections + " conexões  ·  pico " + Fmt.Mbps(r.DownPeakMbps) + (d != "" ? "  ·  " + d : "  ·  medido às " + DateTime.Now.ToString("HH:mm")), Value = Fmt.Mbps(r.DownMbps), Warn = w, Pill = Grade(r.DownMbps, 10, 25),
+                    Advice = "Quanto o PC consegue baixar por segundo, medido em regime estável (o começo lento e os picos soltos ficam de fora). O pico mostra a melhor janela de 1 segundo.\n\nReferência: 25 Mbps já serve para vídeo em 4K; jogos grandes baixam mais rápido com 100 Mbps ou mais.\n\nSe veio abaixo do contratado: use cabo de rede em vez de Wi-Fi, pause downloads e outros aparelhos, reinicie o roteador e teste de novo. O resultado também depende da distância do servidor de teste." });
             }
             if (r.UpMbps >= 0)
             {
-                l.Add(new Info2 { Title = "Velocidade de upload", Sub = "servidor " + r.ServerUp, Value = Fmt.Mbps(r.UpMbps), Warn = r.UpMbps < 5, Pill = Grade(r.UpMbps, 3, 8),
-                    Advice = "Quanto o PC consegue enviar por segundo. Importa para chamadas de vídeo, transmitir jogo (live) e enviar arquivos. Para live em Full HD, o ideal é ter 8 Mbps ou mais livres." });
+                string d = Delta(r.UpMbps, prev == null ? 0 : prev.Up);
+                l.Add(new Info2 { Title = "Velocidade de upload", Sub = "servidor " + r.ServerUp + "  ·  " + r.UpConnections + " conexões  ·  pico " + Fmt.Mbps(r.UpPeakMbps) + (d != "" ? "  ·  " + d : ""), Value = Fmt.Mbps(r.UpMbps), Warn = r.UpMbps < 5, Pill = Grade(r.UpMbps, 3, 8),
+                    Advice = "Quanto o PC consegue enviar por segundo. Só conta o que o servidor confirmou ter recebido, então o número não é inflado pelo buffer do Windows. Importa para chamadas de vídeo, transmitir jogo (live) e enviar arquivos. Para live em Full HD, o ideal é ter 8 Mbps ou mais livres." });
             }
             if (r.PingMs >= 0)
             {
                 bool w = r.PingMs > 60 || r.JitterMs > 15 || r.Loss > 0;
-                l.Add(new Info2 { Title = "Latência (ping)", Sub = "1.1.1.1  ·  variação " + r.JitterMs.ToString("0") + " ms  ·  perda " + r.Loss + "%", Value = r.PingMs.ToString("0") + " ms", Warn = w, Pill = w ? "Pode atrapalhar jogos" : "Boa",
-                    Advice = "Tempo de ida e volta até a internet. Em jogos online, abaixo de 40 ms é ótimo e acima de 100 ms atrapalha. Variação alta ou perda de pacotes causam lag mesmo com internet rápida: prefira cabo e feche downloads." });
+                l.Add(new Info2 { Title = "Latência (ping)", Sub = r.PingHost + (r.PingMethod == "TCP" ? " (TCP)" : "") + "  ·  mínimo " + r.PingMinMs.ToString("0") + " ms  ·  variação " + r.JitterMs.ToString("0") + " ms  ·  perda " + r.Loss + "%", Value = r.PingMs.ToString("0") + " ms", Warn = w, Pill = w ? "Pode atrapalhar jogos" : "Boa",
+                    Advice = "Tempo de ida e volta até a internet (mediana de várias medições). Em jogos online, abaixo de 40 ms é ótimo e acima de 100 ms atrapalha. Variação alta ou perda de pacotes causam lag mesmo com internet rápida: prefira cabo e feche downloads." });
             }
             else if (r.PingSent > 0)
-                l.Add(new Info2 { Title = "Latência (ping)", Sub = "1.1.1.1", Value = "sem resposta", Warn = true, Pill = "Verificar", Advice = "Nenhuma resposta ao ping. Pode ser falta de conexão ou uma rede que bloqueia ping." });
+                l.Add(new Info2 { Title = "Latência (ping)", Sub = "1.1.1.1", Value = "sem resposta", Warn = true, Pill = "Verificar", Advice = "Nenhuma resposta ao ping nem à conexão TCP. Pode ser falta de conexão ou uma rede que bloqueia o teste." });
+            if (r.BloatMs >= 0)
+            {
+                string g = r.BloatGrade; bool w = g == "C" || g == "D" || g == "F";
+                l.Add(new Info2 { Title = "Latência sob carga (bufferbloat)", Sub = "parada " + r.PingMs.ToString("0") + " ms  ·  baixando " + (r.LoadedPingDownMs >= 0 ? r.LoadedPingDownMs.ToString("0") : "N/D") + " ms  ·  enviando " + (r.LoadedPingUpMs >= 0 ? r.LoadedPingUpMs.ToString("0") : "N/D") + " ms",
+                    Value = "nota " + g, Warn = w, Pill = w ? "Lag com a linha cheia" : "Boa",
+                    Advice = "Mostra quanto a latência sobe quando a conexão está ocupada (alguém baixando, um jogo atualizando, upload de backup). Nota A ou B: tudo bem. C ou pior: o jogo ou a chamada vai travar sempre que algo usar a internet ao mesmo tempo.\n\nO que ajuda: ligar o SQM / QoS (Smart Queue) no roteador, limitar a velocidade de downloads grandes a uns 90% da linha e usar cabo." });
+            }
+            if (verdict != "") l.Add(new Info2 { Title = "Resumo", Sub = verdict, Value = "", Warn = !verdict.StartsWith("Ótima"), Pill = verdict.StartsWith("Ótima") ? "Tudo certo" : "Atenção", Advice = verdict + "\n\nAs notas vêm só de números medidos agora: latência, variação, perda de pacotes, download, upload e latência sob carga." });
             if (r.Note != "") l.Add(new Info2 { Title = "Observação", Sub = r.Note.Trim(), Value = "", Warn = true, Pill = "Aviso", Advice = r.Note.Trim() });
             return l;
         }
@@ -747,24 +770,29 @@ namespace WinFolderCleanerApp
         }
 
         // ------------------------------------------------------------ internet (somente leitura)
-        static Info2 PingTest(string name, string host)
+        static Info2 PingTest(string name, string host, Op op)
         {
-            List<long> ms = new List<long>(); const int N = 10;
+            List<long> ms = new List<long>(); const int N = 20; int sent = 0;
             using (Ping p = new Ping())
-                for (int i = 0; i < N; i++)
+                for (int i = 0; i < N && (op == null || !op.Cancel); i++)
                 {
+                    sent++;
                     try { PingReply r = p.Send(host, 1500); if (r.Status == IPStatus.Success) ms.Add(r.RoundtripTime); } catch { }
-                    Thread.Sleep(150);
+                    Thread.Sleep(120);
                 }
             Info2 x = new Info2 { Title = name, Sub = host };
             if (ms.Count == 0) { x.Value = "sem resposta"; x.Pill = "Verificar"; x.Warn = true; x.Advice = "Nenhuma resposta. Pode ser falta de conexão ou um equipamento que bloqueia ping."; return x; }
-            double avg = ms.Average(), jitter = ms.Count < 2 ? 0 : Enumerable.Range(1, ms.Count - 1).Average(i => Math.Abs((double)(ms[i] - ms[i - 1])));
-            int loss = (N - ms.Count) * 100 / N;
-            x.Value = avg.ToString("0") + " ms";
-            x.Sub = host + "  ·  variação " + jitter.ToString("0") + " ms  ·  perda " + loss + "%";
-            x.Warn = loss > 0 || jitter > 15 || avg > 100;
+            List<long> use = ms.Count > 4 ? ms.Skip(1).ToList() : ms;          // a primeira resposta inclui a resolução de rota
+            List<long> sorted = use.OrderBy(v => v).ToList();
+            double median = sorted.Count % 2 == 1 ? sorted[sorted.Count / 2] : (sorted[sorted.Count / 2 - 1] + sorted[sorted.Count / 2]) / 2.0;
+            double jitter = use.Count < 2 ? 0 : Enumerable.Range(1, use.Count - 1).Average(i => Math.Abs((double)(use[i] - use[i - 1])));
+            long worst = sorted[sorted.Count - 1];
+            int loss = sent == 0 ? 0 : (sent - ms.Count) * 100 / sent;
+            x.Value = median.ToString("0") + " ms";
+            x.Sub = host + "  ·  variação " + jitter.ToString("0") + " ms  ·  pior " + worst + " ms  ·  perda " + loss + "% de " + sent + " pings";
+            x.Warn = loss > 0 || jitter > 15 || median > 100 || worst > Math.Max(150, median * 4);
             x.Pill = x.Warn ? "Instável ou alto" : "Bom";
-            x.Advice = x.Warn ? "Teste com cabo de rede em vez de Wi-Fi, pause downloads e reinicie o roteador. Se continuar, fale com a operadora." : "Conexão estável neste destino.";
+            x.Advice = x.Warn ? "Teste com cabo de rede em vez de Wi-Fi, pause downloads e reinicie o roteador. Se continuar, fale com a operadora. Picos isolados (pior ping muito acima da mediana) indicam interferência no Wi-Fi ou rede ocupada." : "Conexão estável neste destino (20 pings, mediana).";
             return x;
         }
 
@@ -780,15 +808,26 @@ namespace WinFolderCleanerApp
             }
             catch { }
             op.Total = (gw != null ? 1 : 0) + 3; op.Done = 0;
-            if (gw != null && !op.Cancel) { op.Step = "Pingando o seu roteador"; op.Current = gw; r.Add(PingTest("Seu roteador", gw)); op.Done++; }
-            if (!op.Cancel) { op.Step = "Pingando a internet (Cloudflare)"; op.Current = "1.1.1.1"; r.Add(PingTest("Internet (Cloudflare)", "1.1.1.1")); op.Done++; }
-            if (!op.Cancel) { op.Step = "Pingando a internet (Google)"; op.Current = "8.8.8.8"; r.Add(PingTest("Internet (Google)", "8.8.8.8")); op.Done++; }
+            if (gw != null && !op.Cancel) { op.Step = "Pingando o seu roteador"; op.Current = gw; r.Add(PingTest("Seu roteador", gw, op)); op.Done++; }
+            if (!op.Cancel) { op.Step = "Pingando a internet (Cloudflare)"; op.Current = "1.1.1.1"; r.Add(PingTest("Internet (Cloudflare)", "1.1.1.1", op)); op.Done++; }
+            if (!op.Cancel) { op.Step = "Pingando a internet (Google)"; op.Current = "8.8.8.8"; r.Add(PingTest("Internet (Google)", "8.8.8.8", op)); op.Done++; }
             if (!op.Cancel)
             {
-                op.Step = "Testando o DNS (achar sites pelo nome)"; op.Current = "microsoft.com, steampowered.com, youtube.com";
-                Stopwatch sw = Stopwatch.StartNew(); int ok = 0;
+                op.Step = "Testando o DNS (achar sites pelo nome)"; op.Current = "5 consultas sem cache + 3 sites";
+                // nomes que não existem nunca estão no cache do Windows: o tempo até a resposta "não existe" é o tempo real do servidor DNS
+                List<long> dnsMs = new List<long>();
+                for (int i = 0; i < 5 && !op.Cancel; i++)
+                {
+                    Stopwatch d = Stopwatch.StartNew();
+                    try { Dns.GetHostAddresses("wfc-" + Guid.NewGuid().ToString("N").Substring(0, 12) + ".example.com"); } catch { }
+                    d.Stop(); dnsMs.Add(d.ElapsedMilliseconds);
+                }
+                int ok = 0;
                 foreach (string h in new[] { "www.microsoft.com", "store.steampowered.com", "www.youtube.com" }) { try { Dns.GetHostAddresses(h); ok++; } catch { } }
-                r.Add(new Info2 { Title = "DNS (resolver nomes de sites)", Sub = ok + " de 3 sites encontrados", Value = (sw.ElapsedMilliseconds / 3) + " ms", Warn = ok < 3, Pill = ok < 3 ? "Verificar" : "OK", Advice = "Mede quanto o PC demora para achar o endereço de um site. Pode vir do cache e parecer muito rápido.", Link = "ms-settings:network" });
+                double dnsMed = dnsMs.Count == 0 ? 0 : dnsMs.OrderBy(v => v).ElementAt(dnsMs.Count / 2);
+                bool slow = dnsMed > 80;
+                r.Add(new Info2 { Title = "DNS (resolver nomes de sites)", Sub = ok + " de 3 sites encontrados  ·  consultas sem cache", Value = dnsMed.ToString("0") + " ms", Warn = ok < 3 || slow, Pill = ok < 3 ? "Verificar" : (slow ? "Lento" : "OK"),
+                    Advice = "Mede quanto o servidor DNS demora para responder (consultas a nomes novos, que não vêm do cache do Windows). Até 30 ms é ótimo; acima de 80 ms deixa sites e lojas de jogos lentos para abrir.\n\nSe estiver lento: troque o DNS do adaptador de rede para 1.1.1.1 / 1.0.0.1 (Cloudflare) ou 8.8.8.8 / 8.8.4.4 (Google).", Link = "ms-settings:network" });
                 op.Done++;
             }
             return r;

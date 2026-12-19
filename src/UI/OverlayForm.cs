@@ -334,6 +334,17 @@ namespace WinFolderCleanerApp
             }
             foreach (var kv in blocks)
                 if (emitted.Add(kv.Key)) outLines.AddRange(kv.Value);
+
+            // v3.1: sem "cores por carga" todos os valores ficam na cor do texto (as barras seguem a cor de destaque)
+            if (!cfg.ColorByLoad)
+            {
+                int g1 = Theme.Green.ToArgb(), a1 = Theme.Amber.ToArgb(), r1 = Theme.Red.ToArgb();
+                foreach (HudLine ln in outLines)
+                {
+                    int c = ln.Color.ToArgb();
+                    if (c == g1 || c == a1 || c == r1) ln.Color = Theme.Text;
+                }
+            }
         }
 
         Screen TargetScreen()
@@ -407,9 +418,10 @@ namespace WinFolderCleanerApp
 
         public static Size MeasureHudSize(Control c, OverlayConfig cfg, List<HudLine> lines)
         {
-            float fs = Math.Max(8f, Math.Min(16f, cfg.FontSize));
-            int pad = Theme.Px(Math.Max(4, cfg.Padding));
-            int sp = Theme.Px(Math.Max(0, cfg.Spacing));
+            float fs = cfg.Fs();
+            float sc = Math.Max(70, Math.Min(200, cfg.ScalePct)) / 100f;
+            int pad = Theme.Px((int)Math.Round(Math.Max(4, cfg.Padding) * sc));
+            int sp = Theme.Px((int)Math.Round(Math.Max(0, cfg.Spacing) * sc));
             int rowH = (int)(fs * 1.9f) + sp;
 
             if (cfg.Horizontal)
@@ -433,7 +445,7 @@ namespace WinFolderCleanerApp
             }
             else
             {
-                int w = Theme.Px((int)(250 + (fs - 9) * 20));
+                int w = Theme.Px((int)(250 + (fs - 9) * 20)) + (cfg.ShowDots ? 0 : -Theme.Px(6));
                 try
                 {
                     using (Graphics g = c.CreateGraphics())
@@ -452,9 +464,9 @@ namespace WinFolderCleanerApp
                     }
                 }
                 catch { }
-                int headH = Theme.Px(20);
+                int headH = cfg.ShowHeader ? Theme.Px(20) : 0;
                 int h = pad * 2 + headH;
-                foreach (HudLine it in lines) h += it.Graph != null ? GraphHeight(rowH) : (it.Bars != null ? BarsHeight(rowH) : (rowH + (it.Pct >= 0 ? Theme.Px(4) : 0)));
+                foreach (HudLine it in lines) h += it.Graph != null ? GraphHeight(rowH) : (it.Bars != null ? BarsHeight(rowH) : (rowH + (it.Pct >= 0 && cfg.ShowLoadBars ? Theme.Px(4) : 0)));
                 return new Size(w, Math.Max(Theme.Px(48), h));
             }
         }
@@ -462,7 +474,7 @@ namespace WinFolderCleanerApp
         static int GraphHeight(int rowH) { return (int)(rowH * 2.2f); }
         static int BarsHeight(int rowH) { return (int)(rowH * 1.9f); }
 
-        static void PaintBars(Graphics g, Rectangle r, double[] pct, Color acc)
+        static void PaintBars(Graphics g, Rectangle r, double[] pct, Color acc, bool byLoad)
         {
             using (SolidBrush bg = new SolidBrush(Color.FromArgb(34, acc))) g.FillRectangle(bg, r);
             if (pct == null || pct.Length == 0) return;
@@ -472,7 +484,7 @@ namespace WinFolderCleanerApp
             {
                 float h = (float)(Math.Max(0, Math.Min(100, pct[i])) / 100.0) * (r.Height - 4);
                 float x = r.X + 2 + i * (bw + gap);
-                Color c = pct[i] >= 90 ? Theme.Red : (pct[i] >= 70 ? Theme.Amber : acc);
+                Color c = !byLoad ? acc : (pct[i] >= 90 ? Theme.Red : (pct[i] >= 70 ? Theme.Amber : acc));
                 using (SolidBrush b = new SolidBrush(c)) g.FillRectangle(b, x, r.Bottom - 2 - Math.Max(1f, h), bw, Math.Max(1f, h));
             }
         }
@@ -507,12 +519,24 @@ namespace WinFolderCleanerApp
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 Color acc = cfg.AccentColor();
                 int bgAlpha = Math.Max(40, Math.Min(255, (int)Math.Round(cfg.OpacityPct * 2.55)));
-                Theme.FillRound(g, new Rectangle(bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1), Theme.Px(8), Color.FromArgb(bgAlpha, 14, 17, 24), Color.FromArgb(Math.Min(200, bgAlpha), acc));
+                bool noBg = cfg.BgStyle == "SemFundo";
+                if (cfg.BgStyle == "Solido") bgAlpha = 255;
+                int radius = Theme.Px(Math.Max(0, Math.Min(20, cfg.CornerRadius)));
+                if (!noBg)
+                    Theme.FillRound(g, new Rectangle(bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1), radius, Color.FromArgb(bgAlpha, 14, 17, 24),
+                        cfg.ShowBorder ? (Color?)Color.FromArgb(Math.Min(200, bgAlpha), acc) : null);
 
-                float fs = Math.Max(8f, Math.Min(16f, cfg.FontSize));
-                int pad = Theme.Px(Math.Max(4, cfg.Padding));
-                int sp = Theme.Px(Math.Max(0, cfg.Spacing));
+                float fs = cfg.Fs();
+                float sc = Math.Max(70, Math.Min(200, cfg.ScalePct)) / 100f;
+                int pad = Theme.Px((int)Math.Round(Math.Max(4, cfg.Padding) * sc));
+                int sp = Theme.Px((int)Math.Round(Math.Max(0, cfg.Spacing) * sc));
                 int rowH = (int)(fs * 1.9f) + sp;
+                Action<string, Font, Color, Rectangle, StringAlignment> txt = delegate(string s, Font f, Color c, Rectangle r, StringAlignment h)
+                {
+                    // sem fundo: sombra escura deslocada garante leitura sobre qualquer cena do jogo
+                    if (noBg) Theme.Draw(g, s, f, Color.FromArgb(210, 0, 0, 0), new Rectangle(r.X + 1, r.Y + 1, r.Width, r.Height), h, StringAlignment.Center);
+                    Theme.Draw(g, s, f, c, r, h, StringAlignment.Center);
+                };
 
                 // IMPORTANTE: nunca usar 'using' em fontes cacheadas de Theme.F / Theme.Mono!
                 Font fKey = Theme.F(Math.Max(7.5f, fs - 1f), FontStyle.Bold);
@@ -529,27 +553,30 @@ namespace WinFolderCleanerApp
                         string vTxt = it.Value + "   ";
                         int kw = (int)Math.Ceiling(g.MeasureString(kTxt, fKey).Width);
                         int vw = (int)Math.Ceiling(g.MeasureString(vTxt, fVal).Width);
-                        Theme.Draw(g, kTxt, fKey, acc, new Rectangle(x, y, kw + 4, rowH), StringAlignment.Near, StringAlignment.Center);
-                        Theme.Draw(g, vTxt, fVal, it.Color, new Rectangle(x + kw, y, vw + 4, rowH), StringAlignment.Near, StringAlignment.Center);
+                        txt(kTxt, fKey, acc, new Rectangle(x, y, kw + 4, rowH), StringAlignment.Near);
+                        txt(vTxt, fVal, it.Color, new Rectangle(x + kw, y, vw + 4, rowH), StringAlignment.Near);
                         x += kw + vw;
                     }
                 }
                 else
                 {
-                    int headH = Theme.Px(20);
+                    int headH = cfg.ShowHeader ? Theme.Px(20) : 0;
                     int barLeft = bounds.X + Theme.Px(2);
-                    Theme.FillRound(g, new Rectangle(barLeft, bounds.Y + Theme.Px(8), Theme.Px(3), bounds.Height - Theme.Px(16)), 2, acc, null);
+                    if (!noBg) Theme.FillRound(g, new Rectangle(barLeft, bounds.Y + Theme.Px(8), Theme.Px(3), bounds.Height - Theme.Px(16)), 2, acc, null);
 
                     int y = bounds.Y + pad;
                     int x0 = bounds.X + pad + Theme.Px(4);
                     int contentW = Math.Max(40, bounds.Width - pad * 2 - Theme.Px(4));
 
                     // cabeçalho compacto da HUD
-                    Theme.Draw(g, "WFC HUD", Theme.F(7.4f, FontStyle.Bold), Theme.Muted, new Rectangle(x0, y, contentW - Theme.Px(14), Theme.Px(16)), StringAlignment.Near, StringAlignment.Center);
-                    using (SolidBrush live = new SolidBrush(Theme.Green))
-                        g.FillEllipse(live, x0 + contentW - Theme.Px(7), y + Theme.Px(5), Theme.Px(6), Theme.Px(6));
-                    using (Pen div = new Pen(Color.FromArgb(45, Theme.Border)))
-                        g.DrawLine(div, x0, y + Theme.Px(17), x0 + contentW, y + Theme.Px(17));
+                    if (cfg.ShowHeader)
+                    {
+                        txt("WFC HUD", Theme.F(7.4f, FontStyle.Bold), Theme.Muted, new Rectangle(x0, y, contentW - Theme.Px(14), Theme.Px(16)), StringAlignment.Near);
+                        using (SolidBrush live = new SolidBrush(Theme.Green))
+                            g.FillEllipse(live, x0 + contentW - Theme.Px(7), y + Theme.Px(5), Theme.Px(6), Theme.Px(6));
+                        using (Pen div = new Pen(Color.FromArgb(45, Theme.Border)))
+                            g.DrawLine(div, x0, y + Theme.Px(17), x0 + contentW, y + Theme.Px(17));
+                    }
                     y += headH;
 
                     int keyW = Theme.Px(72);
@@ -565,18 +592,20 @@ namespace WinFolderCleanerApp
                         if (it.Bars != null)
                         {
                             int bh = BarsHeight(rowH);
-                            PaintBars(g, new Rectangle(x0, y + 2, contentW, bh - 4), it.Bars, acc);
+                            PaintBars(g, new Rectangle(x0, y + 2, contentW, bh - 4), it.Bars, acc, cfg.ColorByLoad);
                             y += bh;
                             continue;
                         }
                         int dotSz = Theme.Px(5);
-                        using (SolidBrush db = new SolidBrush(it.Color))
-                            g.FillEllipse(db, x0, y + (rowH - dotSz) / 2, dotSz, dotSz);
+                        int kOff = cfg.ShowDots ? Theme.Px(10) : 0;
+                        if (cfg.ShowDots)
+                            using (SolidBrush db = new SolidBrush(it.Color))
+                                g.FillEllipse(db, x0, y + (rowH - dotSz) / 2, dotSz, dotSz);
 
-                        Theme.Draw(g, it.Key, fKey, acc, new Rectangle(x0 + Theme.Px(10), y, keyW - Theme.Px(10), rowH), StringAlignment.Near, StringAlignment.Center);
-                        Theme.Draw(g, it.Value, fVal, it.Color, new Rectangle(x0 + keyW, y, Math.Max(20, contentW - keyW), rowH), StringAlignment.Far, StringAlignment.Center);
+                        txt(it.Key, fKey, acc, new Rectangle(x0 + kOff, y, keyW - kOff, rowH), StringAlignment.Near);
+                        txt(it.Value, fVal, it.Color, new Rectangle(x0 + keyW, y, Math.Max(20, contentW - keyW), rowH), StringAlignment.Far);
                         y += rowH;
-                        if (it.Pct >= 0)
+                        if (it.Pct >= 0 && cfg.ShowLoadBars)
                         {
                             Rectangle tr = new Rectangle(x0 + Theme.Px(10), y - Theme.Px(2), Math.Max(20, contentW - Theme.Px(10)), Theme.Px(2));
                             Theme.FillRound(g, tr, 1, Color.FromArgb(50, Theme.Border), null);

@@ -613,7 +613,7 @@ namespace WinFolderCleanerApp
             op.Total = 4; op.Done = 0; op.Bytes = false; op.SamplesLabel = "MB/s";
 
             string tmp = Path.Combine(Path.GetTempPath(), "wfc-disk-" + Guid.NewGuid().ToString("N") + ".tmp");
-            double seqW = 0, seqR = 0, rand4kReadIops = 0, rand4kWriteIops = 0, avgLatMs = 0;
+            double seqW = 0, seqR = 0, rand4kReadIops = 0, rand4kWriteIops = 0, avgLatMs = 0; bool directOk = true;
             try
             {
                 byte[] buf = new byte[1024 * 1024];
@@ -632,10 +632,16 @@ namespace WinFolderCleanerApp
 
                 if (!op.Cancel)
                 {
-                    op.Step = "2/4 Leitura sequencial (" + seqMb + " MB)";
+                    op.Step = "2/4 Leitura sequencial (" + seqMb + " MB, sem cache do Windows)";
                     sw.Restart();
-                    using (FileStream fs = new FileStream(tmp, FileMode.Open, FileAccess.Read, FileShare.None, 65536, FileOptions.SequentialScan))
-                        while (fs.Read(buf, 0, buf.Length) > 0 && !op.Cancel) { }
+                    long readBytes = DirectIO.ReadAll(tmp, 1024 * 1024, op);
+                    if (readBytes < 0)
+                    {
+                        // sem E/S direta (sistema não suporta): lê pelo cache; o número fica otimista e o resultado avisa isso
+                        directOk = false;
+                        using (FileStream fs = new FileStream(tmp, FileMode.Open, FileAccess.Read, FileShare.None, 65536, FileOptions.SequentialScan))
+                            while (fs.Read(buf, 0, buf.Length) > 0 && !op.Cancel) { }
+                    }
                     sw.Stop();
                     seqR = Math.Round(seqMb / Math.Max(0.01, sw.Elapsed.TotalSeconds), 1);
                     op.Done = 2; op.AddSample(seqR);
@@ -643,38 +649,37 @@ namespace WinFolderCleanerApp
 
                 if (!op.Cancel)
                 {
-                    op.Step = "3/4 Leitura aleatória 4K (IOPS e latência)";
+                    op.Step = "3/4 Leitura aleatória 4K (IOPS e latência, sem cache)";
                     byte[] b4k = new byte[4096];
                     Random rng = new Random(7);
-                    const int Ops4k = 400;
                     int maxBlock = Math.Max(1, (seqMb * 1024 / 4) - 2);
-                    sw.Restart();
-                    using (FileStream fs = new FileStream(tmp, FileMode.Open, FileAccess.Read, FileShare.None, 4096, FileOptions.RandomAccess))
+                    int readOps = 0; double readMs = 0;
+                    if (!DirectIO.RandomRead4k(tmp, maxBlock, 2000, rng, op, out readOps, out readMs))
                     {
-                        for (int i = 0; i < Ops4k && !op.Cancel; i++)
-                        {
-                            fs.Seek((long)rng.Next(maxBlock) * 4096L, SeekOrigin.Begin);
-                            fs.Read(b4k, 0, 4096);
-                        }
+                        directOk = false;
+                        sw.Restart();
+                        using (FileStream fs = new FileStream(tmp, FileMode.Open, FileAccess.Read, FileShare.None, 4096, FileOptions.RandomAccess))
+                            while (sw.ElapsedMilliseconds < 1500 && !op.Cancel) { fs.Seek((long)rng.Next(maxBlock) * 4096L, SeekOrigin.Begin); fs.Read(b4k, 0, 4096); readOps++; }
+                        sw.Stop(); readMs = sw.Elapsed.TotalMilliseconds;
                     }
-                    sw.Stop();
-                    rand4kReadIops = Math.Round(Ops4k / Math.Max(0.005, sw.Elapsed.TotalSeconds), 0);
-                    avgLatMs = Math.Round((sw.Elapsed.TotalMilliseconds) / Ops4k, 2);
+                    rand4kReadIops = Math.Round(readOps / Math.Max(0.005, readMs / 1000.0), 0);
+                    avgLatMs = readOps == 0 ? 0 : Math.Round(readMs / readOps, 3);
                     op.Done = 3; op.AddSample(rand4kReadIops / 10.0);
 
                     op.Step = "4/4 Escrita aleatória 4K (IOPS)";
+                    int writeOps = 0;
                     sw.Restart();
                     using (FileStream fs = new FileStream(tmp, FileMode.Open, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
                     {
-                        for (int i = 0; i < 200 && !op.Cancel; i++)
+                        while (sw.ElapsedMilliseconds < 2000 && !op.Cancel)
                         {
                             fs.Seek((long)rng.Next(maxBlock) * 4096L, SeekOrigin.Begin);
-                            fs.Write(b4k, 0, 4096);
+                            fs.Write(b4k, 0, 4096); writeOps++;
                         }
                         fs.Flush(true);
                     }
                     sw.Stop();
-                    rand4kWriteIops = Math.Round(200.0 / Math.Max(0.005, sw.Elapsed.TotalSeconds), 0);
+                    rand4kWriteIops = Math.Round(writeOps / Math.Max(0.005, sw.Elapsed.TotalSeconds), 0);
                     op.Done = 4;
                 }
             }
@@ -695,7 +700,7 @@ namespace WinFolderCleanerApp
                 Unit = "MB/s",
                 Summary = "Seq L/E: " + seqR + "/" + seqW + " MB/s · 4K: " + rand4kReadIops + "/" + rand4kWriteIops + " IOPS",
                 Detail = "Unidade: " + Path.GetPathRoot(tmp) + "\nLeitura sequencial: " + seqR + " MB/s\nEscrita sequencial: " + seqW + " MB/s\n" +
-                    "Leitura aleatória 4K: " + rand4kReadIops + " IOPS (Latência média: " + avgLatMs + " ms)\nEscrita aleatória 4K: " + rand4kWriteIops + " IOPS"
+                    "Leitura aleatória 4K: " + rand4kReadIops + " IOPS (Latência média: " + avgLatMs + " ms)\nEscrita aleatória 4K: " + rand4kWriteIops + " IOPS" + (directOk ? "" : "\nAviso: a leitura passou pelo cache do Windows, então os números de leitura ficam acima do real.")
             };
             if (!op.Cancel) SaveResult(r);
             op.Result = r.Summary + "\n" + CompareWithPrevious(r);

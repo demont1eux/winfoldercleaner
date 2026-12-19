@@ -101,6 +101,7 @@ namespace WinFolderCleanerApp
     {
         public int Channel; // 0 = Stable, 1 = Beta
         public string SnoozedUntilUtc = "";
+        public bool AutoCheck = true;   // v3.1: avisar sobre novas versões ao abrir o programa
     }
 
     // Sistema de atualização completo pelo GitHub:
@@ -165,6 +166,9 @@ namespace WinFolderCleanerApp
             s.SnoozedUntilUtc = DateTime.UtcNow.AddHours(24).ToString("o");
             SaveSettings(s);
         }
+
+        public static bool AutoCheckEnabled() { return LoadSettings().AutoCheck; }
+        public static void SetAutoCheck(bool on) { UpdaterSettings s = LoadSettings(); s.AutoCheck = on; SaveSettings(s); }
 
         public static bool IsSnoozed()
         {

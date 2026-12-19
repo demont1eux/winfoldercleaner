@@ -68,9 +68,10 @@ namespace WinFolderCleanerApp
                 draggingHud = false;
                 if (!moved && !Config.Horizontal && lines.Count > 1)
                 {
-                    float fs = Math.Max(8f, Math.Min(16f, Config.FontSize));
-                    int rowH = (int)(fs * 1.9f) + Theme.Px(Math.Max(0, Config.Spacing));
-                    int relY = e.Y - lastHudRect.Y - Theme.Px(Math.Max(4, Config.Padding)) - Theme.Px(20);
+                    float fs = Config.Fs();
+                    float sc = Math.Max(70, Math.Min(200, Config.ScalePct)) / 100f;
+                    int rowH = (int)(fs * 1.9f) + Theme.Px((int)Math.Round(Math.Max(0, Config.Spacing) * sc));
+                    int relY = e.Y - lastHudRect.Y - Theme.Px((int)Math.Round(Math.Max(4, Config.Padding) * sc)) - (Config.ShowHeader ? Theme.Px(20) : 0);
                     int idx = Math.Max(0, Math.Min(lines.Count - 1, relY / Math.Max(1, rowH)));
                     string key = lines[idx].Key;
                     if (key == "1% LOW" || key == "FRAME" || key == "TELA") key = "FPS";
@@ -137,8 +138,26 @@ namespace WinFolderCleanerApp
         TextBox tbHotkey;
         CheckBox ckHotkey, ckElev, ckAuto, ckFpsLow, ckGraph, ckHz, ckTarget;
         Label lblHudState;
-        DarkSlider tbOpacity, tbFont, tbSpacing;
-        Label lblOp, lblFn, lblSp, lblFpsInfo;
+        DarkSlider tbOpacity, tbFont, tbSpacing, tbCorner, tbScale;
+        Label lblOp, lblFn, lblSp, lblFpsInfo, lblCorner, lblScale;
+        DarkSelect cbBg;
+        TextBox tbHex;
+        CheckBox ckBorder, ckHeader, ckDots, ckLoadBars, ckByLoad;
+        static readonly string[] BgNames = { "Vidro", "Sólido", "Sem fundo" }, BgKeys = { "Vidro", "Solido", "SemFundo" };
+
+        CheckBox StyleCk(string text, string hint)
+        {
+            CheckBox ck = new DarkCheck { Text = text, ForeColor = Theme.Text, BackColor = Theme.Bg, AutoEllipsis = true };
+            ck.CheckedChanged += delegate { if (!loadingUi) { ReadStyleToConfig(); ApplyLive(); } };
+            if (hint != "") tip.SetToolTip(ck, hint);
+            return ck;
+        }
+
+        void ReadStyleToConfig()
+        {
+            cfg.ShowBorder = ckBorder.Checked; cfg.ShowHeader = ckHeader.Checked; cfg.ShowDots = ckDots.Checked;
+            cfg.ShowLoadBars = ckLoadBars.Checked; cfg.ColorByLoad = ckByLoad.Checked;
+        }
         CheckBox ckHoriz, ckFps, ckFt, ckCpu, ckCpuT, ckCpuC, ckGpu, ckGpuT, ckGpuC, ckVram, ckRam, ckDisk, ckUp, ckClock;
 
         public HudPage() : base("HUD", "Sobreposição de telemetria configurável em tempo real sobre jogos e aplicativos")
@@ -168,7 +187,7 @@ namespace WinFolderCleanerApp
             BuildUi();
             preview.ConfigEdited += delegate { if (!loadingUi && cfg != null) { cfg.Save(); SyncFromConfig(); } };
             timer.Interval = 500;
-            timer.Tick += delegate { if (Visible) { SyncToggleBtn(); PollPreview(); } };
+            timer.Tick += delegate { if (Visible && Activity.Active) { SyncToggleBtn(); PollPreview(); } };
             VisibleChanged += delegate { if (Visible) { BeginInvoke(new Action(delegate { scrollY = 0; vsb.Value = 0; LayoutInner(); })); PollPreview(); timer.Start(); } else timer.Stop(); };
         }
 
@@ -350,7 +369,7 @@ namespace WinFolderCleanerApp
             int y = 0;
 
             Section(ref y, "Layout", "Comece por uma predefinição e ajuste o resto. A prévia ao lado atualiza na hora.");
-            cbPreset = MakeCombo(0, y, 150, "Predefinição", new[] { "Completa", "Compacta", "Minimalista", "Personalizada" });
+            cbPreset = MakeCombo(0, y, 150, "Predefinição", new[] { "Completa", "Compacta", "Minimalista", "Streamer", "Competitivo", "Personalizada" });
             cbPreset.SelectedIndexChanged += delegate
             {
                 if (loadingUi) return;
@@ -383,7 +402,7 @@ namespace WinFolderCleanerApp
             cbFont = MakeCombo(Theme.Px(156), y, 145, "Fonte", new[] { "Consolas", "Segoe UI" });
             cbFont.SelectedIndexChanged += delegate { if (!loadingUi) { cfg.FontFamily = cbFont.SelectedItem.ToString(); ApplyLive(); } };
 
-            cbAccent = MakeCombo(Theme.Px(312), y, 145, "Cor de destaque", new[] { "Ciano", "Verde", "Ambar", "Coral", "Branco", "Roxo" });
+            cbAccent = MakeCombo(Theme.Px(312), y, 145, "Cor de destaque", new[] { "Ciano", "Verde", "Ambar", "Coral", "Branco", "Roxo", "Rosa", "Lima", "Laranja", "Personalizada" });
             cbAccent.SelectedIndexChanged += delegate { if (!loadingUi) { cfg.AccentName = cbAccent.SelectedItem.ToString(); ApplyLive(); } };
 
             ckHoriz = new DarkCheck { Text = "Horizontal", ForeColor = Theme.Text, BackColor = Theme.Bg };
@@ -410,6 +429,46 @@ namespace WinFolderCleanerApp
             AddAt(tbSpacing, Theme.Px(392), y + Theme.Px(18), 180, 26);
             tbSpacing.ValueChanged += delegate { if (!loadingUi) { cfg.Spacing = tbSpacing.Value; lblSp.Text = "Espaçamento (" + tbSpacing.Value + " px)"; ApplyLive(); } };
             y += Theme.Px(58);
+
+            Section(ref y, "Estilo", "Fundo, cantos, tamanho geral e uma cor de destaque só sua.");
+            cbBg = MakeCombo(0, y, 145, "Fundo", BgNames);
+            cbBg.SelectedIndexChanged += delegate { if (!loadingUi && cbBg.SelectedIndex >= 0) { cfg.BgStyle = BgKeys[cbBg.SelectedIndex]; ApplyLive(); } };
+            Label lHex = new Label { Text = "Cor própria (#RRGGBB)", ForeColor = Theme.Muted, BackColor = Theme.Bg, Font = Theme.F(8.5f, FontStyle.Regular) };
+            AddAt(lHex, Theme.Px(156), y, 170, 18);
+            tbHex = new TextBox { BackColor = Theme.Panel2, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle, MaxLength = 7 };
+            AddAt(tbHex, Theme.Px(156), y + Theme.Px(18), 145, 26);
+            tip.SetToolTip(tbHex, "Digite uma cor como #22D3EE e saia do campo. Ela passa a valer como cor de destaque (\"Personalizada\").");
+            tbHex.Leave += delegate
+            {
+                Color pc;
+                if (OverlayConfig.TryParseHex(tbHex.Text, out pc))
+                {
+                    cfg.AccentHex = "#" + pc.R.ToString("X2") + pc.G.ToString("X2") + pc.B.ToString("X2"); cfg.AccentName = "Personalizada";
+                    loadingUi = true; cbAccent.SelectedItem = "Personalizada"; tbHex.Text = cfg.AccentHex; loadingUi = false; ApplyLive();
+                }
+                else if (tbHex.Text.Trim() != "") { Info(this, "Cor inválida. Use o formato #RRGGBB, por exemplo #22D3EE."); tbHex.Text = cfg.AccentHex; }
+            };
+            y += Theme.Px(56);
+
+            lblCorner = new Label { Text = "Cantos (8 px)", ForeColor = Theme.Muted, BackColor = Theme.Bg };
+            AddAt(lblCorner, 0, y, 180, 18);
+            tbCorner = new DarkSlider { Minimum = 0, Maximum = 20, Value = 8, BackColor = Theme.Bg };
+            AddAt(tbCorner, 0, y + Theme.Px(18), 180, 26);
+            tbCorner.ValueChanged += delegate { if (!loadingUi) { cfg.CornerRadius = tbCorner.Value; lblCorner.Text = "Cantos (" + tbCorner.Value + " px)"; ApplyLive(); } };
+
+            lblScale = new Label { Text = "Escala geral (100%)", ForeColor = Theme.Muted, BackColor = Theme.Bg };
+            AddAt(lblScale, Theme.Px(196), y, 180, 18);
+            tbScale = new DarkSlider { Minimum = 70, Maximum = 200, Value = 100, BackColor = Theme.Bg };
+            AddAt(tbScale, Theme.Px(196), y + Theme.Px(18), 180, 26);
+            tbScale.ValueChanged += delegate { if (!loadingUi) { cfg.ScalePct = tbScale.Value; lblScale.Text = "Escala geral (" + tbScale.Value + "%)"; ApplyLive(); } };
+            y += Theme.Px(58);
+
+            ckBorder = StyleCk("Borda", "Contorno na cor de destaque.");
+            ckHeader = StyleCk("Cabeçalho", "Título \"WFC HUD\" e indicador ao vivo no topo (modo vertical).");
+            ckDots = StyleCk("Pontos de status", "Bolinha colorida antes de cada linha.");
+            ckLoadBars = StyleCk("Barras de carga", "Barra fina sob CPU, GPU, VRAM e RAM.");
+            ckByLoad = StyleCk("Cores por carga", "Verde, âmbar e vermelho conforme uso e temperatura. Desligado, os valores ficam na cor do texto.");
+            Grid(ref y, ckBorder, ckHeader, ckDots, ckLoadBars, ckByLoad);
 
             Section(ref y, "Desempenho no jogo", "FPS real medido pelos eventos de apresentação de quadros (precisa de administrador). Sem medição: N/D.");
             ckFps = Ck("FPS", "FPS real medido por ETW (DXGI/D3D9).");
@@ -525,6 +584,11 @@ namespace WinFolderCleanerApp
             cbCorner.SelectedItem = cfg.Corner;
             cbFont.SelectedItem = cfg.FontFamily;
             cbAccent.SelectedItem = cfg.AccentName;
+            { int bi = Array.IndexOf(BgKeys, cfg.BgStyle); cbBg.SelectedIndex = bi < 0 ? 0 : bi; }
+            tbHex.Text = cfg.AccentHex ?? "";
+            tbCorner.Value = Math.Max(0, Math.Min(20, cfg.CornerRadius)); lblCorner.Text = "Cantos (" + tbCorner.Value + " px)";
+            tbScale.Value = Math.Max(70, Math.Min(200, cfg.ScalePct)); lblScale.Text = "Escala geral (" + tbScale.Value + "%)";
+            ckBorder.Checked = cfg.ShowBorder; ckHeader.Checked = cfg.ShowHeader; ckDots.Checked = cfg.ShowDots; ckLoadBars.Checked = cfg.ShowLoadBars; ckByLoad.Checked = cfg.ColorByLoad;
             ckHoriz.Checked = cfg.Horizontal;
             tbOpacity.Value = Math.Max(40, Math.Min(96, cfg.OpacityPct));
             lblOp.Text = "Opacidade (" + tbOpacity.Value + "%)";

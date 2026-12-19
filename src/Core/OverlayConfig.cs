@@ -39,6 +39,15 @@ namespace WinFolderCleanerApp
         public bool ShowCoreBars, ShowCoreList, ShowCoreTemp;     // por thread lógica (uso/clock) e por núcleo físico (temperatura)
         public bool ShowGpuPower, ShowGpuFan, ShowNet, ShowDiskActivity;
         public string MetricOrder = "FPS,GPU,VRAM,CPU,RAM,DISCO,REDE,SSD,TEMPO,HORA";
+        // v3.1: estilo e personalização (os padrões reproduzem o visual da 3.0)
+        public string BgStyle = "Vidro";           // Vidro (translúcido), Solido (opaco) ou SemFundo (só texto com sombra)
+        public int CornerRadius = 8;               // 0 a 20
+        public bool ShowBorder = true;
+        public int ScalePct = 100;                 // 70 a 200: escala tudo de uma vez (fonte, espaços, gráficos)
+        public string AccentHex = "";              // "#RRGGBB"; vale quando AccentName = "Personalizada"
+        public bool ColorByLoad = true;            // verde/âmbar/vermelho por carga e temperatura
+        public bool ShowHeader = true, ShowDots = true, ShowLoadBars = true;
+        public float Fs() { return Math.Max(8f, Math.Min(26f, FontSize * Math.Max(70, Math.Min(200, ScalePct)) / 100f)); }
         public bool NeedsDetail() { return ShowCoreBars || ShowCoreList || ShowCoreTemp || ShowGpuPower || ShowGpuFan || ShowNet || ShowDiskActivity; }
 
         static string FilePath() { return AppPaths.File("overlay.json"); }
@@ -122,6 +131,10 @@ namespace WinFolderCleanerApp
             FontSize = Math.Max(8f, Math.Min(16f, FontSize));
             if (MonitorIndex < 0) MonitorIndex = 0;
             if (string.IsNullOrEmpty(Hotkey)) Hotkey = "Ctrl+Alt+F10";
+            CornerRadius = Math.Max(0, Math.Min(20, CornerRadius));
+            ScalePct = Math.Max(70, Math.Min(200, ScalePct));
+            if (BgStyle != "Vidro" && BgStyle != "Solido" && BgStyle != "SemFundo") BgStyle = "Vidro";
+            if (AccentHex == null) AccentHex = "";
         }
 
         public static Dictionary<string, OverlayConfig> LoadProfiles()
@@ -160,12 +173,15 @@ namespace WinFolderCleanerApp
             Horizontal = false; UnlockedDrag = false;
             OpacityPct = 86; FontSize = 10f; Spacing = 4; Padding = 10;
             FontFamily = "Consolas"; AccentName = "Ciano";
+            BgStyle = "Vidro"; CornerRadius = 8; ShowBorder = true; ScalePct = 100; AccentHex = "";
+            ColorByLoad = true; ShowHeader = true; ShowDots = true; ShowLoadBars = true;
             ApplyPreset("Completa");
         }
 
         public void ApplyPreset(string name)
         {
             Preset = name;
+            ShowHeader = true;
             ShowCoreBars = ShowCoreList = ShowCoreTemp = ShowGpuPower = ShowGpuFan = ShowNet = ShowDiskActivity = false;
             if (name == "Compacta")
             {
@@ -184,6 +200,24 @@ namespace WinFolderCleanerApp
                 ShowRam = true; ShowDiskTemp = true; ShowUptime = true; ShowClock = true;
                 ShowCoreBars = true; ShowCoreList = false; ShowCoreTemp = false; ShowGpuPower = true; ShowGpuFan = false; ShowNet = false; ShowDiskActivity = false;
             }
+            else if (name == "Streamer")
+            {
+                // vertical, limpa e legível sobre a imagem do jogo: FPS, quedas (1% low), gráfico e temperaturas
+                Horizontal = false; Spacing = 5; Padding = 10; FontSize = 11f; ShowHeader = false;
+                ShowFps = true; ShowFpsLow = true; ShowFrameGraph = true; ShowRefreshFps = false; ShowFrameTime = false;
+                ShowCpu = true; ShowCpuTemp = true; ShowCpuClock = false;
+                ShowGpu = true; ShowGpuTemp = true; ShowGpuClock = false; ShowVram = true;
+                ShowRam = false; ShowDiskTemp = false; ShowUptime = false; ShowClock = false;
+            }
+            else if (name == "Competitivo")
+            {
+                // uma linha fina no topo, só o que importa em partida: FPS, 1% low, tempo de quadro, GPU e CPU
+                Horizontal = true; Spacing = 4; Padding = 6; FontSize = 9.5f; ShowHeader = false;
+                ShowFps = true; ShowFpsLow = true; ShowFrameGraph = false; ShowRefreshFps = false; ShowFrameTime = true;
+                ShowCpu = true; ShowCpuTemp = false; ShowCpuClock = false;
+                ShowGpu = true; ShowGpuTemp = true; ShowGpuClock = false; ShowVram = false;
+                ShowRam = false; ShowDiskTemp = false; ShowUptime = false; ShowClock = false;
+            }
             else if (name == "Minimalista")
             {
                 Horizontal = false; Spacing = 3; Padding = 8; FontSize = 9.5f;
@@ -194,10 +228,26 @@ namespace WinFolderCleanerApp
             }
         }
 
+        public static bool TryParseHex(string hex, out Color c)
+        {
+            c = Color.Empty;
+            if (string.IsNullOrEmpty(hex)) return false;
+            string h = hex.Trim().TrimStart('#');
+            if (h.Length != 6) return false;
+            int v;
+            if (!int.TryParse(h, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out v)) return false;
+            c = Color.FromArgb(255, (v >> 16) & 255, (v >> 8) & 255, v & 255);
+            return true;
+        }
+
         public Color AccentColor()
         {
             switch (AccentName)
             {
+                case "Personalizada": { Color cc; return TryParseHex(AccentHex, out cc) ? cc : Theme.Accent; }
+                case "Lima": return Color.FromArgb(132, 204, 22);
+                case "Laranja": return Color.FromArgb(249, 115, 22);
+                case "Rosa": return Color.FromArgb(236, 72, 153);
                 case "Verde": return Theme.Green;
                 case "Ambar": return Theme.Amber;
                 case "Coral": return Theme.Red;

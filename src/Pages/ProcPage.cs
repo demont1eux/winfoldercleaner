@@ -26,7 +26,7 @@ namespace WinFolderCleanerApp
             AddBtn(btnKill, true); AddBtn(btnOpen, true);
             FlatBtn re = new FlatBtn("", 0, Ico.Refresh); re.Tip = "Atualizar"; re.Click += delegate { RefreshAsync(); };
             AddHead(re);
-            timer.Interval = 4000; timer.Tick += delegate { if (Visible) RefreshAsync(); };
+            timer.Interval = 4000; timer.Tick += delegate { if (Visible && Activity.Active) RefreshAsync(); };
             List.EmptyText = "Nenhum processo encontrado.";
         }
         protected override void OnSearch() { Rebuild(); }

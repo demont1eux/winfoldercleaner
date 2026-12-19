@@ -187,7 +187,7 @@ namespace WinFolderCleanerApp
                 if (op.AutoClose && !op.Failed && !op.Cancel) { Close(); return; }
                 btn.Text = "Concluir"; btn.Style = op.Failed ? 2 : 4; btn.Enabled = true; Layout2(); Focus();
             }
-            Invalidate();
+            if (Activity.Active) Invalidate();   // v3.1: minimizado não redesenha
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); Layout2(); }
