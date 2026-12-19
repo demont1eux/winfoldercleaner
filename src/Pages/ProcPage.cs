@@ -13,7 +13,7 @@ namespace WinFolderCleanerApp
     public class ProcPage : ListPage
     {
         List<ProcInfo> procs = new List<ProcInfo>();
-        int filter, sort; FlatBtn btnKill, btnOpen;
+        int filter, sort; FlatBtn btnKill, btnOpen, btnPrio, btnEco;
         HashSet<string> startupNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         bool refreshing;
@@ -23,7 +23,11 @@ namespace WinFolderCleanerApp
             List.ColTitle = "PROCESSO"; List.ColM1 = "CPU"; List.ColM2 = "ABERTO HÁ"; List.ColSize = "MEMÓRIA"; List.ColPill = "TIPO";
             btnKill = new FlatBtn("Encerrar processo", 2, Ico.Close); btnKill.Click += delegate { Kill(); };
             btnOpen = new FlatBtn("Abrir local", 0, Ico.External); btnOpen.Click += delegate { ProcInfo p = Sel2(); if (p != null && p.Path != "" && File.Exists(p.Path)) OpenInExplorer(p.Path); };
-            AddBtn(btnKill, true); AddBtn(btnOpen, true);
+            btnPrio = new FlatBtn("Prioridade", 0, Ico.Gauge); btnPrio.Dropdown = true; btnPrio.Tip = "Mudar a prioridade de CPU do programa (vale até ele fechar)";
+            btnPrio.Click += delegate { ShowPriorityMenu(); };
+            btnEco = new FlatBtn("Modo eficiência", 1, Ico.Power); btnEco.Tip = "Roda o programa com prioridade baixa e economia de energia (EcoQoS), como no Gerenciador de Tarefas do Windows 11";
+            btnEco.Click += delegate { ToggleEco(); };
+            AddBtn(btnKill, true); AddBtn(btnPrio, false); AddBtn(btnEco, false); AddBtn(btnOpen, true);
             FlatBtn re = new FlatBtn("", 0, Ico.Refresh); re.Tip = "Atualizar"; re.Click += delegate { RefreshAsync(); };
             AddHead(re);
             timer.Interval = 4000; timer.Tick += delegate { if (Visible && Activity.Active) RefreshAsync(); };
@@ -161,9 +165,45 @@ namespace WinFolderCleanerApp
             d.Path = p.Path;
             return d;
         }
-        void UpdateBtns() { ProcInfo p = Sel2(); btnKill.Enabled = p != null && !p.Essential; btnOpen.Enabled = p != null && p.Path != ""; }
+        void UpdateBtns()
+        {
+            ProcInfo p = Sel2(); btnKill.Enabled = p != null && !p.Essential; btnOpen.Enabled = p != null && p.Path != "";
+            bool tunable = p != null && !p.Essential && p.Category != "driver";
+            btnPrio.Enabled = tunable; btnEco.Enabled = tunable;
+        }
         ProcInfo Sel2() { string n = List.Selected != null ? List.Selected.Tag as string : null; return n == null ? null : procs.FirstOrDefault(x => x.Name == n); }
         protected override void OnSelected() { ShowDetail(); UpdateBtns(); }
+
+        void ShowPriorityMenu()
+        {
+            ProcInfo p = Sel2(); if (p == null || p.Essential) return;
+            ContextMenuStrip m = Theme.Menu();
+            for (int i = 0; i < ProcTune.PriorityNames.Length; i++)
+            {
+                int k = i;
+                Theme.Item(m, (k == 2 ? "✓  " : "     ") + ProcTune.PriorityNames[k] + (k == 2 ? "  (padrão)" : ""), delegate { SetPriority(p, k); });
+            }
+            m.Show(btnPrio, new Point(0, btnPrio.Height));
+        }
+
+        void SetPriority(ProcInfo p, int idx)
+        {
+            if (idx == 4 && MessageBox.Show(this, "Prioridade Alta pode deixar o resto do PC lento se o programa usar muita CPU. Aplicar em \"" + p.Name + "\"?\n\nVale só até ele fechar.", "Prioridade alta", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            int fail; int ok = ProcTune.SetPriority(p.Name, idx, out fail);
+            Sub.Text = ok > 0 ? "\"" + p.Name + "\": prioridade " + ProcTune.PriorityNames[idx].ToLowerInvariant() + " em " + ok + " processo(s). " + ProcTune.PriorityNote(idx) : "Não consegui mudar a prioridade (acesso negado). Tente como administrador.";
+            if (fail > 0 && ok > 0) Sub.Text += "  " + fail + " negado(s).";
+        }
+
+        void ToggleEco()
+        {
+            ProcInfo p = Sel2(); if (p == null || p.Essential) return;
+            DialogResult r = MessageBox.Show(this, "Ligar o Modo de Eficiência em \"" + p.Name + "\"?\n\nSim = ligar (prioridade baixa e economia de energia)\nNão = desligar e voltar ao normal\n\nVale só até o programa fechar.", "Modo de eficiência", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+            if (r == DialogResult.Cancel) return;
+            bool on = r == DialogResult.Yes;
+            int fail; int ok = ProcTune.SetEfficiency(p.Name, on, out fail);
+            Sub.Text = ok > 0 ? "\"" + p.Name + "\": modo de eficiência " + (on ? "ligado" : "desligado") + " em " + ok + " processo(s)." : "Não consegui mudar o modo de eficiência (acesso negado ou Windows antigo).";
+            if (ok > 0 && fail > 0) Sub.Text += "  " + fail + " negado(s).";
+        }
 
         void Kill()
         {

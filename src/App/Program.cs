@@ -43,7 +43,7 @@ namespace WinFolderCleanerApp
                     else if (args[i] == "--tab" && i + 1 < args.Length) { int.TryParse(args[++i], out tab); }
                     else if (Directory.Exists(args[i])) roots.Add(args[i]);
                 }
-                Application.Run(new MainForm(roots.ToArray(), Math.Max(0, Math.Min(11, tab))));
+                Application.Run(new MainForm(roots.ToArray(), Math.Max(0, Math.Min(13, tab))));
             }
         }
     }

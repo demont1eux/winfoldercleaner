@@ -1,5 +1,37 @@
 ﻿# Changelog
 
+## 3.5.0
+
+### Conexões (nova aba)
+- **Quem está usando a rede e quais portas estão abertas.** Lista as conexões TCP/UDP (IPv4 e IPv6) com o programa dono de cada uma, busca por porta, PID ou nome e filtros: Escutando, Conectadas, Abertas para a rede e UDP.
+- **Explica cada linha em português**: diferencia uma porta que só aceita conexões do próprio PC (comum em ferramentas de desenvolvimento) de uma aberta para toda a rede, que merece atenção.
+- **Ações diretas**: encerrar o programa dono (essenciais do Windows ficam bloqueados) e derrubar uma conexão TCP estabelecida (administrador).
+
+### Quem está usando isto? (aba Pastas)
+- Novo botão que mostra **quais programas estão com o arquivo ou a pasta aberto**, em vez de só dizer "em uso". Usa o Gerenciador de Reinicialização do Windows, sem administrador. Serviços, Explorer e processos críticos aparecem mas **não podem ser encerrados**.
+
+### Processos: prioridade e Modo de Eficiência
+- **Prioridade** de CPU por programa (Baixa a Alta) e **Modo de Eficiência** (prioridade baixa + EcoQoS), como no Gerenciador de Tarefas do Windows 11. Vale só até o programa fechar; processos essenciais nunca são alterados.
+
+### Segurança antes de mexer: ponto de restauração
+- Nova ferramenta em Otimização > Manutenção: **Criar um ponto de restauração do Windows**. O programa confere se o ponto foi mesmo criado e explica o limite de 1 por 24 h do Windows e a Proteção do Sistema desligada. A confirmação dos ajustes passou a lembrar dessa opção.
+
+### Limpeza: 4 alvos novos
+- **Cache de miniaturas e ícones** (thumbcache/iconcache), **relatórios de erro do Windows (WER)**, **cache do Windows Update** já baixado e **cache do Delivery Optimization**. Os dois últimos começam desmarcados e pedem administrador para limpar tudo; o que estiver em uso é pulado.
+
+### Otimização: 10 ajustes novos (só do seu usuário, reversíveis)
+- Privacidade: dicas e boas-vindas do Windows, anúncios do OneDrive no Explorer, rastreamento de apps mais usados, coleta de digitação/escrita, Copilot e Recall/Click to Do (Windows 11).
+- Desempenho e interface: teclado com resposta mais rápida, aviso de Teclas de Aderência fora dos jogos, menus sem espera e sem sombras/Aero Peek.
+
+### Correções e qualidade
+- A mensagem de falha ao mover para a Lixeira agora indica o botão "Quem está usando?".
+- A janela mínima ficou mais alta para a barra lateral (agora com 14 abas) não sobrepor os botões de tema e atualização.
+- Corrigido o teste do Treemap em ambientes sem tela (CI/Linux): o `ToolTip` passou a ser criado só quando necessário.
+- Testes automatizados: de 250 para 438 verificações (parser das tabelas de conexões, limites do Restart Manager, padrões de limpeza, validação de todos os ajustes e conflito entre ajustes no mesmo valor do registro).
+
+### Inspirações
+- Ideias de usabilidade vindas do [Argus](https://github.com/Ray-lea/Argus) (arquivos em uso, conexões e portas, modo de eficiência) e do [optimizerDuck](https://github.com/itsfatduck/optimizerDuck) (ponto de restauração, limpeza do Windows Update, ajustes de privacidade). Os dois são GPL/AGPL: nenhum código foi copiado, tudo foi reescrito em C# a partir do comportamento documentado das APIs do Windows.
+
 ## 3.2.0
 
 ### HUD em tempo real (como o Afterburner)

@@ -13,6 +13,7 @@ namespace WinFolderCleanerApp
         public string Id = "", Title = "", Sub = "", Category = "", Advice = "";
         public string[] Paths = new string[0];
         public bool IsRecycleBin, DefaultChecked, IsFileList, PickByRoot;
+        public string Pattern = "";   // se preenchido, só estes arquivos (separados por ;) são limpos; pastas de dentro são ignoradas
         public long Size; public int Files; public bool Measured, Checked;
     }
 
@@ -115,6 +116,8 @@ namespace WinFolderCleanerApp
                 Advice = "Cache de shaders compilados pelos drivers NVIDIA, AMD e DirectX. Limpar libera vários GBs sem perder configurações; os jogos apenas recompilam os shaders na próxima abertura. Arquivos travados pelo driver são pulados automaticamente."
             });
 
+            AddExtraTargets(local, win);
+
             string recent = Environment.GetFolderPath(Environment.SpecialFolder.Recent);
             if (!string.IsNullOrEmpty(recent) && Directory.Exists(recent))
             {
@@ -140,6 +143,63 @@ namespace WinFolderCleanerApp
             }
         }
 
+        // v3.5: alvos extras (miniaturas, relatórios de erro, cache do Windows Update e do Delivery Optimization)
+        void AddExtraTargets(string local, string win)
+        {
+            string progData = Environment.GetEnvironmentVariable("ProgramData") ?? "";
+            string explorer = Path.Combine(local, "Microsoft", "Windows", "Explorer");
+            if (Directory.Exists(explorer))
+                targets.Add(new CleanTarget
+                {
+                    Id = "thumbs", Title = "Cache de miniaturas e ícones", Sub = "thumbcache e iconcache do Explorer",
+                    Category = "Miniaturas", Paths = new string[] { explorer }, Pattern = "thumbcache_*.db;iconcache_*.db",
+                    Advice = "O Explorer guarda miniaturas de fotos e vídeos para abrir pastas mais rápido. Apagar libera espaço e conserta miniaturas erradas ou em branco; o Windows recria aos poucos. Alguns arquivos ficam em uso pelo Explorer e são pulados: use Manutenção > Reiniciar o Explorer antes para limpar tudo."
+                });
+
+            List<string> wer = new List<string>();
+            AddIfDir(wer, Path.Combine(local, "Microsoft", "Windows", "WER"));
+            if (progData != "") { AddIfDir(wer, Path.Combine(progData, "Microsoft", "Windows", "WER", "ReportArchive")); AddIfDir(wer, Path.Combine(progData, "Microsoft", "Windows", "WER", "ReportQueue")); }
+            if (wer.Count > 0)
+                targets.Add(new CleanTarget
+                {
+                    Id = "wer", Title = "Relatórios de erro do Windows (WER)", Sub = "Relatórios de programas que travaram, guardados para envio à Microsoft",
+                    Category = "Diagnóstico", Paths = wer.ToArray(), DefaultChecked = true, Checked = true,
+                    Advice = "Cada travamento gera um relatório que só serve para diagnóstico. Podem ocupar centenas de MB. Os da pasta de todos os usuários precisam de administrador; sem ele são pulados."
+                });
+
+            string wu = Path.Combine(win, "SoftwareDistribution", "Download");
+            if (Directory.Exists(wu))
+                targets.Add(new CleanTarget
+                {
+                    Id = "wu", Title = "Cache do Windows Update (já baixado)", Sub = "SoftwareDistribution\\Download",
+                    Category = "Windows Update", Paths = new string[] { wu },
+                    Advice = "Pacotes de atualização que o Windows já baixou. Depois de instalados não servem mais, e o Windows baixa de novo o que precisar. Precisa de administrador; arquivos de uma atualização em andamento são pulados. Não rode no meio de uma atualização."
+                });
+
+            List<string> dop = new List<string>();
+            AddIfDir(dop, Path.Combine(win, "ServiceProfiles", "NetworkService", "AppData", "Local", "Microsoft", "Windows", "DeliveryOptimization", "Cache"));
+            AddIfDir(dop, Path.Combine(win, "SoftwareDistribution", "DeliveryOptimization"));
+            if (dop.Count > 0)
+                targets.Add(new CleanTarget
+                {
+                    Id = "delivery", Title = "Cache do Delivery Optimization", Sub = "Partes de atualizações guardadas para compartilhar com outros PCs",
+                    Category = "Windows Update", Paths = dop.ToArray(),
+                    Advice = "O Windows guarda pedaços de atualizações e de apps da Store para entregar a outros PCs e acelerar downloads. Apagar libera espaço sem efeito no uso. Precisa de administrador."
+                });
+        }
+
+        // lista arquivos de uma pasta por padrões separados por ";" (ex.: "thumbcache_*.db;iconcache_*.db")
+        public static string[] FilesFor(string root, string patterns)
+        {
+            List<string> r = new List<string>();
+            foreach (string pat in (patterns ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                try { foreach (string f in Directory.GetFiles(root, pat.Trim())) if (!r.Contains(f, StringComparer.OrdinalIgnoreCase)) r.Add(f); } catch { }
+            }
+            return r.ToArray();
+        }
+        static string FilePattern(CleanTarget t) { return t.Id == "recent" ? "*.lnk" : (t.Pattern ?? ""); }
+
         static void AddIfDir(List<string> list, string p) { if (!string.IsNullOrEmpty(p) && Directory.Exists(p)) list.Add(p); }
 
         static void MeasureTarget(CleanTarget t)
@@ -151,9 +211,10 @@ namespace WinFolderCleanerApp
                 return;
             }
             long sz = 0; int fl = 0;
-            if (t.Id == "recent")
+            string pat = FilePattern(t);
+            if (pat != "")
             {
-                foreach (string root in t.Paths) { try { foreach (string f in Directory.GetFiles(root, "*.lnk")) { fl++; sz += new FileInfo(f).Length; } } catch { } }
+                foreach (string root in t.Paths) { foreach (string f in FilesFor(root, pat)) { fl++; try { sz += new FileInfo(f).Length; } catch { } } }
                 t.Size = sz; t.Files = fl; t.Measured = true;
                 return;
             }
@@ -271,7 +332,7 @@ namespace WinFolderCleanerApp
                     try { dirs = Directory.GetDirectories(root); } catch { }
                     try { files = Directory.GetFiles(root); } catch { }
                     dirs = dirs.Where(x => !Guard.IsLink(x)).ToArray();
-                    if (t.Id == "recent") { dirs = new string[0]; files = files.Where(x => x.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)).ToArray(); }
+                    if (FilePattern(t) != "") { dirs = new string[0]; files = FilesFor(root, FilePattern(t)); }
                     foreach (string d in dirs)
                     {
                         if (Protect.Blocks(d)) { pr.Protected++; continue; }
@@ -373,7 +434,7 @@ namespace WinFolderCleanerApp
                     touched.Add(rt.T);
                     op.Step = "Itens menores de " + Path.GetFileName(rt.Root.TrimEnd('\\', '/'));
                     List<string> all = new List<string>();
-                    if (rt.T.Id == "recent") { try { all.AddRange(Directory.GetFiles(rt.Root, "*.lnk")); } catch { } }
+                    if (FilePattern(rt.T) != "") all.AddRange(FilesFor(rt.Root, FilePattern(rt.T)));
                     else
                     {
                         try { all.AddRange(Directory.GetDirectories(rt.Root).Where(x => !Guard.IsLink(x))); } catch { }

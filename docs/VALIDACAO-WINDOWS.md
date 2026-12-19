@@ -31,3 +31,19 @@ Se algum item falhar, abra uma issue com o `erro.log` (`%APPDATA%\WinFolderClean
 | Temperatura por núcleo | Só com LibreHardwareMonitor aberto. Sem ele deve mostrar "N/D (LibreHW)". |
 | Consumo/ventoinha da GPU | Só NVIDIA com `nvidia-smi`. Placas sem o sensor mostram nada (não 0). |
 | Rede / atividade de disco | Compare com o Gerenciador de Tarefas durante um download. |
+
+## Itens novos da 3.5 que só podem ser validados no Windows
+
+Estes itens usam APIs do Windows (`rstrtmgr.dll`, `iphlpapi.dll`, `kernel32.dll`). O formato das tabelas de conexão, os limites e as regras de segurança têm testes automáticos; a chamada real às APIs só foi compilada no ambiente de desenvolvimento (Linux/Mono).
+
+| Item | Como conferir | Esperado |
+|---|---|---|
+| Quem está usando isto? | Abra um `.txt` no Bloco de Notas, vá em Pastas, selecione o arquivo e clique em "Quem está usando?". | Lista o Bloco de Notas, com a etiqueta "Pode fechar". Com um arquivo sem uso: "Nenhum programa está segurando". |
+| Quem usa: processos do sistema | Faça o mesmo numa pasta usada por um serviço (ex.: um banco de dados local). | O serviço aparece como "Do sistema" e o botão Encerrar fica desativado. |
+| Conexões | Abra a aba Conexões com um navegador aberto; compare com `netstat -ano` e com o Monitor de Recursos. | Mesmas portas e PIDs. Filtro "Abertas para a rede" mostra só endereços 0.0.0.0 e ::. Busca por `443` e por PID funciona. |
+| Derrubar conexão | Como administrador, selecione uma conexão "Conectada" IPv4 e clique em Derrubar. | A linha some; o programa continua aberto. Sem administrador: mensagem de acesso negado. |
+| Prioridade | Aba Processos, escolha um app, Prioridade > Baixa. Confira em Gerenciador de Tarefas > Detalhes. | Coluna "Prioridade" muda. Processo essencial: botões desativados. |
+| Modo de Eficiência | Ligue o modo em um app; Gerenciador de Tarefas > Detalhes. | Prioridade baixa e ícone de folha no Windows 11. Desligar volta ao normal. |
+| Ponto de restauração | Otimização > Manutenção > Criar um ponto de restauração. Depois `Get-ComputerRestorePoint`. | Ponto "WinFolderCleaner" listado. Repetindo em menos de 24 h: mensagem do limite. Proteção do Sistema desligada: mensagem de erro. |
+| Limpeza: novos alvos | Aba Limpeza: miniaturas, WER, Windows Update, Delivery Optimization. | Tamanhos batem com as pastas; sem administrador, itens negados são contados como pulados. |
+| Ajustes novos | Aplicar e Desfazer cada um; conferir no Registro. | Valores voltam ao estado anterior (ou são removidos se não existiam). |

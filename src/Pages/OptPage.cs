@@ -471,7 +471,7 @@ namespace WinFolderCleanerApp
             if (mode == 0)
             {
                 List<Tweak> todo = tweaks.Where(t => marked.Contains(t.Id)).ToList();
-                if (MessageBox.Show(this, "Aplicar estes ajustes?\n\n•  " + string.Join("\n•  ", todo.Select(t => t.Title).ToArray()), "Otimização", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                if (MessageBox.Show(this, "Aplicar estes ajustes?\n\n•  " + string.Join("\n•  ", todo.Select(t => t.Title).ToArray()) + "\n\nTodos podem ser desfeitos pelo botão Desfazer. Para uma segurança extra, crie um ponto de restauração em Manutenção.", "Otimização", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
                 List<string> fail = new List<string>();
                 foreach (Tweak t in todo) { string err = Optimizer.Apply(t); if (err != null) fail.Add(t.Title + ": " + err); }
                 marked.Clear(); RefreshApplied(); Rebuild();

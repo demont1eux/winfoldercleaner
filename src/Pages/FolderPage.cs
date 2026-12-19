@@ -22,7 +22,7 @@ namespace WinFolderCleanerApp
         readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer();
         readonly Label hero = new Label(); readonly SegCard[] cards = new SegCard[4];
         readonly Label selInfo = new Label();
-        readonly FlatBtn btnPick, btnBack, btnUp, btnSort, btnSelAll, btnSafe, btnClear, btnTrash, btnOpen, btnInto, btnTeach, btnClean, btnCleanAllCaches, btnProtect, btnProtList, btnEmpty;
+        readonly FlatBtn btnLock, btnPick, btnBack, btnUp, btnSort, btnSelAll, btnSafe, btnClear, btnTrash, btnOpen, btnInto, btnTeach, btnClean, btnCleanAllCaches, btnProtect, btnProtList, btnEmpty;
         readonly ContextMenuStrip pickMenu = Theme.Menu();
         readonly List<string> recent = new List<string>();
 
@@ -87,7 +87,9 @@ namespace WinFolderCleanerApp
             btnInto.Click += delegate { EnterSelected(); };
             btnTeach.Click += delegate { Teach(); };
             btnClean.Click += delegate { CleanCache(Sel()); };
-            AddBtn(btnClean, true); AddBtn(btnOpen, false); AddBtn(btnInto, false); AddBtn(btnTeach, false); AddBtn(btnProtect, false);
+            btnLock = new FlatBtn("Quem está usando?", 0, Ico.Search); btnLock.Tip = "Mostra os programas que estão com este arquivo ou pasta aberto (por isso não dá para apagar)";
+            btnLock.Click += delegate { WhoUses(Sel()); };
+            AddBtn(btnClean, true); AddBtn(btnOpen, false); AddBtn(btnInto, false); AddBtn(btnTeach, false); AddBtn(btnProtect, false); AddBtn(btnLock, false);
 
             btnCleanAllCaches = new FlatBtn("Limpar todos os caches", 4, Ico.Sparkle);
             btnCleanAllCaches.Visible = false;
@@ -304,10 +306,32 @@ namespace WinFolderCleanerApp
             else hero.Text = "Esta pasta está limpa";
         }
 
+        // v3.5: descobre quais programas estão segurando o item (Restart Manager), em segundo plano
+        void WhoUses(Entry e)
+        {
+            if (e == null || busy) return;
+            busy = true; Sub.Text = "Procurando quem está usando \"" + e.Name + "\"...";
+            List<Locker> found = new List<Locker>(); int n = 0; bool trunc = false;
+            Work.Run(delegate
+            {
+                try { found = FileLock.Find(e.Path, out n, out trunc); } catch (Exception ex) { Crash.Log(ex); }
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        busy = false; Sub.Text = found.Count == 0 ? "Nada está segurando \"" + e.Name + "\"." : found.Count + " programa(s) usando \"" + e.Name + "\".";
+                        UpdateButtons();
+                        using (LockDialog d = new LockDialog(e.Path, found, n, trunc)) d.ShowDialog(this);
+                    });
+                }
+                catch { busy = false; }
+            });
+        }
+
         void UpdateButtons()
         {
             Entry e = Sel();
-            btnOpen.Enabled = e != null; btnInto.Enabled = e != null && e.IsDir && !e.IsJunction;
+            btnOpen.Enabled = e != null; btnLock.Enabled = e != null && Ctx.IsWindows; btnInto.Enabled = e != null && e.IsDir && !e.IsJunction;
             btnTeach.Enabled = e != null && e.IsDir && !e.IsJunction;
             bool has = e != null && Protect.Has(e.Path), byParent = e != null && !has && Protect.Covers(e.Path);
             btnProtect.Enabled = e != null && !e.Protected && !byParent;
@@ -632,7 +656,7 @@ namespace WinFolderCleanerApp
                         foreach (Entry e in ok) { removed.Add(e); checkedSet.Remove(e); }
                         Refill(true);
                         Sub.Text = ok.Count + (ok.Count == 1 ? " item movido" : " itens movidos") + " para a Lixeira  ·  " + Fmt.Size(ok.Sum(x => x.Size)) + " liberados.";
-                        if (fail.Count > 0) MessageBox.Show(this, "Alguns itens não puderam ser movidos:\n\n" + string.Join("\n", fail.Take(12).ToArray()) + "\n\nFeche o app dono da pasta e tente de novo.", "WinFolderCleaner", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        if (fail.Count > 0) MessageBox.Show(this, "Alguns itens não puderam ser movidos:\n\n" + string.Join("\n", fail.Take(12).ToArray()) + "\n\nFeche o app dono da pasta e tente de novo (use \"Quem está usando?\" para descobrir qual é).", "WinFolderCleaner", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     });
                 }
                 catch { }

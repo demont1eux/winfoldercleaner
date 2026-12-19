@@ -222,7 +222,58 @@ namespace WinFolderCleanerApp
                     return Code(c, "Backup feito: " + n + " pacote(s) de driver em\n" + dest, op);
                 }
             });
+            l.Add(new MaintTask
+            {
+                Id = "restore_point", Title = "Criar um ponto de restauração do Windows", Sub = "Um \"salvar jogo\" do sistema antes de mexer em ajustes, drivers ou programas", Time = "~30 s", Admin = true,
+                Confirm = "O Windows vai pedir permissão de administrador e criar o ponto de restauração. Seus arquivos não são alterados.",
+                Advice = "Cria um ponto de restauração (Checkpoint-Computer). Se algo der errado depois de um ajuste, driver ou instalação, você volta o Windows a este momento em Painel de Controle > Recuperação > Abrir Restauração do Sistema. Seus documentos não são afetados.\n\nO Windows só deixa criar um ponto a cada 24 horas, e a Proteção do Sistema precisa estar ligada no disco C: (Propriedades do Sistema > Proteção do Sistema). Nos dois casos o programa avisa o que aconteceu.",
+                Run = delegate(Op op)
+                {
+                    op.ShowStats = false; op.Indeterminate = true; op.Step = "Criando o ponto de restauração"; op.Current = "pode levar alguns segundos";
+                    string dir = Path.Combine(Path.GetTempPath(), "wfc-rp-" + Guid.NewGuid().ToString("N").Substring(0, 6));
+                    Directory.CreateDirectory(dir);
+                    string ps1 = Path.Combine(dir, "ponto.ps1"), rep = Path.Combine(dir, "relatorio.txt");
+                    File.WriteAllText(ps1, RestorePointScript(rep), new System.Text.UTF8Encoding(true));
+                    int c = Exec(op, "powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps1 + "\"", true, 300);
+                    string report = File.Exists(rep) ? File.ReadAllText(rep).Trim() : "";
+                    try { Directory.Delete(dir, true); } catch { }
+                    if (c != 0) return Code(c, "", op);
+                    string outcome = RestorePointOutcome(report);
+                    bool made = report.StartsWith("OK", StringComparison.Ordinal);
+                    HistoryLog.Add("Restauração", "Ponto de restauração do Windows", "Proteção do Sistema", made ? "Sucesso" : "Aviso", "—", outcome, false, "");
+                    if (report.StartsWith("ERR", StringComparison.Ordinal)) return outcome;
+                    op.Result = outcome; return null;
+                }
+            });
             return l;
+        }
+
+        static string RestorePointScript(string reportPath)
+        {
+            return @"$ErrorActionPreference = 'Stop'
+$r = '" + reportPath.Replace("'", "''") + @"'
+try {
+  $before = @(Get-ComputerRestorePoint -ErrorAction SilentlyContinue).Count
+  Checkpoint-Computer -Description 'WinFolderCleaner' -RestorePointType MODIFY_SETTINGS -WarningAction SilentlyContinue
+  $after = @(Get-ComputerRestorePoint -ErrorAction SilentlyContinue).Count
+  if ($after -gt $before) { Set-Content -Path $r -Value 'OK' -Encoding UTF8 } else { Set-Content -Path $r -Value 'LIMIT' -Encoding UTF8 }
+} catch { Set-Content -Path $r -Value ('ERR|' + $_.Exception.Message) -Encoding UTF8 }
+exit 0
+";
+        }
+
+        // Traduz o relatório do script para uma frase que o usuário entende (testado em tests/Tests.cs)
+        public static string RestorePointOutcome(string report)
+        {
+            report = (report ?? "").Trim();
+            if (report.StartsWith("OK", StringComparison.Ordinal)) return "Ponto de restauração criado. Para voltar a ele: Painel de Controle > Recuperação > Abrir Restauração do Sistema.";
+            if (report.StartsWith("LIMIT", StringComparison.Ordinal)) return "O Windows não criou um novo ponto: ele só permite um a cada 24 horas, e já existe um recente. Você pode usar o que já existe.";
+            if (report.StartsWith("ERR", StringComparison.Ordinal))
+            {
+                string why = report.Length > 4 ? report.Substring(4).Trim() : "";
+                return "O Windows não conseguiu criar o ponto" + (why != "" ? ": " + why : ".") + "\nConfira se a Proteção do Sistema está ligada no disco C: (Propriedades do Sistema > Proteção do Sistema).";
+            }
+            return "Não consegui confirmar se o ponto foi criado. Confira em Painel de Controle > Recuperação > Abrir Restauração do Sistema.";
         }
 
         // Script elevado do reparo de Widgets. Escreve um relatório em texto com o que realmente encontrou/fez.

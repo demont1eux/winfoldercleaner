@@ -24,7 +24,8 @@ namespace WinFolderCleanerApp
     {
         List<TreemapNode> nodes = new List<TreemapNode>();
         TreemapNode hover, selected;
-        static readonly ToolTip tt = new ToolTip();
+        static ToolTip ttInst;
+        static ToolTip tt { get { if (ttInst == null) ttInst = new ToolTip(); return ttInst; } }   // criado só quando preciso (o construtor falha em ambientes sem tela, como o CI)
         public string EmptyText = "Escolha uma pasta ou disco para mapear o armazenamento.";
         public event Action<TreemapNode> NodeSelected;
         public event Action<TreemapNode> NodeActivated;

@@ -12,13 +12,14 @@ namespace WinFolderCleanerApp
     public class MainForm : Form
     {
         readonly Panel sidebar = new Panel(); readonly ProgressPanel progress = new ProgressPanel();
-        readonly SidebarNavBtn[] tabs = new SidebarNavBtn[13]; readonly ListPage[] pages; readonly bool[] started = new bool[13];
-        readonly DateTime[] lastRefresh = new DateTime[13];
+        readonly SidebarNavBtn[] tabs = new SidebarNavBtn[14]; readonly ListPage[] pages; readonly bool[] started = new bool[14];
+        readonly DateTime[] lastRefresh = new DateTime[14];
         readonly FolderPage folders, scanner;
         readonly CleanPage clean = new CleanPage();
         readonly StartupPage startup = new StartupPage();
         readonly GpuPage gpu = new GpuPage();
         readonly ProcPage procs = new ProcPage();
+        readonly ConnPage conn = new ConnPage();
         readonly PcInfoPage pc = new PcInfoPage();
         readonly OptPage opt = new OptPage();
         readonly PerfPage perf = new PerfPage();
@@ -39,11 +40,11 @@ namespace WinFolderCleanerApp
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(Theme.Px(1400), Theme.Px(840));
-            MinimumSize = new Size(Theme.Px(1180), Theme.Px(710));
+            MinimumSize = new Size(Theme.Px(1180), Theme.Px(760));
             initial = initialRoots;
 
             folders = new FolderPage(this, false); scanner = new FolderPage(this, true);
-            pages = new ListPage[] { folders, scanner, clean, startup, gpu, procs, pc, opt, perf, hud, health, history, storage };
+            pages = new ListPage[] { folders, scanner, clean, startup, gpu, procs, pc, opt, perf, hud, health, history, storage, conn };
 
             int sideW = Theme.Px(244);
             sidebar.BackColor = Theme.Panel; sidebar.Tag = "panel"; sidebar.Dock = DockStyle.Left; sidebar.Width = sideW;
@@ -86,7 +87,8 @@ namespace WinFolderCleanerApp
                 new NavSpec(10, "Saúde", Ico.Gauge, "Diagnóstico inteligente e nota de saúde (0–100)"),
                 new NavSpec(6, "Meu PC", Ico.Monitor, "Hardware, discos e sistema"),
                 new NavSpec(3, "Inicialização", Ico.Power, "Programas que abrem com o Windows"),
-                new NavSpec(5, "Processos", Ico.Activity, "Apps em execução e consumo"));
+                new NavSpec(5, "Processos", Ico.Activity, "Apps em execução, prioridade e modo eficiência"),
+                new NavSpec(13, "Conexões", Ico.Export, "Portas abertas e quem está usando a rede"));
             y = AddNavGroup("DESEMPENHO & JOGOS", y, sideW,
                 new NavSpec(7, "Otimização", Ico.Sliders, "Ajustes rápidos, Modo Gamer, rede e drivers"),
                 new NavSpec(8, "Desempenho", Ico.Chip, "Monitor ao vivo, benchmarks e histórico"),
@@ -301,6 +303,7 @@ namespace WinFolderCleanerApp
                 case 10: if (first) health.Load(); break;
                 case 11: if (first || stale) history.Load(); break;
                 case 12: if (first) storage.Load(); break;
+                case 13: if (first) conn.Begin(); else conn.RefreshAsync(); break;
             }
         }
 

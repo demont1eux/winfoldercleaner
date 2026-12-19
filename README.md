@@ -1,6 +1,6 @@
 <div align="center">
 
-# WinFolderCleaner v3.2
+# WinFolderCleaner v3.5
 
 **Descubra o que está ocupando seu disco, limpe com segurança e deixe o Windows mais rápido, em um único `.exe` portátil de ~500 KB.**
 
@@ -45,12 +45,14 @@ Além da limpeza, reúne diagnóstico de saúde, otimização reversível, bench
 | --- | --- |
 | **Scanner e Pastas** | Audita `%APPDATA%`, `%LOCALAPPDATA%` ou qualquer pasta/disco, separa cache de saves e configurações e mostra o que mais pesa e está parado. |
 | **Armazenamento (Treemap)** | Mapa visual proporcional, medição paralela multi-thread e navegação por pastas. |
-| **Limpeza** | Lixeira, temporários, cache de shaders (NVIDIA/AMD/DirectX), Recent e CrashDumps. |
+| **Limpeza** | Lixeira, temporários, cache de shaders (NVIDIA/AMD/DirectX), Recent, CrashDumps, miniaturas, relatórios de erro (WER) e cache do Windows Update / Delivery Optimization *(novo na 3.5)*. |
+| **Quem está usando isto?** *(novo na 3.5)* | Na aba Pastas, mostra quais programas seguram um arquivo ou pasta (Restart Manager), para você saber o que fechar antes de apagar. |
+| **Conexões** *(nova aba na 3.5)* | Portas abertas e conexões TCP/UDP com o programa dono, busca por porta/PID, aviso de portas abertas para a rede e opção de encerrar o dono ou derrubar a conexão. |
 | **Saúde e Diagnóstico** | Nota de 0 a 100 e diagnóstico de CPU, GPU, temperaturas, RAM, VRAM e drivers, com causas e soluções. |
 | **Teste de velocidade** *(refeito na 3.1)* | Download, upload, latência, variação, perda e **latência sob carga (bufferbloat)** com nota A–F, comparando com o teste anterior. |
 | **Desempenho e Benchmarks** | CPU, GPU, RAM e disco (leitura sem cache do Windows), testes de estabilidade com corte térmico e histórico com variação %. |
-| **Otimização e Modo Gamer** | Ajustes 100% reversíveis, detecção de jogos, perfis por jogo, gravação de sessões, manutenção e auditoria de drivers. |
-| **GPU e Processos** | Preferência de GPU por app, VRAM por processo e gerenciador de processos. |
+| **Otimização e Modo Gamer** | 20+ ajustes 100% reversíveis, **ponto de restauração do Windows** *(novo na 3.5)*, detecção de jogos, perfis por jogo, gravação de sessões, manutenção e auditoria de drivers. |
+| **GPU e Processos** | Preferência de GPU por app, VRAM por processo, gerenciador de processos com **prioridade de CPU e Modo de Eficiência** *(novo na 3.5)*. |
 | **HUD (overlay)** | Processo independente com FPS real (ETW ou RTSS), 1% low, frame time, CPU/GPU/RAM em tempo real (NVML nas placas NVIDIA, atualização de 100 ms) e gráficos de histórico. Fundo Vidro, Sólido ou Sem fundo, cantos, escala, cor própria e 5 presets. |
 | **Histórico e Logs** | Registro de tudo que o programa fez, com antes/depois, desfazer, filtros, exportação (CSV/JSON) e visualizador de logs. |
 | **Atualizações** | Central com changelog formatado, canal Estável/Beta e verificação SHA-256 antes de instalar. |
