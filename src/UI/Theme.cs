@@ -16,6 +16,17 @@ namespace WinFolderCleanerApp
     public static class Theme
     {
         public static float S = 1f;
+        // v4: tamanho do texto das listas e janelas (1 = normal, 1.12 = grande, 1.25 = muito grande). Fica salvo em theme.txt.
+        public static float TextScale = 1f;
+        public static float ClampScale(float v) { return v < 1f ? 1f : (v > 1.4f ? 1.4f : v); }
+        public static string TextScaleName(float v) { return v >= 1.2f ? "Muito grande" : (v >= 1.05f ? "Grande" : "Normal"); }
+        public static void SetTextScale(float v) { TextScale = ClampScale(v); Apply(CurrentMode, CurrentAccent, true); }
+        // texto das listas: o tamanho em pt já considera a escala escolhida
+        public static Font FT(float pt, FontStyle st) { return F((float)Math.Round(pt * TextScale, 1), st); }
+        public static int Sx(int v) { return (int)Math.Round(v * S * TextScale); }
+        // cor 'top' com transparência 'alpha' sobre uma base opaca, já misturada (texto ClearType precisa de fundo opaco)
+        public static Color Blend(Color top, int alpha, Color under) { return Mix(under, Color.FromArgb(top.R, top.G, top.B), Math.Max(0, Math.Min(255, alpha)) / 255.0); }
+        static Color Mix(Color a, Color b, double t) { return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t)); }
         public static int Px(int v) { return (int)Math.Round(v * S); }
         public static ThemeMode CurrentMode = ThemeMode.Padrao;
         public static AccentMode CurrentAccent = AccentMode.Ciano;
@@ -45,11 +56,36 @@ namespace WinFolderCleanerApp
         public static Color Muted = Color.FromArgb(139, 148, 166);
         public static Color Accent = Color.FromArgb(14, 165, 233);
         public static Color AccentHover = Color.FromArgb(56, 189, 248);
-        public static readonly Color Green = Color.FromArgb(34, 197, 94);
-        public static readonly Color Amber = Color.FromArgb(245, 158, 11);
-        public static readonly Color Blue = Color.FromArgb(56, 189, 248);
-        public static readonly Color Red = Color.FromArgb(239, 68, 68);
-        public static readonly Color Purple = Color.FromArgb(168, 85, 247);
+        // cores de status: mudam com o tema
+        public static Color Green = SoftGreen;
+        public static Color Amber = SoftAmber;
+        public static Color Blue = SoftBlue;
+        public static Color Red = SoftRed;
+        public static Color Purple = SoftPurple;
+        // v4.0.1: tons de status mais suaves (menos saturados) nos temas escuros
+        static readonly Color SoftGreen = Color.FromArgb(94, 190, 136), SoftAmber = Color.FromArgb(232, 170, 80), SoftBlue = Color.FromArgb(100, 178, 232), SoftRed = Color.FromArgb(228, 106, 104), SoftPurple = Color.FromArgb(164, 132, 214);
+        // cor do nível de consumo: 0 baixo, 1 médio, 2 alto
+        public static Color Level(int lv) { return lv >= 2 ? Red : (lv == 1 ? Amber : Green); }
+
+        // v4.0.1: cantos arredondados e amigáveis nos cartões (até 12 px); itens pequenos usam o raio que pedirem.
+        public static int MaxRadius { get { return Px(12); } }
+
+        // texto sobre a cor de destaque (escuro quando o destaque é claro, como o ocre)
+        public static Color OnAccent { get { return Luma(Accent) > 0.46 ? Color.FromArgb(24, 26, 27) : Color.White; } }
+        public static double Luma(Color c) { return (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0; }
+        public static Color OnColor(Color c) { return Luma(c) > 0.5 ? Color.FromArgb(24, 26, 27) : Color.White; }
+        public static Color Alpha(Color c, int a) { return Color.FromArgb(Math.Max(0, Math.Min(255, a)), c); }
+
+        // "PASTA / ARQUIVO" -> "Pasta / arquivo". Texto que já tem minúsculas não é mexido.
+        public static string Sentence(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return s ?? "";
+            bool anyLower = false;
+            foreach (char ch in s) if (char.IsLower(ch)) { anyLower = true; break; }
+            if (anyLower) return s;
+            string l = s.ToLower(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
+            return char.ToUpper(l[0]) + l.Substring(1);
+        }
 
         static Theme() { LoadSaved(); }
 
@@ -64,7 +100,7 @@ namespace WinFolderCleanerApp
                 case ThemeMode.Oceano: return "Oceano";
                 case ThemeMode.Nord: return "Nord";
                 case ThemeMode.Auto: return "Automático";
-                default: return "Padrão";
+                default: return "Azul-noite";
             }
         }
 
@@ -92,10 +128,15 @@ namespace WinFolderCleanerApp
                 if (File.Exists(f))
                 {
                     string[] parts = File.ReadAllText(f).Trim().Split('|');
-                    ThemeMode m;
+                    ThemeMode m = ThemeMode.Padrao;
                     AccentMode a = AccentMode.Ciano;
                     if (parts.Length > 1) Enum.TryParse(parts[1].Trim(), true, out a);
-                    if (parts.Length > 0 && Enum.TryParse(parts[0].Trim(), true, out m)) { Apply(m, a, false); return; }
+                    float sc;
+                    if (parts.Length > 2 && float.TryParse(parts[2].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out sc)) TextScale = ClampScale(sc);
+                    // tema salvo que não existe mais (o "Estratos" da 4.1) volta para o padrão, Azul-noite
+                    if (parts.Length > 0 && Enum.TryParse(parts[0].Trim(), true, out m) && Enum.IsDefined(typeof(ThemeMode), m)) { Apply(m, a, false); return; }
+                    Apply(ThemeMode.Padrao, a, true);
+                    return;
                 }
             }
             catch { }
@@ -109,6 +150,8 @@ namespace WinFolderCleanerApp
             CurrentMode = m;
             CurrentAccent = a;
             ThemeMode pal = Effective;
+            Green = SoftGreen; Amber = SoftAmber; Blue = SoftBlue; Red = SoftRed; Purple = SoftPurple;
+            if (pal == ThemeMode.Branco) { Green = Color.FromArgb(22, 128, 61); Amber = Color.FromArgb(180, 95, 6); Blue = Color.FromArgb(3, 105, 161); Red = Color.FromArgb(185, 28, 28); Purple = Color.FromArgb(126, 34, 206); }
             switch (pal)
             {
                 case ThemeMode.Grafite:
@@ -203,16 +246,18 @@ namespace WinFolderCleanerApp
                     if (pal == ThemeMode.Branco) { Accent = Color.FromArgb(2, 132, 199); AccentHover = Color.FromArgb(14, 165, 233); }
                     else if (pal == ThemeMode.Oceano) { Accent = Color.FromArgb(34, 211, 238); AccentHover = Color.FromArgb(103, 232, 249); }
                     else if (pal == ThemeMode.Nord) { Accent = Color.FromArgb(136, 192, 208); AccentHover = Color.FromArgb(163, 209, 222); }
-                    else { Accent = Color.FromArgb(14, 165, 233); AccentHover = Color.FromArgb(56, 189, 248); }
+                    else { Accent = Color.FromArgb(66, 165, 232); AccentHover = Color.FromArgb(108, 188, 240); }
                     break;
             }
+            // v4: texto secundário (legendas, caminhos) um pouco mais claro nos temas escuros, para ler melhor em fonte pequena
+            if (pal != ThemeMode.Branco) Muted = Mix(Muted, Color.White, 0.09);
             if (save)
             {
                 try
                 {
                     string f = AppPaths.File("theme.txt");
                     Directory.CreateDirectory(Path.GetDirectoryName(f));
-                    File.WriteAllText(f, m.ToString() + "|" + a.ToString());
+                    File.WriteAllText(f, m.ToString() + "|" + a.ToString() + "|" + TextScale.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 }
                 catch { }
             }
@@ -241,10 +286,15 @@ namespace WinFolderCleanerApp
                 c.BackColor = Panel2;
                 c.ForeColor = Text;
             }
+            else if (c is DarkRichBox)
+            {
+                c.BackColor = Panel; ((DarkRichBox)c).Box.BackColor = Panel;
+            }
+            else if (c is DarkListView) c.BackColor = Panel;
             else if (c is DarkScrollBar)
             {
                 DarkScrollBar sb = (DarkScrollBar)c;
-                if (c.Parent is DetailView || c.Parent is RowList) sb.TrackColor = Panel;
+                if (c.Parent is DetailView || c.Parent is RowList || c.Parent is DarkListView || c.Parent is DarkRichBox) sb.TrackColor = Panel;
                 else sb.TrackColor = Bg;
             }
             c.Invalidate();
@@ -257,6 +307,45 @@ namespace WinFolderCleanerApp
         public static Color CatColor(string c) { switch (c) { case "windows": return Muted; case "driver": return Purple; case "game": return Green; default: return Accent; } }
 
         static readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
+        static string family, displayFamily;
+        static bool Installed(string name)
+        {
+            try { using (InstalledFontCollection fc = new InstalledFontCollection()) foreach (FontFamily ff in fc.Families) if (string.Equals(ff.Name, name, StringComparison.OrdinalIgnoreCase)) return true; }
+            catch { }
+            return false;
+        }
+        // Segoe UI Variable (Windows 11) tem desenho óptico próprio para texto pequeno; no Windows 10 cai no Segoe UI.
+        public static string Family
+        {
+            get { if (family == null) family = Installed("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI"; return family; }
+        }
+        static string semi;
+        // semibold de verdade (o FontStyle só tem regular e bold); dá hierarquia sem o peso pesado do negrito
+        public static Font FS(float pt) { return FSU((float)Math.Round(pt * TextScale, 1)); }   // acompanha o "tamanho do texto"
+        public static Font FSU(float pt)   // tamanho fixo (títulos, botões)
+        {
+            if (semi == null) semi = Installed("Segoe UI Semibold") ? "Segoe UI Semibold" : "";
+            if (semi == "") return F(pt, FontStyle.Bold);
+            string key = "SEMI|" + pt;
+            lock (fonts)
+            {
+                Font f;
+                if (!fonts.TryGetValue(key, out f)) { try { f = new Font(semi, pt, FontStyle.Regular, GraphicsUnit.Point); } catch { f = F(pt, FontStyle.Bold); } fonts[key] = f; }
+                return f;
+            }
+        }
+        // números grandes: peso leve, como em gráficos de revista
+        public static Font Display(float pt)
+        {
+            if (displayFamily == null) displayFamily = Installed("Segoe UI Light") ? "Segoe UI Light" : (Installed("Segoe UI Variable Display") ? "Segoe UI Variable Display" : Family);
+            string key = "DISP|" + pt;
+            lock (fonts)
+            {
+                Font f;
+                if (!fonts.TryGetValue(key, out f)) { try { f = new Font(displayFamily, pt, FontStyle.Regular, GraphicsUnit.Point); } catch { f = F(pt, FontStyle.Regular); } fonts[key] = f; }
+                return f;
+            }
+        }
         public static Font F(float pt, FontStyle st)
         {
             string key = pt + "|" + (int)st;
@@ -265,7 +354,7 @@ namespace WinFolderCleanerApp
                 Font f;
                 if (!fonts.TryGetValue(key, out f))
                 {
-                    try { f = new Font("Segoe UI", pt, st, GraphicsUnit.Point); } catch { f = new Font(FontFamily.GenericSansSerif, pt, st, GraphicsUnit.Point); }
+                    try { f = new Font(Family, pt, st, GraphicsUnit.Point); } catch { f = new Font(FontFamily.GenericSansSerif, pt, st, GraphicsUnit.Point); }
                     fonts[key] = f;
                 }
                 return f;
@@ -293,6 +382,7 @@ namespace WinFolderCleanerApp
         public static GraphicsPath Round(Rectangle r, int rad)
         {
             GraphicsPath p = new GraphicsPath();
+            if (rad > MaxRadius && Math.Min(r.Width, r.Height) > Px(20)) rad = MaxRadius;   // v4.1: cantos quase retos; só itens pequenos (pontos, interruptores) ficam redondos
             int d = Math.Max(1, rad * 2);
             if (r.Width < d) d = Math.Max(1, r.Width);
             if (r.Height < d) d = Math.Max(1, r.Height);
@@ -318,6 +408,21 @@ namespace WinFolderCleanerApp
                 using (SolidBrush b = new SolidBrush(c))
                 {
                     sf.Alignment = h; sf.LineAlignment = v; sf.Trimming = StringTrimming.EllipsisCharacter;
+                    g.DrawString(s ?? "", f, b, r, sf);
+                }
+            }
+            catch { }
+        }
+        // igual ao Draw, mas escolhe como cortar: caminhos perdem o meio (C:\Users\...\Pasta), nomes perdem o fim
+        public static void DrawTrim(Graphics g, string s, Font f, Color c, Rectangle r, StringAlignment h, StringAlignment v, StringTrimming trim)
+        {
+            if (g == null || f == null || r.Width <= 0 || r.Height <= 0) return;
+            try
+            {
+                using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap))
+                using (SolidBrush b = new SolidBrush(c))
+                {
+                    sf.Alignment = h; sf.LineAlignment = v; sf.Trimming = trim;
                     g.DrawString(s ?? "", f, b, r, sf);
                 }
             }

@@ -4,25 +4,38 @@
     // Mantenha em sincronia com a seção desta versão no CHANGELOG.md (o teste automático confere o número da versão).
     public static class WhatsNew
     {
-        public const string Version = "3.5.0";
+        public const string Version = "4.0.1";
 
         public const string Notes =
-@"## Novo: aba Conexões
-- **Portas abertas e quem usa a rede**, com busca por porta, PID ou nome. Cada linha vem explicada: porta só do seu PC ou aberta para a rede.
-- Encerrar o programa dono e derrubar conexões TCP (administrador).
+@"## Nova aba Início
+- **Abre primeiro** e mostra o essencial, sem complicar: **anéis ao vivo** de processador, memória, placa de vídeo e temperatura, os dados do seu computador, **quanto dá para liberar** (lixeira, temporários e cache de vídeo), o **espaço de cada disco** e um **gráfico das limpezas** dos últimos 7, 30 ou 90 dias.
+- Dois atalhos grandes no topo: **Procurar o que pesa** (Scanner) e **Ver armazenamento**.
 
-## Novo: Quem está usando isto?
-- Na aba Pastas, mostra **qual programa está segurando** o arquivo ou a pasta que não dá para apagar. Serviços e processos do sistema nunca podem ser encerrados por aqui.
+## Armazenamento mais simples
+- Agora são dois cartões: o **disco** (espaço livre e um aviso se está ficando cheio) e a **pasta** (tamanho, quanto pesa no disco e a barra por pasta ou por tipo). Troque de disco pelos botões C:, D:... ou por **Trocar pasta**.
+- Nova coluna **Quanto pesa**: porcentagem e barra colorida (verde leve, amarelo médio, vermelho pesado). A barra cinza invisível atrás das linhas foi removida.
+- **Barra de rolagem visível** em todas as listas.
 
-## Processos
-- **Prioridade** de CPU e **Modo de Eficiência** por programa, como no Windows 11.
+## Visual mais amigável
+- Volta o tema padrão **Azul-noite**. O Estratos da 4.1 saiu.
+- Cores de status e de tipos de arquivo mais suaves, cantos arredondados, menu lateral em pílulas e botões mais macios.
 
-## Mais segurança e limpeza
-- **Ponto de restauração** com confirmação de que foi criado (Otimização > Manutenção).
-- 4 alvos de limpeza novos: miniaturas, relatórios de erro, cache do Windows Update e do Delivery Optimization.
-- 10 ajustes novos, só do seu usuário e reversíveis (dicas e anúncios do Windows, Copilot/Recall, teclado, menus).
+## Novo na v4.0: tela de atualização refeita
+- **Rolagem suave com barra escura** na lista de versões e nas notas (antes era a barra clara do Windows, em saltos). Janela **redimensionável**, texto maior e com mais respiro.
 
-## Correções
-- Mensagem de falha na Lixeira indica o botão novo; barra lateral não sobrepõe mais os botões de tema e atualização.";
+## Armazenamento mais rápido e mais claro
+- **Medição bem mais rápida**: leitura nativa do disco e todas as threads trabalhando juntas, mesmo quando uma pasta é quase o disco todo. Mostra o progresso enquanto mede e **guarda o resultado por 2 minutos**: voltar ou subir é instantâneo.
+- **Cartões das unidades** (C:, D:, pendrive) com espaço livre, **trilha de navegação clicável** e barra de **o que ocupa espaço por tipo** (vídeos, imagens, jogos...).
+- **Treemap novo** (squarified): blocos quadrados e legíveis, em vez de faixas finas.
+- Filtros Tudo / Só pastas / Só arquivos, data da última modificação, **Copiar caminho** e **Exportar CSV**.
+
+## Nova aba Discos
+- **Saúde S.M.A.R.T.** de cada disco: veredito (Saudável / Atenção / Crítico) com o motivo, temperatura, desgaste do SSD, horas ligado e erros. Exporta relatório. Baseado no ResetExplode (MIT).
+
+## Legibilidade
+- Listas com **fonte maior, linhas mais altas e texto secundário mais claro**. Menu de tema ganhou **Tamanho do texto** (Normal / Grande / Muito grande). Nomes cortados aparecem inteiros ao parar o mouse.
+
+## Duplicados mais rápidos
+- A busca de duplicados usa a leitura nativa e compara em paralelo, ignora arquivos só na nuvem e funciona no Windows com política FIPS.";
     }
 }

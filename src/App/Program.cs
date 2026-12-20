@@ -36,14 +36,15 @@ namespace WinFolderCleanerApp
                 if (Ctx.IsWindows) { try { SetProcessDPIAware(); } catch { } }
                 Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
                 try { using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Theme.S = Math.Max(1f, g.DpiX / 96f); } catch { }
-                int tab = 0; List<string> roots = new List<string>();
+                int tab = -1; List<string> roots = new List<string>();
                 for (int i = 0; i < args.Length; i++)
                 {
                     if (args[i] == "--demo") Demo = true;
                     else if (args[i] == "--tab" && i + 1 < args.Length) { int.TryParse(args[++i], out tab); }
                     else if (Directory.Exists(args[i])) roots.Add(args[i]);
                 }
-                Application.Run(new MainForm(roots.ToArray(), Math.Max(0, Math.Min(13, tab))));
+                if (tab < 0) tab = roots.Count > 0 ? 0 : 15;   // 4.0.1: abre na Início; com uma pasta como argumento, abre em Pastas
+                Application.Run(new MainForm(roots.ToArray(), Math.Max(0, Math.Min(15, tab))));
             }
         }
     }

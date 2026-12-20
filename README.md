@@ -1,6 +1,6 @@
-<div align="center">
+﻿<div align="center">
 
-# WinFolderCleaner v3.5
+# WinFolderCleaner v4.1
 
 **Descubra o que está ocupando seu disco, limpe com segurança e deixe o Windows mais rápido, em um único `.exe` portátil de ~500 KB.**
 
@@ -44,7 +44,8 @@ Além da limpeza, reúne diagnóstico de saúde, otimização reversível, bench
 | Módulo | O que faz |
 | --- | --- |
 | **Scanner e Pastas** | Audita `%APPDATA%`, `%LOCALAPPDATA%` ou qualquer pasta/disco, separa cache de saves e configurações e mostra o que mais pesa e está parado. |
-| **Armazenamento (Treemap)** | Mapa visual proporcional, medição paralela multi-thread e navegação por pastas. |
+| **Armazenamento** | Unidades e atalhos, trilha clicável, número total e barra de camadas por pasta ou tipo, maiores arquivos, Treemap squarified e painel de ações; leitura nativa, threads compartilhadas e cache. Exporta CSV. |
+| **Discos** *(nova na 4.0)* | Saúde S.M.A.R.T., temperatura, desgaste de SSD e espaço de cada unidade, com relatório. |
 | **Limpeza** | Lixeira, temporários, cache de shaders (NVIDIA/AMD/DirectX), Recent, CrashDumps, miniaturas, relatórios de erro (WER) e cache do Windows Update / Delivery Optimization *(novo na 3.5)*. |
 | **Quem está usando isto?** *(novo na 3.5)* | Na aba Pastas, mostra quais programas seguram um arquivo ou pasta (Restart Manager), para você saber o que fechar antes de apagar. |
 | **Conexões** *(nova aba na 3.5)* | Portas abertas e conexões TCP/UDP com o programa dono, busca por porta/PID, aviso de portas abertas para a rede e opção de encerrar o dono ou derrubar a conexão. |
@@ -55,7 +56,7 @@ Além da limpeza, reúne diagnóstico de saúde, otimização reversível, bench
 | **GPU e Processos** | Preferência de GPU por app, VRAM por processo, gerenciador de processos com **prioridade de CPU e Modo de Eficiência** *(novo na 3.5)*. |
 | **HUD (overlay)** | Processo independente com FPS real (ETW ou RTSS), 1% low, frame time, CPU/GPU/RAM em tempo real (NVML nas placas NVIDIA, atualização de 100 ms) e gráficos de histórico. Fundo Vidro, Sólido ou Sem fundo, cantos, escala, cor própria e 5 presets. |
 | **Histórico e Logs** | Registro de tudo que o programa fez, com antes/depois, desfazer, filtros, exportação (CSV/JSON) e visualizador de logs. |
-| **Atualizações** | Central com changelog formatado, canal Estável/Beta e verificação SHA-256 antes de instalar. |
+| **Atualizações** | Central redimensionável, com rolagem suave e barra escura, changelog formatado, canal Estável/Beta e verificação SHA-256 antes de instalar. |
 | **Temas** | 8 temas (Padrão, Branco, Preto, AMOLED, Grafite, Oceano, Nord e **Automático**, que segue o Windows) e 9 cores de destaque. |
 
 ## Segurança
@@ -92,6 +93,10 @@ No Linux/CI: `scripts/build-mono.sh` e `scripts/test.sh` (Mono). O código é C#
 ## Publicar uma versão
 
 Atualize a versão em `src/App/AssemblyInfo.cs`, adicione a seção no `CHANGELOG.md` e rode `Publicar.bat`. O script compila, abre o programa para você conferir, envia o código e cria a Release com as notas do changelog.
+
+## Créditos
+
+A leitura de saúde de discos e o mapa de unidades foram adaptados do [ResetExplode](https://github.com/GustavoReset/ResetExplode) (MIT, © 2026 Gustavo / GustavoReset). O aviso de copyright está em [NOTICE.md](NOTICE.md).
 
 ## Licença
 

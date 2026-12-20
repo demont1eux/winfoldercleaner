@@ -1,4 +1,4 @@
-# Validação em Windows (o que os testes automatizados não cobrem)
+﻿# Validação em Windows (o que os testes automatizados não cobrem)
 
 Os testes em `tests/` cobrem lógica pura e arquivos. O código abaixo chama APIs do Windows e **só pôde ser compilado, não executado**, no ambiente de desenvolvimento da 2.2 (Linux/Mono). Antes de publicar, confira no Windows:
 
@@ -31,6 +31,18 @@ Se algum item falhar, abra uma issue com o `erro.log` (`%APPDATA%\WinFolderClean
 | Temperatura por núcleo | Só com LibreHardwareMonitor aberto. Sem ele deve mostrar "N/D (LibreHW)". |
 | Consumo/ventoinha da GPU | Só NVIDIA com `nvidia-smi`. Placas sem o sensor mostram nada (não 0). |
 | Rede / atividade de disco | Compare com o Gerenciador de Tarefas durante um download. |
+
+## Itens novos da 4.0 que só podem ser validados no Windows
+
+Foram escritos e testados em Mono (lógica pura: treemap, medição, S.M.A.R.T., CSV, duplicados). O que depende de tela e de APIs do Windows precisa de olho humano:
+
+- [ ] **Atualizações**: abrir a Central, rolar a lista de versões e as notas com a roda do mouse (suave, sem pular), arrastar a barra escura, redimensionar e maximizar a janela. Teclas PageUp/PageDown nas notas devem mover a barra junto.
+- [ ] **Armazenamento**: mapear `C:\` e a pasta do usuário e comparar o tempo com a 3.5; o progresso (GB e arquivos) deve andar durante a medição; voltar/subir deve ser instantâneo (cache de 2 min).
+- [ ] **Armazenamento**: pasta com atalhos/junções (ex.: `C:\Users\<você>\AppData\Local\Application Data`) não pode ser contada duas vezes; pasta do OneDrive só na nuvem não pode baixar arquivos nem inflar o total.
+- [ ] **Armazenamento**: cartões das unidades aparecem (o WMI pode levar 1 a 3 s), clique mapeia o disco, trilha clicável, barra por tipo e Treemap sem faixas finas.
+- [ ] **Discos**: veredito e leituras de um NVMe, um SATA e um pendrive (pendrive costuma ficar "Sem dados"). Sem administrador, alguns contadores podem faltar.
+- [ ] **Legibilidade**: menu de tema > Tamanho do texto (Normal, Grande, Muito grande) em 100%, 125% e 150% de escala do Windows; nada pode sobrepor botões nem cortar a barra lateral (15 abas).
+- [ ] **Duplicados** (Otimização > Duplicados): numa pasta com cópias, a mais antiga fica como "original".
 
 ## Itens novos da 3.5 que só podem ser validados no Windows
 

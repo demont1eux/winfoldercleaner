@@ -12,8 +12,8 @@ namespace WinFolderCleanerApp
     public class MainForm : Form
     {
         readonly Panel sidebar = new Panel(); readonly ProgressPanel progress = new ProgressPanel();
-        readonly SidebarNavBtn[] tabs = new SidebarNavBtn[14]; readonly ListPage[] pages; readonly bool[] started = new bool[14];
-        readonly DateTime[] lastRefresh = new DateTime[14];
+        readonly SidebarNavBtn[] tabs = new SidebarNavBtn[16]; readonly ListPage[] pages; readonly bool[] started = new bool[16];
+        readonly DateTime[] lastRefresh = new DateTime[16];
         readonly FolderPage folders, scanner;
         readonly CleanPage clean = new CleanPage();
         readonly StartupPage startup = new StartupPage();
@@ -27,6 +27,8 @@ namespace WinFolderCleanerApp
         readonly HealthPage health = new HealthPage();
         readonly HistoryPage history = new HistoryPage();
         readonly StorageMapPage storage = new StorageMapPage();
+        readonly HomePage home = new HomePage();
+        readonly DiskHealthPage disks = new DiskHealthPage();
         readonly FlatBtn btnUpdate, btnTheme;
         readonly PictureBox pic = new PictureBox();
         UpdateInfo latestUpdate;
@@ -40,11 +42,13 @@ namespace WinFolderCleanerApp
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(Theme.Px(1400), Theme.Px(840));
-            MinimumSize = new Size(Theme.Px(1180), Theme.Px(760));
+            MinimumSize = new Size(Theme.Px(1180), Theme.Px(800));
             initial = initialRoots;
 
             folders = new FolderPage(this, false); scanner = new FolderPage(this, true);
-            pages = new ListPage[] { folders, scanner, clean, startup, gpu, procs, pc, opt, perf, hud, health, history, storage, conn };
+            pages = new ListPage[] { folders, scanner, clean, startup, gpu, procs, pc, opt, perf, hud, health, history, storage, conn, disks, home };
+            home.Go = delegate(int t) { ShowTab(t); };
+            disks.OpenMap = delegate(string root) { ShowTab(12); storage.ScanDir(root, true); };
 
             int sideW = Theme.Px(244);
             sidebar.BackColor = Theme.Panel; sidebar.Tag = "panel"; sidebar.Dock = DockStyle.Left; sidebar.Width = sideW;
@@ -65,7 +69,7 @@ namespace WinFolderCleanerApp
 
             Label logo = new Label();
             logo.Text = "WinFolderCleaner";
-            logo.Font = Theme.F(10.2f, FontStyle.Bold); logo.ForeColor = Theme.Text; logo.BackColor = Theme.Panel;
+            logo.Font = Theme.FSU(11f); logo.ForeColor = Theme.Text; logo.BackColor = Theme.Panel;
             logo.SetBounds(Theme.Px(48), Theme.Px(12), sideW - Theme.Px(54), Theme.Px(22));
             logo.TextAlign = ContentAlignment.MiddleLeft;
             sidebar.Controls.Add(logo);
@@ -77,11 +81,13 @@ namespace WinFolderCleanerApp
             verLbl.TextAlign = ContentAlignment.MiddleLeft;
             sidebar.Controls.Add(verLbl);
 
-            int y = Theme.Px(74);
+            int y = Theme.Px(72);
+            y = AddNavGroup(null, y, sideW, new NavSpec(15, "Início", Ico.Gauge, "Resumo simples do seu PC, limpeza recomendada e espaço em disco"));
             y = AddNavGroup("LIMPEZA & DISCO", y, sideW,
                 new NavSpec(1, "Scanner", Ico.Search, "O que mais pesa no PC e está parado"),
                 new NavSpec(0, "Pastas", Ico.Folder, "Explorar e analisar qualquer pasta"),
-                new NavSpec(12, "Armazenamento", Ico.Layers, "Mapa visual Treemap de pastas e grandes arquivos"),
+                new NavSpec(12, "Armazenamento", Ico.Layers, "Espaço dos discos e das pastas, com aviso do que consome muito"),
+                new NavSpec(14, "Discos", Ico.Chip, "Saúde S.M.A.R.T. e espaço de cada disco e unidade"),
                 new NavSpec(2, "Limpeza", Ico.Sparkle, "Lixeira, temporários e cache de shaders"));
             y = AddNavGroup("SISTEMA & SAÚDE", y, sideW,
                 new NavSpec(10, "Saúde", Ico.Gauge, "Diagnóstico inteligente e nota de saúde (0–100)"),
@@ -104,7 +110,7 @@ namespace WinFolderCleanerApp
             btnTheme.Width = sideW - Theme.Px(28);
             btnTheme.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
             btnTheme.Location = new Point(Theme.Px(14), sidebar.Height - Theme.Px(86));
-            btnTheme.Tip = "Trocar tema visual (8 temas, incluindo Automático) e cor de destaque (9 cores)";
+            btnTheme.Tip = "Trocar tema visual (8 temas), cor de destaque (9 cores) e tamanho do texto";
             btnTheme.Click += delegate { ShowThemeMenu(); };
             sidebar.Controls.Add(btnTheme);
 
@@ -153,28 +159,32 @@ namespace WinFolderCleanerApp
 
         int AddNavGroup(string heading, int y, int sideW, params NavSpec[] items)
         {
-            Label h = new Label();
-            h.Text = heading;
-            h.Tag = "muted";
-            h.Font = Theme.F(7.4f, FontStyle.Bold);
-            h.ForeColor = Theme.Muted;
-            h.BackColor = Theme.Panel;
-            h.SetBounds(Theme.Px(16), y, sideW - Theme.Px(28), Theme.Px(16));
-            h.TextAlign = ContentAlignment.MiddleLeft;
-            sidebar.Controls.Add(h);
-            y += Theme.Px(19);
+            if (heading != null)
+            {
+                Label h = new Label();
+                h.UseMnemonic = false;   // "Limpeza & disco": o & não pode virar tecla de atalho
+                h.Text = Theme.Sentence(heading);
+                h.Tag = "muted";
+                h.Font = Theme.FSU(8.6f);
+                h.ForeColor = Theme.Muted;
+                h.BackColor = Theme.Panel;
+                h.SetBounds(Theme.Px(16), y, sideW - Theme.Px(28), Theme.Px(16));
+                h.TextAlign = ContentAlignment.MiddleLeft;
+                sidebar.Controls.Add(h);
+                y += Theme.Px(19);
+            }
 
             foreach (NavSpec it in items)
             {
                 int k = it.Tab;
                 SidebarNavBtn b = new SidebarNavBtn(it.Name, it.Icon);
                 b.Tip = it.Tip;
-                b.Height = Theme.Px(30);
-                b.SetBounds(Theme.Px(10), y, sideW - Theme.Px(20), Theme.Px(30));
+                b.Height = Theme.Px(28);
+                b.SetBounds(Theme.Px(10), y, sideW - Theme.Px(20), Theme.Px(28));
                 b.Click += delegate { ShowTab(k); };
                 tabs[k] = b;
                 sidebar.Controls.Add(b);
-                y += Theme.Px(31);
+                y += Theme.Px(29);
             }
             return y + Theme.Px(8);
         }
@@ -202,6 +212,19 @@ namespace WinFolderCleanerApp
                 Theme.Item(m, lbl, delegate
                 {
                     Theme.Apply(Theme.CurrentMode, acc, true);
+                    ApplyThemeNow();
+                });
+            }
+            m.Items.Add(new ToolStripSeparator());
+            float[] scales = { 1f, 1.12f, 1.25f };
+            foreach (float sc0 in scales)
+            {
+                float sc = sc0;
+                bool on = Math.Abs(Theme.TextScale - sc) < 0.02f;
+                Theme.Item(m, (on ? "✓  " : "     ") + "Texto das listas: " + Theme.TextScaleName(sc), delegate
+                {
+                    Theme.SetTextScale(sc);
+                    foreach (ListPage pg in pages) { pg.DoLayout(); pg.Invalidate(true); }
                     ApplyThemeNow();
                 });
             }
@@ -304,6 +327,8 @@ namespace WinFolderCleanerApp
                 case 11: if (first || stale) history.Load(); break;
                 case 12: if (first) storage.Load(); break;
                 case 13: if (first) conn.Begin(); else conn.RefreshAsync(); break;
+                case 14: if (first || stale) disks.Load(); break;
+                case 15: if (first || stale) home.Load(); break;
             }
         }
 

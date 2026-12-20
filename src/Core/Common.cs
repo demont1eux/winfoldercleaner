@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -17,6 +17,7 @@ namespace WinFolderCleanerApp
     {
         static readonly CultureInfo pt = Make();
         static CultureInfo Make() { try { return CultureInfo.GetCultureInfo("pt-BR"); } catch { return CultureInfo.InvariantCulture; } }
+        public static string Pct(double v) { return v.ToString(v >= 10 ? "0" : "0.0", pt) + "%"; }
         public static string Num(long n) { return n.ToString("N0", pt); }
         public static string Mbps(double v) { return v.ToString(v >= 100 ? "0" : "0.0", pt) + " Mbps"; }
         public static string Size(long b)

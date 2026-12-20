@@ -1,5 +1,77 @@
 ﻿# Changelog
 
+## 4.0.1
+
+Revisão da 4.1.0 com foco em ficar simples e amigável.
+
+### Nova aba Início (abre primeiro)
+- Resumo em cartões: anéis ao vivo de CPU, memória, GPU e temperatura; dados do computador; **limpeza recomendada** (lixeira, temporários e cache de shaders do DirectX); **espaço de cada disco** com aviso de cor; gráfico de **limpezas recentes** (7 / 30 / 90 dias, lido do Histórico).
+- Atalhos no topo: **Procurar o que pesa** (Scanner) e **Ver armazenamento**. Com uma pasta como argumento o programa continua abrindo em Pastas; `--tab 15` abre a Início.
+
+### Armazenamento mais simples
+- Cartão do **disco** (livre, usado, aviso "Espaço tranquilo / Ficando cheio / Quase cheio") e cartão da **pasta** (tamanho, "Consumo baixo / bastante / muito" em relação ao disco, barra por pasta ou por tipo). A coluna de unidades e atalhos virou botões C:, D:... e o menu **Trocar pasta**.
+- Coluna **Quanto pesa** com % e barra colorida pelo nível; a barra cinza atrás das linhas (quase invisível) foi removida.
+- Barra de rolagem com trilho e alça visíveis (todas as listas).
+
+### Visual
+- Tema padrão volta a ser **Azul-noite**; o Estratos foi removido (quem o tinha salvo volta ao padrão).
+- Cores de status e de tipos de arquivo mais suaves (menos saturadas), cantos arredondados (cartões e botões), item ativo do menu lateral em pílula.
+
+### Mantido da 4.1.0
+- Leitura nativa e rolagem por bitmaps (`RowList`, `SmoothScroller`), Maiores arquivos e Mapa.
+
+## 4.1.0 (substituída pela 4.0.1)
+
+### Armazenamento refeito
+- Nova estrutura em três perguntas: **onde estou** (coluna Unidades/Atalhos com uso de cada disco + trilha clicável), **o que ocupa** (número total grande e barra de camadas Por pasta / Por tipo, clicável) e **o que faço** (abas Pastas e arquivos, Maiores arquivos e Mapa, com painel de ações embaixo: Abrir pasta, No Explorer, Copiar caminho, Lixeira).
+- **Maiores arquivos**: os 60 maiores arquivos (≥ 1 MB) em qualquer profundidade, coletados durante a própria medição (`SizeResult.Top`), sem varrer de novo. Clicar num tipo em "Por tipo" filtra essa lista.
+- Mapa em blocos chapados (sem degradê), cor por tipo de arquivo; lista com barra de proporção atrás da linha.
+- Fim dos filtros Tudo/Só pastas/Só arquivos e dos cinco botões laterais; busca e abas ficam sobre a lista.
+
+### Visual
+- Novo tema padrão **Estratos** (basalto verde-escuro, texto osso, acento ocre único, dados em pigmentos minerais, raio de canto ≤ 4 px). O tema antigo continua como "Azul-noite". Instalações antigas migram uma vez para Estratos.
+- Sem pílulas, sem cartões em cima de cartões, rótulos em minúsculas (sentence case) em vez de CAIXA ALTA, status por marcador quadrado + texto, tipografia Segoe UI Variable/Semibold/Light quando instaladas.
+- Correção: rótulos de grupo do menu lateral perdiam o "&" ("Limpeza _disco").
+
+### Rolagem
+- `RowList`: cada linha é desenhada uma vez em bitmap (normal / mouse / selecionada) e a rolagem só copia bitmaps; o mouse repinta só as linhas afetadas.
+- `SmoothScroller`: animação por tempo (decaimento exponencial), temporizador de 8 ms com `timeBeginPeriod(1)` apenas enquanto anima; antes o passo fixo seguia o timer de 15,6 ms do Windows e dava a sensação de travar.
+
+## 4.0.0
+
+### Tela de atualização refeita
+- **Rolagem suave com barra escura** na lista de versões e nas notas (antes: `ListBox` e `RichTextBox` padrão, com barra clara e rolagem em saltos). Novos controles `DarkListView` e `DarkRichBox`, com roda do mouse suave que respeita "linhas por rolagem" do Windows.
+- Janela **redimensionável** (ou maximizada), seletor de canal no estilo do programa, texto das notas maior (10,4 pt, títulos 12,5 pt) e respiro entre itens.
+- A barra de rolagem de todo o programa ganhou clique na trilha por página, roda do mouse sobre a própria barra e trilho que engrossa ao passar o mouse.
+
+### Armazenamento: velocidade
+- **Leitura nativa** (`FindFirstFileEx` com leitura em bloco e sem nomes curtos): o tamanho vem junto com a listagem, sem abrir cada arquivo. Fora do Windows cai no `DirectoryInfo`.
+- **Fila compartilhada entre as threads** (`FastFs.MeasureTrees`): antes cada pasta ia para uma thread e uma pasta gigante deixava as outras ociosas.
+- **Progresso ao vivo** (GB e arquivos já contados) e **cache de 2 minutos** por pasta: voltar, subir ou reabrir é instantâneo. O botão de atualizar ignora o cache.
+
+### Armazenamento: interface
+- **Cartões das unidades** com espaço usado/livre (clique mapeia o disco), **trilha de navegação clicável** e barra **"o que ocupa espaço"** por tipo de arquivo.
+- **Treemap squarified**: o layout antigo (divisão binária) gerava faixas finas; o novo mantém os blocos próximos de quadrados.
+- Filtros Tudo / Só pastas / Só arquivos, "modificado há...", **Copiar caminho** e **Exportar CSV** (separador `;`, UTF-8 com BOM, abre certo no Excel em português).
+
+### Nova aba Discos
+- Saúde **S.M.A.R.T.** por disco físico (Windows Storage, `MSFT_StorageReliabilityCounter` e `MSStorageDriver_FailurePredictStatus`): veredito com motivos, temperatura, desgaste, horas ligado, ciclos e erros; cartões das unidades; exportar relatório; atalho para o mapa de espaço.
+
+### Legibilidade
+- Listas com fonte maior, linhas mais altas, colunas mais largas e texto secundário mais claro nos temas escuros.
+- **Tamanho do texto** (Normal / Grande / Muito grande) no menu de tema, salvo entre execuções.
+- Nome ou caminho cortado aparece completo numa dica ao parar o mouse.
+
+### Duplicados
+- Usa a leitura nativa, compara em paralelo (3 threads), ignora arquivos só na nuvem (OneDrive) e passa a funcionar no Windows com política FIPS (antes `MD5` e `SHA256Managed` eram recusados). A cópia mais antiga é a sugerida para manter.
+
+### Qualidade
+- Testes automatizados com a nova lógica (treemap, medição paralela, categorias, S.M.A.R.T., trilha, CSV, duplicados).
+
+### Inspirações e créditos
+- **ResetExplode** ([GustavoReset](https://github.com/GustavoReset/ResetExplode), MIT): a leitura de saúde de discos e o mapa de unidades foram adaptados de `DiskHealth.cs` e `DriveMap.cs`, reescritos em C# 5 para Windows Forms.
+- **WinDirStat** (GPL): a ideia de mostrar o uso por tipo de arquivo. **NeatDisk**: a combinação limpeza + duplicados + saúde do disco. Nenhum código desses dois foi copiado.
+
 ## 3.5.0
 
 ### Conexões (nova aba)

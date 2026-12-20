@@ -30,17 +30,6 @@ namespace WinFolderCleanerApp
         public event Action<TreemapNode> NodeSelected;
         public event Action<TreemapNode> NodeActivated;
 
-        static readonly Color[] Palette = {
-            Color.FromArgb(14, 165, 233),
-            Color.FromArgb(34, 197, 94),
-            Color.FromArgb(245, 158, 11),
-            Color.FromArgb(168, 85, 247),
-            Color.FromArgb(56, 189, 248),
-            Color.FromArgb(236, 72, 153),
-            Color.FromArgb(20, 184, 166),
-            Color.FromArgb(249, 115, 22)
-        };
-
         public TreemapView()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
@@ -54,7 +43,7 @@ namespace WinFolderCleanerApp
             for (int i = 0; i < nodes.Count; i++)
             {
                 nodes[i].Pct = total > 0 ? (100.0 * nodes[i].Size / total) : 0;
-                if (nodes[i].Color == Theme.Accent) nodes[i].Color = Palette[i % Palette.Length];
+                if (nodes[i].Color == Theme.Accent) nodes[i].Color = FileKinds.Pigment(i);
             }
             hover = null;
             selected = null;
@@ -62,52 +51,63 @@ namespace WinFolderCleanerApp
             Invalidate();
         }
 
+        // v4: treemap "squarified" (Bruls, Huizing e van Wijk): enche o retângulo em fileiras e só coloca mais um item
+        // na fileira enquanto o pior retângulo dela fica mais quadrado. Antes era uma divisão binária que gerava
+        // faixas finas e compridas, difíceis de ler. A área de cada item é proporcional ao tamanho; nada se sobrepõe.
         public static void LayoutSquarified(List<TreemapNode> list, RectangleF bounds)
         {
-            if (list == null || list.Count == 0 || bounds.Width <= 2 || bounds.Height <= 2) return;
-            long total = 0;
-            foreach (TreemapNode n in list) total += Math.Max(0, n.Size);
-            if (total <= 0) return;
-            SplitSlice(list, 0, list.Count, bounds, total);
+            if (list == null || list.Count == 0) return;
+            foreach (TreemapNode z in list) z.Rect = RectangleF.Empty;
+            if (bounds.Width <= 2 || bounds.Height <= 2) return;
+            List<TreemapNode> items = list.Where(n => n.Size > 0).OrderByDescending(n => n.Size).ToList();
+            double total = 0;
+            foreach (TreemapNode n in items) total += n.Size;
+            if (items.Count == 0 || total <= 0) return;
+            double scale = (double)bounds.Width * bounds.Height / total;   // área (px²) por byte
+
+            double x = bounds.X, y = bounds.Y, w = bounds.Width, h = bounds.Height;
+            int i = 0;
+            while (i < items.Count)
+            {
+                bool column = w >= h;                  // retângulo largo: fileira vira uma coluna na esquerda
+                double side = column ? h : w;          // lado curto, onde a fileira é esticada
+                int j = i;
+                double sum = 0, best = double.MaxValue;
+                while (j < items.Count)
+                {
+                    double a = items[j].Size * scale, max = items[i].Size * scale;
+                    double s2 = sum + a;
+                    double worst = Math.Max(side * side * max / (s2 * s2), s2 * s2 / (side * side * a));
+                    if (j > i && worst > best) break;
+                    best = worst; sum = s2; j++;
+                }
+                if (j == i) j = i + 1;                 // segurança: ao menos um item por fileira
+                double thick = side > 0 ? sum / side : 0;
+                double pos = 0;
+                for (int k = i; k < j; k++)
+                {
+                    double len = sum > 0 ? items[k].Size * scale / thick : 0;
+                    if (k == j - 1) len = Math.Max(0, side - pos);   // o último fecha a fileira sem sobra por arredondamento
+                    items[k].Rect = column
+                        ? new RectangleF((float)x, (float)(y + pos), (float)thick, (float)len)
+                        : new RectangleF((float)(x + pos), (float)y, (float)len, (float)thick);
+                    pos += len;
+                }
+                if (column) { x += thick; w -= thick; } else { y += thick; h -= thick; }
+                i = j;
+                if (w <= 0.5 || h <= 0.5) break;
+            }
         }
 
-        static void SplitSlice(List<TreemapNode> list, int start, int end, RectangleF r, long total)
+        public void SelectTag(object tag)
         {
-            if (start >= end || r.Width <= 1 || r.Height <= 1 || total <= 0) return;
-            if (end - start == 1) { list[start].Rect = r; return; }
-
-            long halfTarget = total / 2;
-            long acc = 0;
-            int split = start + 1;
-            for (int i = start; i < end - 1; i++)
-            {
-                acc += list[i].Size;
-                split = i + 1;
-                if (acc >= halfTarget) break;
-            }
-            if (acc <= 0) acc = list[start].Size;
-            double ratio = Math.Max(0.05, Math.Min(0.95, (double)acc / total));
-
-            RectangleF r1, r2;
-            if (r.Width >= r.Height)
-            {
-                float w1 = (float)(r.Width * ratio);
-                r1 = new RectangleF(r.X, r.Y, w1, r.Height);
-                r2 = new RectangleF(r.X + w1, r.Y, r.Width - w1, r.Height);
-            }
-            else
-            {
-                float h1 = (float)(r.Height * ratio);
-                r1 = new RectangleF(r.X, r.Y, r.Width, h1);
-                r2 = new RectangleF(r.X, r.Y + h1, r.Width, r.Height - h1);
-            }
-            SplitSlice(list, start, split, r1, acc);
-            SplitSlice(list, split, end, r2, total - acc);
+            selected = tag == null ? null : nodes.FirstOrDefault(n => n.Tag == tag);
+            Invalidate();
         }
 
         void ComputeLayout()
         {
-            int pad = Theme.Px(8);
+            int pad = 0;
             RectangleF bounds = new RectangleF(pad, pad, Math.Max(10, Width - pad * 2), Math.Max(10, Height - pad * 2));
             LayoutSquarified(nodes, bounds);
         }
@@ -127,7 +127,7 @@ namespace WinFolderCleanerApp
             if (n != hover)
             {
                 hover = n;
-                try { tt.SetToolTip(this, n != null ? n.Name + "\n" + Fmt.Size(n.Size) + " (" + n.Pct.ToString("0.0") + "%)" + (n.IsDir ? "\nDuplo clique para abrir pasta" : "") : ""); } catch { }
+                try { tt.SetToolTip(this, n != null ? n.Name + "\n" + Fmt.Size(n.Size) + " (" + Fmt.Pct(n.Pct) + ")" + (n.IsDir ? "\nDuplo clique para abrir pasta" : "") : ""); } catch { }
                 Invalidate();
             }
             base.OnMouseMove(e);
@@ -158,10 +158,8 @@ namespace WinFolderCleanerApp
         protected override void OnPaint(PaintEventArgs pe)
         {
             Graphics g = pe.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
-            Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.Px(10), Theme.Panel, Theme.Border);
 
             if (nodes.Count == 0)
             {
@@ -169,39 +167,30 @@ namespace WinFolderCleanerApp
                 return;
             }
 
-            Font fName = Theme.F(8.6f, FontStyle.Bold);
-            Font fSize = Theme.F(7.8f, FontStyle.Regular);
+            // peças planas, 1 px de respiro entre elas; a cor diz o tipo (arquivos) ou a posição (pastas), o resto é texto
+            Font fName = Theme.FS(8.8f);
+            Font fSize = Theme.F(8f, FontStyle.Regular);
             foreach (TreemapNode n in nodes)
             {
-                Rectangle r = new Rectangle((int)Math.Round(n.Rect.X) + 1, (int)Math.Round(n.Rect.Y) + 1, Math.Max(1, (int)Math.Round(n.Rect.Width) - 2), Math.Max(1, (int)Math.Round(n.Rect.Height) - 2));
+                Rectangle r = new Rectangle((int)Math.Round(n.Rect.X), (int)Math.Round(n.Rect.Y), Math.Max(1, (int)Math.Round(n.Rect.Width) - 1), Math.Max(1, (int)Math.Round(n.Rect.Height) - 1));
                 if (r.Width < 3 || r.Height < 3) continue;
                 bool isSel = n == selected, isHov = n == hover;
-                int aTop = isSel ? 125 : (isHov ? 105 : 74);
-                int aBot = isSel ? 75 : (isHov ? 60 : 38);
-                Color cTop = Color.FromArgb(aTop, n.Color);
-                Color cBot = Color.FromArgb(aBot, n.Color);
-                Color border = isSel ? n.Color : (isHov ? Color.FromArgb(220, n.Color) : Color.FromArgb(115, n.Color));
-
-                using (GraphicsPath gp = Theme.Round(r, Theme.Px(5)))
+                Color fill = Theme.Blend(n.Color, isSel ? 255 : (isHov ? 235 : 205), Theme.Bg);
+                using (SolidBrush b = new SolidBrush(fill)) g.FillRectangle(b, r);
+                if (isSel)
                 {
-                    using (LinearGradientBrush lg = new LinearGradientBrush(r, cTop, cBot, LinearGradientMode.Vertical))
-                        g.FillPath(lg, gp);
-                    using (Pen pen = new Pen(border, isSel ? 1.8f : 1f))
-                        g.DrawPath(pen, gp);
+                    using (Pen pen = new Pen(Theme.Text, 2f)) g.DrawRectangle(pen, r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2);
                 }
-
-                if (r.Width >= Theme.Px(68) && r.Height >= Theme.Px(36))
+                Color ink = Theme.OnColor(fill);
+                if (r.Width >= Theme.Px(70) && r.Height >= Theme.Px(38))
                 {
-                    if (n.IsDir && r.Height >= Theme.Px(46))
-                        Theme.FillRound(g, new Rectangle(r.X + Theme.Px(6), r.Y + Theme.Px(6), Theme.Px(3), r.Height - Theme.Px(12)), 2, n.Color, null);
-                    int tx = r.X + (n.IsDir && r.Height >= Theme.Px(46) ? Theme.Px(14) : Theme.Px(7));
-                    int tw = Math.Max(10, r.Right - tx - Theme.Px(6));
-                    Theme.Draw(g, n.Name, fName, Theme.Text, new Rectangle(tx, r.Y + Theme.Px(5), tw, Theme.Px(17)), StringAlignment.Near, StringAlignment.Center);
-                    Theme.Draw(g, Fmt.Size(n.Size) + " · " + n.Pct.ToString("0.0") + "%", fSize, Theme.Muted, new Rectangle(tx, r.Y + Theme.Px(22), tw, Theme.Px(14)), StringAlignment.Near, StringAlignment.Center);
+                    int tx = r.X + Theme.Px(8), tw = Math.Max(10, r.Right - tx - Theme.Px(6));
+                    Theme.Draw(g, n.Name, fName, ink, new Rectangle(tx, r.Y + Theme.Px(5), tw, Theme.Px(17)), StringAlignment.Near, StringAlignment.Center);
+                    Theme.Draw(g, Fmt.Size(n.Size) + "  " + Fmt.Pct(n.Pct), fSize, Theme.Alpha(ink, 200), new Rectangle(tx, r.Y + Theme.Px(22), tw, Theme.Px(14)), StringAlignment.Near, StringAlignment.Center);
                 }
-                else if (r.Width >= Theme.Px(38) && r.Height >= Theme.Px(20))
+                else if (r.Width >= Theme.Px(40) && r.Height >= Theme.Px(20))
                 {
-                    Theme.Draw(g, n.Name, fSize, Theme.Text, new Rectangle(r.X + Theme.Px(4), r.Y + 1, r.Width - Theme.Px(8), r.Height - 2), StringAlignment.Near, StringAlignment.Center);
+                    Theme.Draw(g, n.Name, fSize, ink, new Rectangle(r.X + Theme.Px(4), r.Y + 1, r.Width - Theme.Px(8), r.Height - 2), StringAlignment.Near, StringAlignment.Center);
                 }
             }
         }

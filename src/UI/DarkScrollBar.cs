@@ -27,17 +27,18 @@ namespace WinFolderCleanerApp
         public DarkScrollBar()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            Width = Theme.Px(10); Dock = DockStyle.Right; Cursor = Cursors.Default;
+            Width = Theme.Px(12); Dock = DockStyle.Right; Cursor = Cursors.Default;
         }
         Rectangle ThumbRect()
         {
             int range = Math.Max(1, Maximum - Minimum + 1);
-            int h = Math.Max(Theme.Px(28), (int)((double)LargeChange / range * (Height - 6)));
+            int h = Math.Max(Theme.Px(44), (int)((double)LargeChange / range * (Height - 6)));
             h = Math.Min(Height - 6, h);
             int maxVal = Math.Max(1, Maximum - LargeChange + 1 - Minimum);
             int track = Math.Max(1, Height - 6 - h);
             int y = 3 + (int)((double)(val - Minimum) / maxVal * track);
-            return new Rectangle(Theme.Px(2), y, Math.Max(4, Width - Theme.Px(4)), h);
+            int tw = (hover || dragging) ? Math.Max(8, Width - Theme.Px(2)) : Math.Max(6, Width - Theme.Px(4));
+            return new Rectangle((Width - tw) / 2, y, tw, h);
         }
         protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
@@ -47,10 +48,8 @@ namespace WinFolderCleanerApp
             if (tr.Contains(e.Location)) { dragging = true; dragY = e.Y; dragStartVal = val; Capture = true; }
             else
             {
-                int range = Math.Max(1, Maximum - Minimum + 1);
-                int maxVal = Math.Max(0, Maximum - LargeChange + 1);
-                Value = Minimum + (int)((double)e.Y / Math.Max(1, Height) * range);
-                if (Value > maxVal) Value = maxVal;
+                if (e.Y < tr.Y) Value = val - Math.Max(1, LargeChange);
+                else Value = val + Math.Max(1, LargeChange);
                 if (Scroll != null) Scroll(this, EventArgs.Empty);
             }
             base.OnMouseDown(e);
@@ -68,14 +67,23 @@ namespace WinFolderCleanerApp
             }
             base.OnMouseMove(e);
         }
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            Value = val - Math.Sign(e.Delta) * Math.Max(1, SmallChange) * 3;
+            if (Scroll != null) Scroll(this, EventArgs.Empty);
+            base.OnMouseWheel(e);
+        }
         protected override void OnMouseUp(MouseEventArgs e) { dragging = false; Capture = false; Invalidate(); base.OnMouseUp(e); }
         protected override void OnPaint(PaintEventArgs pe)
         {
             Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(TrackColor);
             if (Maximum <= LargeChange) return;
+            // v4.0.1: trilho e alça bem visíveis (antes a alça era quase da cor do fundo)
+            Rectangle track = new Rectangle(Math.Max(0, (Width - Math.Max(6, Width - Theme.Px(4))) / 2), 2, Math.Max(6, Width - Theme.Px(4)), Math.Max(1, Height - 4));
+            Theme.FillRound(g, track, track.Width / 2, Theme.Blend(Theme.Text, 14, TrackColor), null);
             Rectangle tr = ThumbRect();
-            Color c = dragging ? Theme.Accent : (hover ? Theme.Muted : Color.FromArgb(66, 74, 92));
+            Color c = dragging ? Theme.AccentHover : (hover ? Theme.Accent : Theme.Blend(Theme.Accent, 150, TrackColor));
             Theme.FillRound(g, tr, tr.Width / 2, c, null);
         }
     }
