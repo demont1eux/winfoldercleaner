@@ -36,15 +36,19 @@ namespace WinFolderCleanerApp
                     AppDialog.Info(null, "O WinFolderCleaner já está em execução em outra janela.", "WinFolderCleaner");
                     return;
                 }
-                int tab = -1; List<string> roots = new List<string>();
+                AppPrefs.Load();
+                int tab = -1; bool minimized = false; List<string> roots = new List<string>();
                 for (int i = 0; i < args.Length; i++)
                 {
                     if (args[i] == "--demo") Demo = true;
+                    else if (args[i] == "--minimized") minimized = true;
                     else if (args[i] == "--tab" && i + 1 < args.Length) { int.TryParse(args[++i], out tab); }
                     else if (Directory.Exists(args[i])) roots.Add(args[i]);
                 }
-                if (tab < 0) tab = roots.Count > 0 ? 0 : 15;   // 4.0.1: abre na Início; com uma pasta como argumento, abre em Pastas
-                Application.Run(new MainForm(roots.ToArray(), Math.Max(0, Math.Min(15, tab))));
+                if (tab < 0) tab = roots.Count > 0 ? 0 : AppPrefs.StartTab;
+                var form = new MainForm(roots.ToArray(), Math.Max(0, Math.Min(16, tab)));
+                if (minimized) form.WindowState = FormWindowState.Minimized;
+                Application.Run(form);
             }
         }
     }

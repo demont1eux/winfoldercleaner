@@ -11,7 +11,71 @@ using System.Windows.Forms;
 namespace WinFolderCleanerApp
 {
     public enum ThemeMode { Padrao, Branco, Preto, Amoled, Grafite, Oceano, Nord, Auto }
-    public enum AccentMode { Ciano, Azul, Esmeralda, Roxo, Ambar, Coral, Rosa, Lima, Laranja }
+    public enum AccentMode { Ciano, Azul, Esmeralda, Roxo, Ambar, Coral, Rosa, Lima, Laranja, Personalizada }
+
+    public static class AppPrefs
+    {
+        public static int StartTab = 15;
+        public static bool StartMinimized;
+        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        const string RunName = "WinFolderCleaner";
+        static bool loaded;
+
+        static string PrefPath() { return AppPaths.File("app-prefs.txt"); }
+
+        public static void Load()
+        {
+            if (loaded) return;
+            loaded = true;
+            try
+            {
+                string f = PrefPath();
+                if (!File.Exists(f)) return;
+                foreach (string line in File.ReadAllLines(f))
+                {
+                    int eq = line.IndexOf('=');
+                    if (eq <= 0) continue;
+                    string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
+                    if (k == "StartTab") { int t; if (int.TryParse(v, out t) && t >= 0 && t <= 16) StartTab = t; }
+                    else if (k == "StartMinimized") StartMinimized = (v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase));
+                }
+            }
+            catch { }
+        }
+
+        public static void Save()
+        {
+            try
+            {
+                string f = PrefPath();
+                Directory.CreateDirectory(Path.GetDirectoryName(f));
+                File.WriteAllText(f, "StartTab=" + StartTab + "\nStartMinimized=" + (StartMinimized ? "1" : "0") + "\n");
+            }
+            catch { }
+        }
+
+        public static bool IsAppAutostart()
+        {
+            try { using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue(RunName) != null; }
+            catch { return false; }
+        }
+
+        public static string SetAppAutostart(bool on, bool minimized)
+        {
+            try
+            {
+                if (!on)
+                {
+                    using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey, true)) if (k != null) k.DeleteValue(RunName, false);
+                    return null;
+                }
+                string cmd = "\"" + Application.ExecutablePath + "\"" + (minimized ? " --minimized" : "");
+                using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey)) k.SetValue(RunName, cmd);
+                return null;
+            }
+            catch (Exception ex) { return "Não foi possível alterar a inicialização: " + ex.Message; }
+        }
+    }
 
     public static class Theme
     {
@@ -30,6 +94,7 @@ namespace WinFolderCleanerApp
         public static int Px(int v) { return (int)Math.Round(v * S); }
         public static ThemeMode CurrentMode = ThemeMode.Padrao;
         public static AccentMode CurrentAccent = AccentMode.Ciano;
+        public static string CustomAccentHex = "#38BDF8";
         // Efetivo: no modo Auto segue o aplicativo do Windows (claro/escuro); nos demais é o próprio modo.
         public static ThemeMode Effective { get { return CurrentMode == ThemeMode.Auto ? (WindowsPrefersLight() ? ThemeMode.Branco : ThemeMode.Preto) : CurrentMode; } }
         public static bool IsLight { get { return Effective == ThemeMode.Branco; } }
@@ -125,8 +190,32 @@ namespace WinFolderCleanerApp
                 case AccentMode.Rosa: return "Rosa";
                 case AccentMode.Lima: return "Lima";
                 case AccentMode.Laranja: return "Laranja";
+                case AccentMode.Personalizada: return "Personalizada";
                 default: return "Ciano";
             }
+        }
+
+        public static string ColorToHex(Color c) { return "#" + c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2"); }
+
+        public static bool TryParseHex(string raw, out Color c)
+        {
+            c = Color.Empty;
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+            string s = raw.Trim();
+            if (s.StartsWith("#")) s = s.Substring(1);
+            if (s.Length != 6) return false;
+            int rgb;
+            if (!int.TryParse(s, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out rgb)) return false;
+            c = Color.FromArgb((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+            return true;
+        }
+
+        public static void ApplyCustomAccent(string hex, bool save = true)
+        {
+            Color c;
+            if (!TryParseHex(hex, out c)) return;
+            CustomAccentHex = ColorToHex(c);
+            Apply(CurrentMode, AccentMode.Personalizada, save);
         }
 
         public static void LoadSaved()
@@ -142,6 +231,7 @@ namespace WinFolderCleanerApp
                     if (parts.Length > 1) Enum.TryParse(parts[1].Trim(), true, out a);
                     float sc;
                     if (parts.Length > 2 && float.TryParse(parts[2].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out sc)) TextScale = ClampScale(sc);
+                    if (parts.Length > 3) { Color cc; if (TryParseHex(parts[3], out cc)) CustomAccentHex = ColorToHex(cc); }
                     // tema salvo que não existe mais (o "Estratos" da 4.1) volta para o padrão, Azul-noite
                     if (parts.Length > 0 && Enum.TryParse(parts[0].Trim(), true, out m) && Enum.IsDefined(typeof(ThemeMode), m)) { Apply(m, a, false); return; }
                     Apply(ThemeMode.Padrao, a, true);
@@ -251,6 +341,18 @@ namespace WinFolderCleanerApp
                 case AccentMode.Rosa: Accent = Color.FromArgb(236, 72, 153); AccentHover = Color.FromArgb(244, 114, 182); break;
                 case AccentMode.Lima: Accent = Color.FromArgb(132, 204, 22); AccentHover = Color.FromArgb(163, 230, 53); break;
                 case AccentMode.Laranja: Accent = Color.FromArgb(249, 115, 22); AccentHover = Color.FromArgb(251, 146, 60); break;
+                case AccentMode.Personalizada:
+                    Color customCol;
+                    if (TryParseHex(CustomAccentHex, out customCol))
+                    {
+                        Accent = customCol;
+                        AccentHover = Luma(customCol) > 0.56 ? Mix(customCol, Color.Black, 0.14) : Mix(customCol, Color.White, 0.20);
+                    }
+                    else
+                    {
+                        Accent = Color.FromArgb(66, 165, 232); AccentHover = Color.FromArgb(108, 188, 240);
+                    }
+                    break;
                 default:
                     if (pal == ThemeMode.Branco) { Accent = Color.FromArgb(2, 132, 199); AccentHover = Color.FromArgb(14, 165, 233); }
                     else if (pal == ThemeMode.Oceano) { Accent = Color.FromArgb(34, 211, 238); AccentHover = Color.FromArgb(103, 232, 249); }
@@ -266,7 +368,7 @@ namespace WinFolderCleanerApp
                 {
                     string f = AppPaths.File("theme.txt");
                     Directory.CreateDirectory(Path.GetDirectoryName(f));
-                    File.WriteAllText(f, m.ToString() + "|" + a.ToString() + "|" + TextScale.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    File.WriteAllText(f, m.ToString() + "|" + a.ToString() + "|" + TextScale.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + CustomAccentHex);
                 }
                 catch { }
             }
@@ -303,7 +405,7 @@ namespace WinFolderCleanerApp
                 sb0.Box.BackColor = Panel2;
                 sb0.Box.ForeColor = Text;
             }
-            else if (c is DarkCheck || c is DarkSlider || c is DarkSelect)
+            else if (c is DarkCheck || c is DarkSlider || c is DarkSelect || c is ThemeGallery || c is AccentBar)
             {
                 c.BackColor = c.Parent != null ? c.Parent.BackColor : Bg;
                 c.ForeColor = Text;

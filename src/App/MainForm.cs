@@ -14,8 +14,8 @@ namespace WinFolderCleanerApp
         readonly Panel sidebar = new Panel(), navHost = new Panel();
         readonly ProgressPanel progress = new ProgressPanel();
         readonly ToastBar toast = new ToastBar();
-        readonly SidebarNavBtn[] tabs = new SidebarNavBtn[16]; readonly ListPage[] pages; readonly bool[] started = new bool[16];
-        readonly DateTime[] lastRefresh = new DateTime[16];
+        readonly SidebarNavBtn[] tabs = new SidebarNavBtn[17]; readonly ListPage[] pages; readonly bool[] started = new bool[17];
+        readonly DateTime[] lastRefresh = new DateTime[17];
         int navTotalH, navScroll;
         readonly FolderPage folders, scanner;
         readonly CleanPage clean = new CleanPage();
@@ -32,10 +32,51 @@ namespace WinFolderCleanerApp
         readonly StorageMapPage storage = new StorageMapPage();
         readonly HomePage home = new HomePage();
         readonly DiskHealthPage disks = new DiskHealthPage();
+        readonly SettingsPage settings = new SettingsPage();
+        readonly SidebarDiskCard diskCard = new SidebarDiskCard();
         readonly FlatBtn btnUpdate, btnTheme;
         readonly PictureBox pic = new PictureBox();
         UpdateInfo latestUpdate;
         string[] initial;
+
+        class SidebarDiskCard : Control
+        {
+            public DriveCard Drive;
+            bool hover;
+            static readonly ToolTip tt = new ToolTip();
+            public SidebarDiskCard()
+            {
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+                Cursor = Cursors.Hand;
+                BackColor = Theme.Panel;
+                try { tt.SetToolTip(this, "Espaço em tempo real do disco principal. Clique para abrir Armazenamento."); } catch { }
+            }
+            protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+            protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+            protected override void OnPaint(PaintEventArgs pe)
+            {
+                Graphics g = pe.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+                g.Clear(Parent != null ? Parent.BackColor : Theme.Panel);
+                Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+                Theme.FillRound(g, r, Theme.RadiusControl, hover ? Theme.Hover : Theme.Panel2, hover ? Theme.Accent : Theme.Blend(Theme.Border, 190, Theme.Panel));
+                int pad = Theme.Px(10);
+                if (Drive == null || Drive.Total <= 0)
+                {
+                    Theme.Draw(g, "Disco Local (C:)", Theme.FSU(8.4f), Theme.Text, new Rectangle(pad, Theme.Px(8), Width - pad * 2, Theme.Px(16)), StringAlignment.Near, StringAlignment.Center);
+                    Theme.Draw(g, "Lendo espaço...", Theme.F(8.0f, FontStyle.Regular), Theme.Muted, new Rectangle(pad, Theme.Px(26), Width - pad * 2, Theme.Px(16)), StringAlignment.Near, StringAlignment.Center);
+                    return;
+                }
+                double used = Drive.UsedFraction; Color col = Theme.Level(UsageMath.DiskLevel(used));
+                string title = Drive.Letter.TrimEnd('\\');
+                Theme.DrawTrim(g, "Disco " + title, Theme.FSU(8.5f), Theme.Text, new Rectangle(pad, Theme.Px(7), Width / 2 - pad, Theme.Px(16)), StringAlignment.Near, StringAlignment.Center, StringTrimming.EllipsisCharacter);
+                Theme.Draw(g, Fmt.Size(Drive.Free) + " livres", Theme.F(8.0f, FontStyle.Regular), col, new Rectangle(Width / 2 - Theme.Px(4), Theme.Px(7), Width / 2 - pad + Theme.Px(4), Theme.Px(16)), StringAlignment.Far, StringAlignment.Center);
+                Rectangle tr = new Rectangle(pad, Theme.Px(27), Width - pad * 2, Theme.Px(5));
+                Theme.FillRound(g, tr, tr.Height / 2, Theme.Blend(Theme.Text, 18, Theme.Panel2), null);
+                Theme.FillRound(g, new Rectangle(tr.X, tr.Y, Math.Max(tr.Height, (int)(tr.Width * Math.Max(0.02, used))), tr.Height), tr.Height / 2, col, null);
+                Theme.DrawTrim(g, Fmt.Size(Drive.Total - Drive.Free) + " / " + Fmt.Size(Drive.Total), Theme.F(7.8f, FontStyle.Regular), Theme.Muted, new Rectangle(pad, Theme.Px(36), Width - pad * 2 - Theme.Px(34), Theme.Px(15)), StringAlignment.Near, StringAlignment.Center, StringTrimming.EllipsisCharacter);
+                Theme.Draw(g, (used * 100).ToString("0") + "%", Theme.F(7.8f, FontStyle.Bold), Theme.Muted, new Rectangle(Width - pad - Theme.Px(34), Theme.Px(36), Theme.Px(34), Theme.Px(15)), StringAlignment.Far, StringAlignment.Center);
+            }
+        }
 
         public MainForm(string[] initialRoots, int tab)
         {
@@ -52,19 +93,22 @@ namespace WinFolderCleanerApp
             initial = initialRoots;
 
             folders = new FolderPage(this, false); scanner = new FolderPage(this, true);
-            pages = new ListPage[] { folders, scanner, clean, startup, gpu, procs, pc, opt, perf, hud, health, history, storage, conn, disks, home };
+            pages = new ListPage[] { folders, scanner, clean, startup, gpu, procs, pc, opt, perf, hud, health, history, storage, conn, disks, home, settings };
             home.Go = delegate(int t) { ShowTab(t); };
             disks.OpenMap = delegate(string root) { ShowTab(12); storage.ScanDir(root, true); };
+            settings.ThemeChanged = delegate { ApplyThemeNow(); };
+            settings.OpenUpdatesRequested = delegate { OpenUpdateCenter(); };
 
             int sideW = Theme.Px(228);
             sidebar.BackColor = Theme.Panel; sidebar.Tag = "panel"; sidebar.Dock = DockStyle.Left; sidebar.Width = sideW;
             sidebar.Paint += delegate(object s, PaintEventArgs pe)
             {
+                int footTop = diskCard.Visible ? sidebar.Height - Theme.Px(160) : sidebar.Height - Theme.Px(92);
                 using (Pen p = new Pen(Theme.Border))
                 {
                     pe.Graphics.DrawLine(p, sidebar.Width - 1, 0, sidebar.Width - 1, sidebar.Height);
                     pe.Graphics.DrawLine(p, Theme.Px(14), Theme.Px(62), sidebar.Width - Theme.Px(15), Theme.Px(62));
-                    pe.Graphics.DrawLine(p, Theme.Px(14), sidebar.Height - Theme.Px(92), sidebar.Width - Theme.Px(15), sidebar.Height - Theme.Px(92));
+                    pe.Graphics.DrawLine(p, Theme.Px(14), footTop, sidebar.Width - Theme.Px(15), footTop);
                 }
             };
 
@@ -113,9 +157,15 @@ namespace WinFolderCleanerApp
                 new NavSpec(4, "GPU", Ico.Layers, "Placa de vídeo, VRAM e sensores"),
                 new NavSpec(9, "HUD", Ico.Monitor, "Editor de overlay de FPS e métricas"));
             navTotalH = AddNavGroup("REGISTRO", y, sideW,
-                new NavSpec(11, "Histórico", Ico.History, "Registro de limpezas e ações"));
+                new NavSpec(11, "Histórico", Ico.History, "Registro de limpezas e ações"),
+                new NavSpec(16, "Configurações", Ico.Sliders, "Temas, cor personalizada, iniciar com o Windows e preferências"));
 
-            btnTheme = new FlatBtn("Tema: " + Theme.ModeName(Theme.CurrentMode), 0, Ico.Monitor);
+            diskCard.SetBounds(Theme.Px(12), sidebar.Height - Theme.Px(150), sideW - Theme.Px(24), Theme.Px(58));
+            diskCard.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+            diskCard.Click += delegate { ShowTab(12); };
+            sidebar.Controls.Add(diskCard);
+
+            btnTheme = new FlatBtn("Tema: " + (Theme.CurrentMode == ThemeMode.Padrao ? "Padrão" : Theme.ModeName(Theme.CurrentMode)), 0, Ico.Monitor);
             btnTheme.Dropdown = true;
             btnTheme.Font = Theme.F(8.6f, FontStyle.Regular);
             btnTheme.Height = Theme.Px(32);
@@ -147,6 +197,7 @@ namespace WinFolderCleanerApp
             Shown += delegate
             {
                 ShowTab(tab);
+                RefreshSidebarDisk();
                 CheckUpdatesSilently();
             };
             // v3.1: minimizada = timers de tela parados e memória recolhida
@@ -171,9 +222,28 @@ namespace WinFolderCleanerApp
             public NavSpec(int tab, string name, int icon, string tip) { Tab = tab; Name = name; Icon = icon; Tip = tip; }
         }
 
+        void RefreshSidebarDisk()
+        {
+            Work.Run(delegate
+            {
+                DriveCard c = null;
+                try
+                {
+                    var list = DiskSmart.QuickDrives();
+                    string sysDrive = (Environment.GetEnvironmentVariable("SystemDrive") ?? "C:").TrimEnd('\\');
+                    c = list.FirstOrDefault(d => d.Letter.TrimEnd('\\').Equals(sysDrive, StringComparison.OrdinalIgnoreCase)) ?? list.FirstOrDefault();
+                }
+                catch { }
+                Work.Post(this, delegate { if (!IsDisposed) { diskCard.Drive = c; diskCard.Invalidate(); } });
+            });
+        }
+
         void LayoutSidebar(int sideW)
         {
-            int nh = Math.Max(100, sidebar.Height - Theme.Px(162));
+            bool showDisk = sidebar.Height >= Theme.Px(730);
+            diskCard.Visible = showDisk;
+            int footerH = showDisk ? Theme.Px(168) : Theme.Px(100);
+            int nh = Math.Max(100, sidebar.Height - Theme.Px(68) - footerH);
             navHost.SetBounds(0, Theme.Px(66), sideW - 1, nh);
             int maxScroll = Math.Max(0, navTotalH - nh);
             if (navScroll > maxScroll) ScrollNav(maxScroll - navScroll);
@@ -233,7 +303,8 @@ namespace WinFolderCleanerApp
             foreach (ThemeMode tm in modes)
             {
                 ThemeMode mode = tm;
-                string lbl = (Theme.CurrentMode == mode ? "✓  " : "     ") + Theme.ModeName(mode) + (mode == ThemeMode.Amoled ? " (#000000)" : (mode == ThemeMode.Auto ? " (segue o Windows)" : ""));
+                string name = mode == ThemeMode.Padrao ? "Padrão (Azul-noite)" : Theme.ModeName(mode);
+                string lbl = (Theme.CurrentMode == mode ? "✓  " : "     ") + name + (mode == ThemeMode.Amoled ? " (#000000)" : (mode == ThemeMode.Auto ? " (segue o Windows)" : ""));
                 Theme.Item(m, lbl, delegate
                 {
                     Theme.Apply(mode, Theme.CurrentAccent, true);
@@ -252,28 +323,20 @@ namespace WinFolderCleanerApp
                     ApplyThemeNow();
                 });
             }
+            Theme.Item(m, (Theme.CurrentAccent == AccentMode.Personalizada ? "✓  " : "     ") + "Cor personalizada (" + Theme.CustomAccentHex + ")...", delegate { ShowTab(16); });
             m.Items.Add(new ToolStripSeparator());
-            float[] scales = { 1f, 1.12f, 1.25f };
-            foreach (float sc0 in scales)
-            {
-                float sc = sc0;
-                bool on = Math.Abs(Theme.TextScale - sc) < 0.02f;
-                Theme.Item(m, (on ? "✓  " : "     ") + "Texto das listas: " + Theme.TextScaleName(sc), delegate
-                {
-                    Theme.SetTextScale(sc);
-                    foreach (ListPage pg in pages) { pg.DoLayout(); pg.Invalidate(true); }
-                    ApplyThemeNow();
-                });
-            }
+            Theme.Item(m, "     Abrir Configurações completas...", delegate { ShowTab(16); });
             m.Show(btnTheme, new Point(0, -m.Height - 2));
         }
 
         void ApplyThemeNow()
         {
-            btnTheme.Text = "Tema: " + Theme.ModeName(Theme.CurrentMode);
+            btnTheme.Text = "Tema: " + (Theme.CurrentMode == ThemeMode.Padrao ? "Padrão" : Theme.ModeName(Theme.CurrentMode));
             Theme.DarkTitle(this);
             Theme.ApplyRecursive(this);
             pic.BackColor = Theme.Panel;
+            diskCard.BackColor = Theme.Panel;
+            diskCard.Invalidate();
             foreach (ListPage pg in pages) if (pg != null) pg.RefreshTheme();
         }
 
@@ -367,7 +430,9 @@ namespace WinFolderCleanerApp
                 case 13: if (first) conn.Begin(); else conn.RefreshAsync(); break;
                 case 14: if (first || stale) disks.Load(); break;
                 case 15: if (first || stale) home.Load(); break;
+                case 16: if (first || stale) settings.Load(); break;
             }
+            if (stale) RefreshSidebarDisk();
         }
 
         public void OpenFolder(Entry e)

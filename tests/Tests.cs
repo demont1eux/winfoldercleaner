@@ -555,20 +555,20 @@ namespace WinFolderCleanerApp.Tests
             Runner.Check("tag inválida = null", SemVer.Parse("lixo") == null);
 
             string ver = Assembly.GetExecutingAssembly().GetName().Version.ToString();
-            Runner.Eq("AssemblyVersion", ver, "4.2.0.0");
-            Runner.Eq("Updater.CurrentVersion", Updater.CurrentVersion(), "4.2.0");
+            Runner.Eq("AssemblyVersion", ver, "4.3.0.0");
+            Runner.Eq("Updater.CurrentVersion", Updater.CurrentVersion(), "4.3.0");
 
             string ch = Path.Combine(Runner.RepoRoot, "CHANGELOG.md");
             if (File.Exists(ch))
             {
                 string[] lines = File.ReadAllLines(ch, Encoding.UTF8);
                 string first = lines.FirstOrDefault(l => l.StartsWith("## "));
-                Runner.Eq("primeira seção do CHANGELOG", (first ?? "").Trim(), "## 4.2.0");
+                Runner.Eq("primeira seção do CHANGELOG", (first ?? "").Trim(), "## 4.3.0");
             }
             else Runner.Check("CHANGELOG.md existe", false, ch);
 
             string readme = Path.Combine(Runner.RepoRoot, "README.md");
-            if (File.Exists(readme)) Runner.Check("README cita 4.2", File.ReadAllText(readme, Encoding.UTF8).Contains("4.2"));
+            if (File.Exists(readme)) Runner.Check("README cita 4.3", File.ReadAllText(readme, Encoding.UTF8).Contains("4.3"));
             Runner.Eq("WhatsNew.Version = versão do programa", WhatsNew.Version, Updater.CurrentVersion());
         }
     }
@@ -881,6 +881,14 @@ namespace WinFolderCleanerApp.Tests
             hud.ApplyPreset("Completa");
             Runner.Check("v4.2: voltar de Afterburner para Completa restaura Vidro e sombra 1",
                 hud.BgStyle == "Vidro" && hud.TextShadow == 1 && hud.ShowHeader && hud.ShowBorder);
+
+            Color cc;
+            Runner.Check("v4.2: TryParseHex aceita qualquer cor #RRGGBB",
+                Theme.TryParseHex("#FF55AA", out cc) && cc.R == 0xFF && cc.G == 0x55 && cc.B == 0xAA);
+            Theme.ApplyCustomAccent("#FF55AA", false);
+            Runner.Check("v4.2: ApplyCustomAccent define destaque exato",
+                Theme.CurrentAccent == AccentMode.Personalizada && Theme.Accent.R == 0xFF && Theme.Accent.G == 0x55);
+            Theme.Apply(ThemeMode.Padrao, AccentMode.Ciano, false);
         }
     }
 

@@ -1,5 +1,19 @@
 ﻿# Changelog
 
+## 4.3.0
+
+### Nova aba Configurações, Temas e Barra Lateral
+- **Aba Configurações dedicada**: galeria visual com o tema **Padrão (Azul-noite)** em destaque, mais 7 temas (`Branco`, `Preto`, `AMOLED #000000`, `Grafite`, `Oceano`, `Nord`, `Automático`), escolha livre de qualquer cor personalizada (`#RRGGBB` + seletor visual de cores do Windows) e escala de texto das listas.
+- **Inicialização e comportamento**: opção para iniciar o WinFolderCleaner com o Windows (normal ou minimizado), iniciar a HUD com o Windows, definir a aba inicial, controlar atualizações automáticas e abrir a pasta de dados/logs.
+- **Disco Local (`C:`) na barra lateral**: cartão compacto em tempo real acima do botão de tema exibindo espaço livre, usado/total e percentual com acesso direto ao mapa de armazenamento.
+
+### UI/UX, Diálogos, Drivers e HUD ao vivo
+- **Nova aba Início (Central Rápida)**: layout Bento com anel de saúde, botão **Liberar RAM** em 1 clique, cartões clicáveis de CPU/RAM/GPU/Temperatura, grade de 6 atalhos rápidos, nome real do Windows e bordas integrais (`Width - 1`).
+- **Diálogos próprios (`AppDialog`)**: substituição de todas as caixas brancas do sistema (`MessageBox`) por janelas temáticas consistentes.
+- **Listas mais limpas**: remoção das colunas redundantes de "Último uso / Categoria", pílulas discretas para status neutros e barras de porcentagem nítidas na coluna de tamanho/VRAM.
+- **Auditoria de drivers aprimorada**: código `28` classificado como `Sem driver` (`Atenção`, não crítico) com identificação automática de chipset Intel/AMD por Hardware ID, pesquisa no Microsoft Catalog e botão `Buscar via Windows PnP` (`pnputil`).
+- **HUD imediata e com seletor de canto**: mudanças na aba HUD atualizam a HUD ligada na hora (`EventWaitHandle`), troca do preset `Afterburner` restaura fundo e sombra nos demais modos e prévia interativa posiciona nos 4 cantos.
+
 ## 4.2.0
 
 ### Redesign completo de UI/UX
@@ -15,7 +29,9 @@
 - **Rolagem imediata e fluida**: `SmoothScroller` recalibrado (constante `16 ms`, passo direto e parada exata), `DetailView` com cache offscreen em bitmap e `HudPage` usando `DeferWindowPos` em bloco; busca com debounce de 110 ms e chips cacheados por assinatura.
 
 ### Segurança, diagnósticos e HUD real
-- **Nova aba Início (Central Rápida)**: painel completo em estilo Bento com nota de saúde ao vivo, limpeza recomendada, otimização de RAM em 1 clique (`Liberar RAM`), cartões clicáveis de CPU/RAM/GPU/Temperatura, grade de 6 atalhos rápidos, espaço dos discos e resumo do computador.
+- **Aba Início e Barra Lateral aprimoradas**: cartões em layout Bento com bordas integrais (`Width - 1`), mini card **Disco Local (`C:`)** em tempo real na barra lateral acima do seletor de temas, e nome real do Windows via Registro.
+- **Nova aba Configurações (`Temas` + `Inicialização`)**: galeria visual com tema **Padrão** (Azul-noite) em destaque, seletor livre de qualquer cor personalizada (`#RRGGBB` + seletor de cor do sistema), escala de texto, opção de iniciar o programa com o Windows (normal ou minimizado), escolha da aba inicial, atualizações e acesso rápido à pasta de dados.
+- **Diálogos próprios e consistentes**: todas as caixas de aviso e confirmação usam o novo `AppDialog` adaptado ao tema ativo (fim das janelas brancas do Windows).
 - **Tabelas mais limpas e legíveis**: remoção das colunas redundantes de "Último uso / Categoria" em várias abas (`Pastas`, `Scanner`, `Limpeza`, `Inicialização`, `GPU`, `Processos`) com substituição por tags em pílula arredondada e informações resumidas direto na sublinha.
 - **Auditoria e guia passo a passo de drivers**: pontes `SYSTEM`/`USB` e datas simbólicas (como `1968-07-18` de chipsets Intel) deixam de inflar alertas falsos; código `22` agora aparece como **Desativado** (não crítico); `Controlador de barramento SM` e `Dispositivo PCI` exibem identificação do chipset (`Intel`/`AMD`) por Hardware ID, guia passo a passo e pesquisa direta no Microsoft Update Catalog e Windows Update.
 - **Travas de segurança e bordas corrigidas**: `Guard` protege `.ssh`, `Package Cache`, `Recovery`, `$Recycle.Bin`, `System Volume Information`, `Boot` e `Users\Default`; correção definitiva de cantos pretos em botões sobre cartões (inclusive `InspectorBar` no tema AMOLED).

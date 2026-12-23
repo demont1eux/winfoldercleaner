@@ -36,7 +36,7 @@ namespace WinFolderCleanerApp
         protected override void OnPaint(PaintEventArgs pe)
         {
             Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            Color bgc = (Parent is InspectorBar || (Parent != null && string.Equals(Parent.Tag as string, "panel", StringComparison.OrdinalIgnoreCase)))
+            Color bgc = (Parent is InspectorBar || Parent is ProgressPanel || (Parent != null && string.Equals(Parent.Tag as string, "panel", StringComparison.OrdinalIgnoreCase)))
                 ? Theme.Panel
                 : (Parent != null && Parent.BackColor != Color.Transparent ? Parent.BackColor : Theme.Bg);
             g.Clear(bgc);

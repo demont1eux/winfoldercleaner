@@ -374,7 +374,7 @@ namespace WinFolderCleanerApp
             Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
             hits.Clear(); barRects.Clear();
-            int w = Width, h = Height, gap = Theme.Px(12);
+            int w = Width - 1, h = Height - 1, gap = Theme.Px(12);
             if (w < 300 || h < 300) return;
 
             int h1 = Math.Max(Theme.Px(96), Math.Min(Theme.Px(110), h * 18 / 100));
@@ -443,11 +443,13 @@ namespace WinFolderCleanerApp
             }
 
             int textW = Math.Max(80, r.Right - rightCluster - tx - Theme.Px(10));
+            g.SetClip(new Rectangle(r.X + Theme.Px(2), r.Y + Theme.Px(2), Math.Max(20, r.Width - Theme.Px(4)), Math.Max(20, r.Height - Theme.Px(4))));
             Line(g, title, Theme.Display(17.5f), Theme.Text, tx, r.Y + Theme.Px(14), textW, Theme.Px(30));
             Line(g, hint, Theme.F(9.0f, FontStyle.Regular), Theme.Muted, tx, r.Y + Theme.Px(45), textW, Theme.Px(20));
             string clean = CleanBytes < 0 ? "Calculando caches e lixeira…"
                 : (CleanBytes == 0 ? "Nenhum cache acumulado agora" : Fmt.Size(CleanBytes) + " prontos para liberar (lixeira, temporários e shaders)");
             Line(g, clean, Theme.FSU(9.0f), CleanBytes > 0 ? Theme.Accent : Theme.Muted, tx, r.Y + Theme.Px(68), textW, Theme.Px(20));
+            g.ResetClip();
 
             int by = r.Y + (r.Height - bh) / 2;
             int bx1 = r.Right - pad - rw - Theme.Px(8) - bw2 - Theme.Px(8) - bw1;
