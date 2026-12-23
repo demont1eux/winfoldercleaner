@@ -555,20 +555,20 @@ namespace WinFolderCleanerApp.Tests
             Runner.Check("tag inválida = null", SemVer.Parse("lixo") == null);
 
             string ver = Assembly.GetExecutingAssembly().GetName().Version.ToString();
-            Runner.Eq("AssemblyVersion", ver, "4.3.0.0");
-            Runner.Eq("Updater.CurrentVersion", Updater.CurrentVersion(), "4.3.0");
+            Runner.Eq("AssemblyVersion", ver, "4.4.0.0");
+            Runner.Eq("Updater.CurrentVersion", Updater.CurrentVersion(), "4.4.0");
 
             string ch = Path.Combine(Runner.RepoRoot, "CHANGELOG.md");
             if (File.Exists(ch))
             {
                 string[] lines = File.ReadAllLines(ch, Encoding.UTF8);
                 string first = lines.FirstOrDefault(l => l.StartsWith("## "));
-                Runner.Eq("primeira seção do CHANGELOG", (first ?? "").Trim(), "## 4.3.0");
+                Runner.Eq("primeira seção do CHANGELOG", (first ?? "").Trim(), "## 4.4.0");
             }
             else Runner.Check("CHANGELOG.md existe", false, ch);
 
             string readme = Path.Combine(Runner.RepoRoot, "README.md");
-            if (File.Exists(readme)) Runner.Check("README cita 4.3", File.ReadAllText(readme, Encoding.UTF8).Contains("4.3"));
+            if (File.Exists(readme)) Runner.Check("README cita 4.4", File.ReadAllText(readme, Encoding.UTF8).Contains("4.4"));
             Runner.Eq("WhatsNew.Version = versão do programa", WhatsNew.Version, Updater.CurrentVersion());
         }
     }
@@ -888,6 +888,21 @@ namespace WinFolderCleanerApp.Tests
             Theme.ApplyCustomAccent("#FF55AA", false);
             Runner.Check("v4.2: ApplyCustomAccent define destaque exato",
                 Theme.CurrentAccent == AccentMode.Personalizada && Theme.Accent.R == 0xFF && Theme.Accent.G == 0x55);
+
+            // v4.4: troca de tema atualiza Extra/BottomCtl ainda não adicionados ao ListPage e ClearLogs remove logs
+            Theme.Apply(ThemeMode.Amoled, AccentMode.Ciano, false);
+            using (var lp = new ListPage("Teste", ""))
+            {
+                var ex = new BufferedPanel { BackColor = Theme.Bg };
+                var bot = new BufferedPanel { BackColor = Theme.Panel, Tag = "panel" };
+                lp.Extra = ex; lp.BottomCtl = bot;
+                Theme.Apply(ThemeMode.Branco, AccentMode.Azul, false);
+                lp.RefreshTheme();
+                Runner.Eq("v4.4: ListPage.RefreshTheme atualiza Extra desconectado", ex.BackColor.ToArgb(), Theme.Bg.ToArgb());
+                Runner.Eq("v4.4: ListPage.RefreshTheme atualiza BottomCtl desconectado", bot.BackColor.ToArgb(), Theme.Panel.ToArgb());
+            }
+            Crash.Info("Teste", "V44", "linha");
+            Runner.Check("v4.4: ClearLogs remove app.log criado", File.Exists(Crash.AppLogPath()) && Crash.ClearLogs() >= 1 && !File.Exists(Crash.AppLogPath()));
             Theme.Apply(ThemeMode.Padrao, AccentMode.Ciano, false);
         }
     }
