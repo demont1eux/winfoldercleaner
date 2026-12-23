@@ -17,10 +17,11 @@ namespace WinFolderCleanerApp
         HashSet<string> startupNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         bool refreshing;
+        string chipSig = "";
 
         public ProcPage() : base("Processos", "Separe processos essenciais do Windows dos apps em segundo plano que podem ser fechados")
         {
-            List.ColTitle = "PROCESSO"; List.ColM1 = "CPU"; List.ColM2 = "ABERTO HÁ"; List.ColSize = "MEMÓRIA"; List.ColPill = "TIPO";
+            List.ColTitle = "PROCESSO"; List.ColM1 = ""; List.ColM2 = "CPU"; List.ColSize = "MEMÓRIA"; List.ColPill = "TIPO";
             btnKill = new FlatBtn("Encerrar processo", 2, Ico.Close); btnKill.Click += delegate { Kill(); };
             btnOpen = new FlatBtn("Abrir local", 0, Ico.External); btnOpen.Click += delegate { ProcInfo p = Sel2(); if (p != null && p.Path != "" && File.Exists(p.Path)) OpenInExplorer(p.Path); };
             btnPrio = new FlatBtn("Prioridade", 0, Ico.Gauge); btnPrio.Dropdown = true; btnPrio.Tip = "Mudar a prioridade de CPU do programa (vale até ele fechar)";
@@ -90,17 +91,22 @@ namespace WinFolderCleanerApp
             long mem = procs.Sum(p => p.Mem);
             Sub.Text = procs.Count + " processos  ·  " + canClose + " em segundo plano (podem fechar)  ·  " + Fmt.Size(mem) + " RAM";
 
-            ClearChips();
-            Chip("Todos (" + procs.Count + ")", filter == 0, delegate { filter = 0; Rebuild(); });
-            Chip("Podem fechar (" + canClose + ")", filter == 1, delegate { filter = 1; Rebuild(); });
-            Chip("Com janela (" + win + ")", filter == 2, delegate { filter = 2; Rebuild(); });
-            Chip("Drivers (" + drv + ")", filter == 3, delegate { filter = 3; Rebuild(); });
-            Chip("Windows (" + ess + ")", filter == 4, delegate { filter = 4; Rebuild(); });
-            ChipLabel("Ordenar:");
-            Chip("Memória", sort == 0, delegate { sort = 0; Rebuild(); });
-            Chip("CPU", sort == 1, delegate { sort = 1; Rebuild(); });
-            Chip("Mais antigos", sort == 2, delegate { sort = 2; Rebuild(); });
-            DoLayout();
+            string sig = filter + "|" + sort + "|" + procs.Count + "," + canClose + "," + win + "," + drv + "," + ess;
+            if (sig != chipSig)
+            {
+                chipSig = sig;
+                ClearChips();
+                Chip("Todos (" + procs.Count + ")", filter == 0, delegate { filter = 0; Rebuild(); });
+                Chip("Podem fechar (" + canClose + ")", filter == 1, delegate { filter = 1; Rebuild(); });
+                Chip("Com janela (" + win + ")", filter == 2, delegate { filter = 2; Rebuild(); });
+                Chip("Drivers (" + drv + ")", filter == 3, delegate { filter = 3; Rebuild(); });
+                Chip("Windows (" + ess + ")", filter == 4, delegate { filter = 4; Rebuild(); });
+                ChipLabel("Ordenar:");
+                Chip("Memória", sort == 0, delegate { sort = 0; Rebuild(); });
+                Chip("CPU", sort == 1, delegate { sort = 1; Rebuild(); });
+                Chip("Mais antigos", sort == 2, delegate { sort = 2; Rebuild(); });
+                DoLayout();
+            }
 
             string q = Search.Text.Trim().ToLowerInvariant();
             IEnumerable<ProcInfo> v = procs;
@@ -114,17 +120,18 @@ namespace WinFolderCleanerApp
             else if (sort == 2) v = v.OrderBy(p => p.Start ?? DateTime.MinValue).ThenByDescending(p => p.Mem);
             else v = v.OrderByDescending(p => p.Mem);
 
-            long max = Math.Max(1, procs.Count == 0 ? 1 : procs.Max(p => p.Mem));
+            long totalMem = Math.Max(1, mem);
             List<Row> rows = new List<Row>();
             foreach (ProcInfo p0 in v.Take(300))
             {
                 ProcInfo p = p0;
                 Row r = new Row(); r.Title = p.Name + (p.Count > 1 ? "  ×" + p.Count : ""); r.Icon = 3; r.IconPath = p.Path; r.Tag = p.Name;
-                r.Sub = p.Path != "" ? p.Path : (p.Essential ? "processo protegido do Windows" : "caminho protegido pelo sistema");
-                r.M1 = p.Cpu >= 0.1 ? p.Cpu.ToString("0.0") + "%" : "0%"; r.M1Sub = "CPU"; r.M1Color = p.Cpu >= 10 ? Theme.Amber : Theme.Muted;
-                r.M2 = p.Start.HasValue ? Fmt.Dur(DateTime.Now - p.Start.Value) : (p.Essential ? "desde o boot" : "protegido");
-                r.M2Sub = p.Start.HasValue ? p.Start.Value.ToString("HH:mm") : ""; r.M2Color = Theme.Muted;
-                r.SizeText = Fmt.Size(p.Mem); r.Bar = Math.Sqrt((double)p.Mem / max); r.BarColor = p.Mem > 1L << 30 ? Theme.Amber : Theme.Accent;
+                string up = p.Start.HasValue ? "aberto há " + Fmt.Dur(DateTime.Now - p.Start.Value) : (p.Essential ? "desde o boot" : "");
+                r.Sub = (up != "" ? up + "  ·  " : "") + (p.Path != "" ? p.Path : (p.Essential ? "processo protegido do Windows" : "caminho protegido pelo sistema"));
+                r.M2 = p.Cpu >= 0.1 ? p.Cpu.ToString("0.0") + "%" : "0%"; r.M2Color = p.Cpu >= 10 ? Theme.Amber : Theme.Muted;
+                r.SizeText = Fmt.Size(p.Mem);
+                r.Pct = p.Mem > 0 ? Math.Min(100.0, 100.0 * p.Mem / totalMem) : -1;
+                r.Bar = r.Pct >= 0 ? r.Pct / 100.0 : 0; r.BarColor = p.Mem > 1L << 30 ? Theme.Amber : Theme.Accent;
 
                 if (p.Essential) { r.Pill = "Essencial"; r.PillColor = Theme.Muted; }
                 else if (p.Category == "driver") { r.Pill = "Driver"; r.PillColor = Theme.Purple; }
@@ -186,32 +193,38 @@ namespace WinFolderCleanerApp
             m.Show(btnPrio, new Point(0, btnPrio.Height));
         }
 
+        public override void RefreshTheme() { Rebuild(); base.RefreshTheme(); }
+
         void SetPriority(ProcInfo p, int idx)
         {
-            if (idx == 4 && MessageBox.Show(this, "Prioridade Alta pode deixar o resto do PC lento se o programa usar muita CPU. Aplicar em \"" + p.Name + "\"?\n\nVale só até ele fechar.", "Prioridade alta", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (idx == 4 && !Confirm(this, "Prioridade Alta pode deixar o resto do PC lento se o programa usar muita CPU. Aplicar em \"" + p.Name + "\"?\n\nVale só até ele fechar.", "Prioridade alta", true, "Aplicar Alta", "Cancelar")) return;
             int fail; int ok = ProcTune.SetPriority(p.Name, idx, out fail);
             Sub.Text = ok > 0 ? "\"" + p.Name + "\": prioridade " + ProcTune.PriorityNames[idx].ToLowerInvariant() + " em " + ok + " processo(s). " + ProcTune.PriorityNote(idx) : "Não consegui mudar a prioridade (acesso negado). Tente como administrador.";
             if (fail > 0 && ok > 0) Sub.Text += "  " + fail + " negado(s).";
+            if (ok > 0) Toast(p.Name + ": prioridade " + ProcTune.PriorityNames[idx].ToLowerInvariant());
+            else Toast("Acesso negado ao mudar prioridade", ToastKind.Warning);
         }
 
         void ToggleEco()
         {
             ProcInfo p = Sel2(); if (p == null || p.Essential) return;
-            DialogResult r = MessageBox.Show(this, "Ligar o Modo de Eficiência em \"" + p.Name + "\"?\n\nSim = ligar (prioridade baixa e economia de energia)\nNão = desligar e voltar ao normal\n\nVale só até o programa fechar.", "Modo de eficiência", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+            DialogResult r = AppDialog.AskYesNoCancel(this, "Ligar o Modo de Eficiência em \"" + p.Name + "\"?\n\n• Ligar: reduz prioridade e energia (EcoQoS)\n• Desligar: volta ao comportamento normal\n\nVale só até o programa fechar.", "Modo de eficiência", "Ligar eficiência", "Desligar", "Cancelar");
             if (r == DialogResult.Cancel) return;
             bool on = r == DialogResult.Yes;
             int fail; int ok = ProcTune.SetEfficiency(p.Name, on, out fail);
             Sub.Text = ok > 0 ? "\"" + p.Name + "\": modo de eficiência " + (on ? "ligado" : "desligado") + " em " + ok + " processo(s)." : "Não consegui mudar o modo de eficiência (acesso negado ou Windows antigo).";
             if (ok > 0 && fail > 0) Sub.Text += "  " + fail + " negado(s).";
+            if (ok > 0) Toast(p.Name + ": modo de eficiência " + (on ? "ligado" : "desligado"));
+            else Toast("Não foi possível alterar o modo de eficiência", ToastKind.Warning);
         }
 
         void Kill()
         {
             ProcInfo p = Sel2(); if (p == null || p.Essential) return;
-            if (MessageBox.Show(this, "Encerrar \"" + p.Name + "\"" + (p.Count > 1 ? " (" + p.Count + " instâncias)" : "") + "?\n\nO que não foi salvo nele será perdido.", "Encerrar processo", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (!Confirm(this, "Encerrar \"" + p.Name + "\"" + (p.Count > 1 ? " (" + p.Count + " instâncias)" : "") + "?\n\nO que não foi salvo nele será perdido.", "Encerrar processo", true, "Encerrar", "Cancelar")) return;
             int fail = 0;
             foreach (Process x in Process.GetProcessesByName(p.Name)) { try { x.Kill(); } catch { fail++; } }
-            if (fail > 0) MessageBox.Show(this, "Alguns processos não puderam ser encerrados (acesso negado). Tente abrindo o WinFolderCleaner como administrador.", "WinFolderCleaner");
+            if (fail > 0) AppDialog.Info(this, "Alguns processos não puderam ser encerrados (acesso negado). Tente abrindo o WinFolderCleaner como administrador.", "Acesso negado", Ico.Close, Theme.Amber);
             Thread.Sleep(200); RefreshAsync();
         }
     }

@@ -23,10 +23,12 @@ namespace WinFolderCleanerApp
         readonly List<CleanTarget> targets = new List<CleanTarget>();
         readonly FlatBtn btnCleanAll, btnCleanOne, btnOpen, btnEmptyBin, btnProt;
         bool busy, measuring;
+        int filter;
+        string chipSig = "";
 
         public CleanPage() : base("Limpeza", "Limpe Lixeira, arquivos temporários, recentes e cache de shaders (NVIDIA / AMD) em um clique")
         {
-            List.ColTitle = "ALVO DE LIMPEZA"; List.ColM1 = "ITENS"; List.ColM2 = "TIPO"; List.ColSize = "TAMANHO"; List.ColPill = "SEGURANÇA";
+            List.ColTitle = "ALVO DE LIMPEZA"; List.ColM1 = ""; List.ColM2 = ""; List.ColSize = "TAMANHO"; List.ColPill = "SEGURANÇA";
             btnCleanAll = new FlatBtn("Limpar selecionados", 4, Ico.Sparkle); btnCleanAll.Click += delegate { RunClean(targets.Where(t => t.Checked).ToList()); };
             btnCleanOne = new FlatBtn("Limpar este item", 1, Ico.Sparkle); btnCleanOne.Click += delegate { CleanTarget t = Sel(); if (t != null) RunClean(new List<CleanTarget> { t }); };
             btnOpen = new FlatBtn("Abrir pasta", 0, Ico.External); btnOpen.Click += delegate { CleanTarget t = Sel(); if (t != null && t.Paths.Length > 0 && Directory.Exists(t.Paths[0])) OpenInExplorer(t.Paths[0]); };
@@ -46,6 +48,7 @@ namespace WinFolderCleanerApp
         }
 
         void UpdateProtBtn() { btnProt.Text = Protect.Count > 0 ? "Protegidos (" + Protect.Count + ")" : "Protegidos"; DoLayout(); }
+        public override void RefreshTheme() { Rebuild(); base.RefreshTheme(); }
         CleanTarget Sel() { return List.Selected != null ? List.Selected.Tag as CleanTarget : null; }
         protected override void OnSearch() { Rebuild(); }
         protected override void OnSelected() { ShowDetail(); UpdateBtns(); }
@@ -232,30 +235,60 @@ namespace WinFolderCleanerApp
             t.Size = sz; t.Files = fl; t.Measured = true;
         }
 
+        static int IconFor(CleanTarget t)
+        {
+            if (t.IsRecycleBin) return Ico.Trash;
+            if (t.Id == "shaders") return Ico.Chip;
+            if (t.Id == "wu" || t.Id == "delivery") return Ico.Layers;
+            if (t.Id == "recent") return Ico.History;
+            if (t.Id == "wer" || t.Id == "dumps") return Ico.Shield;
+            return Ico.Sparkle;
+        }
+
         public void Rebuild()
         {
             long total = targets.Where(t => t.Measured).Sum(t => t.Size);
             long selSize = targets.Where(t => t.Measured && t.Checked).Sum(t => t.Size);
             if (!measuring) Sub.Text = Fmt.Size(total) + " encontrados para limpeza  ·  " + Fmt.Size(selSize) + " marcados";
 
+            int rec = targets.Count(t => t.DefaultChecked);
+            int sh = targets.Count(t => t.Id == "shaders");
+            int sys = targets.Count(t => t.Category == "Windows Update" || t.Category == "Sistema");
+            string sig = filter + "|" + targets.Count + "," + rec + "," + sh + "," + sys;
+            if (sig != chipSig)
+            {
+                chipSig = sig;
+                ClearChips();
+                Chip("Todos (" + targets.Count + ")", filter == 0, delegate { filter = 0; Rebuild(); });
+                Chip("Recomendados (" + rec + ")", filter == 1, delegate { filter = 1; Rebuild(); });
+                if (sh > 0) Chip("Shaders GPU", filter == 2, delegate { filter = 2; Rebuild(); });
+                if (sys > 0) Chip("Sistema / Update", filter == 3, delegate { filter = 3; Rebuild(); });
+                DoLayout();
+            }
+
             string q = Search.Text.Trim().ToLowerInvariant();
             IEnumerable<CleanTarget> v = targets.OrderByDescending(t => t.Size);
+            if (filter == 1) v = v.Where(t => t.DefaultChecked);
+            else if (filter == 2) v = v.Where(t => t.Id == "shaders");
+            else if (filter == 3) v = v.Where(t => t.Category == "Windows Update" || t.Category == "Sistema");
             if (q != "") v = v.Where(t => (t.Title + " " + t.Sub + " " + t.Category).ToLowerInvariant().Contains(q));
 
-            long max = targets.Count == 0 ? 1 : Math.Max(1, targets.Max(t => t.Size));
+            long totalClean = Math.Max(1, total);
             List<Row> rows = new List<Row>();
             foreach (CleanTarget t0 in v)
             {
                 CleanTarget t = t0;
-                Row r = new Row(); r.Title = t.Title; r.Sub = t.Sub; r.Icon = t.IsRecycleBin ? 2 : 0; r.Tag = t;
+                Row r = new Row(); r.Title = t.Title;
+                r.Sub = t.Category + (t.Measured ? "  ·  " + Fmt.Num(t.Files) + (t.Files == 1 ? " item" : " itens") : "") + (t.Sub != "" ? "  ·  " + t.Sub : "");
+                r.Icon = 3; r.VectorIcon = IconFor(t); r.Tag = t;
                 r.Checkable = true; r.Checked = t.Checked;
-                r.M1 = t.Measured ? Fmt.Num(t.Files) : "…"; r.M1Sub = t.Files == 1 ? "item" : "itens"; r.M1Color = Theme.Muted;
-                r.M2 = t.Category; r.M2Sub = ""; r.M2Color = Theme.Blue;
                 r.SizeText = t.Measured ? Fmt.Size(t.Size) : "…";
-                r.Bar = t.Measured && t.Size > 0 ? Math.Sqrt((double)t.Size / max) : 0;
+                r.Pct = t.Measured && t.Size > 0 ? Math.Min(100.0, 100.0 * t.Size / totalClean) : -1;
+                r.Bar = r.Pct >= 0 ? r.Pct / 100.0 : 0;
                 r.BarColor = Theme.Green;
                 r.Pill = t.IsRecycleBin ? "Permanente" : "Seguro";
                 r.PillColor = t.IsRecycleBin ? Theme.Amber : Theme.Green;
+                r.StripeColor = r.PillColor;
                 r.DetailFn = delegate { return BuildDetail(t); };
                 rows.Add(r);
             }
@@ -461,7 +494,7 @@ namespace WinFolderCleanerApp
         static void DeleteItem(string path, bool isDir, bool isRoot, out long freed, out int locked, Op op)
         {
             freed = 0; locked = 0;
-            if (Protect.Blocks(path)) return;
+            if (string.IsNullOrEmpty(path) || Guard.IsLink(path) || Guard.IsRoot(path) || Protect.Blocks(path)) return;
             if (!isDir)
             {
                 long sz = 0;

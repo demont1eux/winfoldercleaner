@@ -26,6 +26,8 @@ namespace WinFolderCleanerApp
     {
         List<PcSpec> specs = new List<PcSpec>();
         bool loading;
+        int filter;
+        string chipSig = "";
         string fullText = "";
         readonly FlatBtn btnAct, btnSave;
 
@@ -385,11 +387,35 @@ namespace WinFolderCleanerApp
             return list;
         }
 
+        static int SpecIcon(string title)
+        {
+            if (title == "Saúde do PC") return Ico.Gauge;
+            if (title.StartsWith("Processador") || title == "Memória RAM") return Ico.Chip;
+            if (title.StartsWith("Placa de Vídeo")) return Ico.Layers;
+            if (title.StartsWith("Disco")) return Ico.Folder;
+            return Ico.Monitor;
+        }
+
         public void Rebuild()
         {
             Sub.Text = Environment.MachineName + "  ·  " + Environment.UserName + "  ·  " + Math.Max(0, specs.Count - 1) + " componentes" + (specs.Count > 0 ? "  ·  " + specs[0].Pill.ToLowerInvariant() : "");
+            string sig = filter + "|" + specs.Count;
+            if (sig != chipSig)
+            {
+                chipSig = sig;
+                ClearChips();
+                Chip("Tudo", filter == 0, delegate { filter = 0; Rebuild(); });
+                Chip("Hardware", filter == 1, delegate { filter = 1; Rebuild(); });
+                Chip("Discos", filter == 2, delegate { filter = 2; Rebuild(); });
+                Chip("Sistema", filter == 3, delegate { filter = 3; Rebuild(); });
+                DoLayout();
+            }
+
             string q = Search.Text.Trim().ToLowerInvariant();
             IEnumerable<PcSpec> v = specs;
+            if (filter == 1) v = v.Where(s => s.Title.StartsWith("Processador") || s.Title.StartsWith("Placa de Vídeo") || s.Title == "Memória RAM" || s.Title.StartsWith("Placa-mãe"));
+            else if (filter == 2) v = v.Where(s => s.Title.StartsWith("Disco"));
+            else if (filter == 3) v = v.Where(s => s.Title == "Saúde do PC" || s.Title.StartsWith("Sistema"));
             if (q != "") v = v.Where(s => (s.Title + " " + s.Sub + " " + s.Advice).ToLowerInvariant().Contains(q));
             List<Row> rows = new List<Row>();
             foreach (PcSpec sp0 in v)
@@ -397,8 +423,8 @@ namespace WinFolderCleanerApp
                 PcSpec sp = sp0;
                 Row r = new Row
                 {
-                    Title = sp.Title, Sub = sp.Sub, SizeText = sp.SizeText, Bar = sp.Bar, BarColor = sp.PillColor,
-                    Pill = sp.Pill, PillColor = sp.PillColor, Icon = 3, Tag = sp,
+                    Title = sp.Title, Sub = sp.Sub, SizeText = sp.SizeText, Bar = sp.Bar, Pct = sp.Bar > 0 ? sp.Bar * 100.0 : -1, BarColor = sp.PillColor,
+                    Pill = sp.Pill, PillColor = sp.PillColor, StripeColor = sp.PillColor, Icon = 3, VectorIcon = SpecIcon(sp.Title), Tag = sp,
                     DetailFn = delegate
                     {
                         Detail d = new Detail { Title = sp.Title, Pill = sp.Pill, PillColor = sp.PillColor, AdviceHead = "RESUMO", Advice = sp.Advice };
@@ -415,7 +441,7 @@ namespace WinFolderCleanerApp
         void CopyAll()
         {
             if (string.IsNullOrEmpty(fullText)) return;
-            try { Clipboard.SetText(fullText); Info(this, "Relatório do PC copiado para a área de transferência."); } catch { }
+            try { Clipboard.SetText(fullText); Toast("Especificações do PC copiadas"); } catch { }
         }
     }
 }

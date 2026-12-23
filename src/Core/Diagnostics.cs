@@ -184,17 +184,32 @@ namespace WinFolderCleanerApp
             // 5. Drivers
             if (drivers != null && drivers.Count > 0)
             {
+                int errCount = drivers.Count(d => d.Status == "Com problema");
                 int unsignedCount = drivers.Count(d => d.Status == "Sem assinatura");
+                int missingCount = drivers.Count(d => d.Status == "Sem driver");
                 int oldCount = drivers.Count(d => d.Status == "Antigo");
-                if (unsignedCount > 0 || oldCount > 0)
+                int disabledCount = drivers.Count(d => d.Status == "Desativado" || d.Status == "Desconectado");
+                if (errCount > 0 || unsignedCount > 0 || missingCount > 0 || oldCount > 0)
                 {
+                    List<string> parts = new List<string>();
+                    if (errCount > 0) parts.Add(errCount + " com erro");
+                    if (unsignedCount > 0) parts.Add(unsignedCount + " sem assinatura");
+                    if (missingCount > 0) parts.Add(missingCount + " sem driver");
+                    if (oldCount > 0) parts.Add(oldCount + " antigo(s)");
+                    if (disabledCount > 0) parts.Add(disabledCount + " desativado(s)");
+                    bool severe = errCount > 0 || unsignedCount > 0;
+                    string causes = missingCount > 0
+                        ? "• Dispositivos sem driver (código 28, como 'Controlador de barramento SM' ou 'Dispositivo PCI') são identificadores do chipset da placa-mãe sem pacote INF instalado — não indicam falha grave de hardware\n• Dispositivos apenas desativados (código 22) não causam erro"
+                        : "• Drivers de vídeo, rede, áudio ou Bluetooth sem atualização recente ou com falha no Gerenciador de Dispositivos\n• Dispositivos apenas desativados (código 22) são listados separadamente";
                     list.Add(new DiagFinding
                     {
-                        Category = "Drivers", Severity = unsignedCount > 0 ? "Crítico" : "Atenção",
-                        Title = (unsignedCount > 0 ? unsignedCount + " driver(s) sem assinatura · " : "") + oldCount + " driver(s) antigo(s)",
-                        Summary = "Drivers desatualizados ou sem assinatura podem gerar telas azuis, quedas de desempenho ou falhas de áudio/rede.",
-                        Causes = "• Drivers instalados há mais de 2 anos sem atualização\n• Pacotes de terceiros sem assinatura digital",
-                        Solutions = "• Abra Otimização > Drivers para auditar cada dispositivo\n• Verifique Atualizações Opcionais no Windows Update ou site do fabricante",
+                        Category = "Drivers", Severity = severe ? "Crítico" : "Atenção",
+                        Title = string.Join(" · ", parts.ToArray()),
+                        Summary = missingCount > 0 && !severe
+                            ? "Há dispositivo(s) aguardando o pacote de chipset/driver (código 28). O PC continua funcional; clique em 'Auditar Drivers' para ver o guia completo."
+                            : "O WinFolderCleaner apenas audita drivers (não baixa instaladores por segurança). Confira se há atualizações oficiais.",
+                        Causes = causes,
+                        Solutions = "• Abra 'Auditar Drivers' para rodar a revarredura PnP, ver o Hardware ID e abrir o Microsoft Catalog\n• Confira 'Windows Update (drivers)' > Atualizações Opcionais ou instale o Chipset Software oficial (Intel / AMD)",
                         GoTab = 7, ActionLabel = "Auditar Drivers"
                     });
                 }
@@ -203,9 +218,9 @@ namespace WinFolderCleanerApp
                     list.Add(new DiagFinding
                     {
                         Category = "Drivers", Severity = "OK",
-                        Title = "Drivers principais íntegros (" + drivers.Count + " verificados)",
-                        Summary = "Todos os drivers auditados estão assinados e dentro da faixa esperada.",
-                        Causes = "Nenhum conflito detectado.",
+                        Title = "Drivers principais íntegros (" + drivers.Count + " verificados" + (disabledCount > 0 ? " · " + disabledCount + " desativado(s)" : "") + ")",
+                        Summary = "Nenhum erro ativo de dispositivo e todos os drivers críticos assinados e atualizados.",
+                        Causes = disabledCount > 0 ? "Há dispositivo(s) desativado(s) manualmente (código 22), sem falha crítica." : "Nenhum conflito detectado.",
                         Solutions = "Faça backup periódico dos drivers em Otimização > Drivers."
                     });
                 }

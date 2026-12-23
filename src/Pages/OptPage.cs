@@ -18,8 +18,8 @@ namespace WinFolderCleanerApp
     {
         class Info2 { public string Title = "", Sub = "", Value = "", Pill = "", Advice = "", Link = ""; public bool Warn; }
 
-        int mode; bool busy;
-        string cat = "Recomendados";
+        int mode, gamerFilter, dupFilter, driverFilter; bool busy;
+        string cat = "Recomendados", chipSig = "";
         List<DriverItem> drivers = new List<DriverItem>(); string driverNote = ""; bool driversScanned;
         List<Tweak> tweaks = new List<Tweak>();
         readonly Dictionary<string, bool> applied = new Dictionary<string, bool>();
@@ -32,62 +32,42 @@ namespace WinFolderCleanerApp
         DateTime activeSessionStart;
         int sessionSamples; double sessionCpuSum;
         readonly System.Windows.Forms.Timer sessionTimer = new System.Windows.Forms.Timer { Interval = 2000 };
-        List<Info2> netSpeed = new List<Info2>(), netStab = new List<Info2>(), diag = new List<Info2>();
+        List<Info2> netSpeed = new List<Info2>(), netStab = new List<Info2>();
         List<DupGroup> dupGroups = new List<DupGroup>();
         List<OrphanItem> orphanItems = new List<OrphanItem>();
         RepoReport repoRep;
         readonly List<MaintTask> maint = Maintenance.All();
         readonly FlatBtn btnMain, btnSecond, btnOpen, btnThird;
-        readonly FlatBtn[] modeBtns = new FlatBtn[6];
-        readonly Panel modeBar = new Panel();
+        readonly TabStrip modeTabs = new TabStrip();
 
-        public OptPage() : base("Otimização", "Ajustes seguros, modo gamer, rede, manutenção, duplicados e drivers em um só lugar")
+        public OptPage() : base("Otimização", "Ajustes seguros e reversíveis, Modo Gamer, rede, manutenção, duplicados e drivers")
         {
             List.ColTitle = "ITEM"; List.ColM1 = ""; List.ColM2 = ""; List.ColSize = "VALOR"; List.ColPill = "SITUAÇÃO";
 
-            string[] modeNames = { "Ajustes", "Modo Gamer", "Rede", "Manutenção", "Duplicados", "Drivers" };
-            int[] modeIcons = { Ico.Sliders, Ico.Power, Ico.Activity, Ico.Sparkle, Ico.Folder, Ico.Layers };
-            string[] modeTips = {
-                "Ajustes seguros e reversíveis de desempenho, privacidade e interface",
-                "Feche apps pesados em segundo plano antes de jogar",
-                "Teste de velocidade, ping e estabilidade da conexão",
-                "Ferramentas oficiais de manutenção do Windows",
-                "Encontre arquivos duplicados, instaladores órfãos e analise repositórios",
-                "Auditoria de drivers e verificação de integridade (SFC / DISM)"
-            };
-            modeBar.BackColor = Theme.Panel; modeBar.Tag = "panel";
-            modeBar.Paint += delegate(object s, PaintEventArgs pe)
-            {
-                using (Pen p = new Pen(Theme.Border)) pe.Graphics.DrawRectangle(p, 0, 0, modeBar.Width - 1, modeBar.Height - 1);
-            };
-            for (int i = 0; i < modeBtns.Length; i++)
-            {
-                int k = i;
-                FlatBtn b = new FlatBtn(modeNames[i], 3, modeIcons[i]);
-                b.Font = Theme.F(9.0f, FontStyle.Regular);
-                b.Height = Theme.Px(34);
-                b.Tip = modeTips[i];
-                b.Click += delegate { SetMode(k); };
-                modeBtns[i] = b;
-                modeBar.Controls.Add(b);
-            }
-            modeBar.Resize += delegate
-            {
-                int x = Theme.Px(8), y = (modeBar.Height - Theme.Px(34)) / 2, gap = Theme.Px(6);
-                foreach (FlatBtn b in modeBtns)
-                {
-                    int w = Math.Max(Theme.Px(96), b.Measure() + Theme.Px(4));
-                    b.SetBounds(x, y, w, Theme.Px(34));
-                    x += w + gap;
-                }
-            };
-            Extra = modeBar;
-            ExtraH = Theme.Px(50);
+            modeTabs.Items = new string[] { "Ajustes", "Modo Gamer", "Rede", "Manutenção", "Duplicados", "Drivers" };
+            modeTabs.Changed += delegate(int k) { SetMode(k); };
+            Extra = modeTabs;
+            ExtraH = Theme.Sx(34);
+            ExtraAboveChips = true;
 
             btnMain = new FlatBtn("", 4, Ico.Sparkle); btnSecond = new FlatBtn("", 0, Ico.Refresh); btnThird = new FlatBtn("Configurações de rede", 0, Ico.External); btnOpen = new FlatBtn("Abrir configuração", 0, Ico.External);
             btnMain.Click += delegate { Main(); }; btnSecond.Click += delegate { Second(); };
             btnThird.Click += delegate { Third(); };
-            btnOpen.Click += delegate { Info2 i = List.Selected != null ? List.Selected.Tag as Info2 : null; if (i != null && i.Link != "") Open(i.Link); };
+            btnOpen.Click += delegate
+            {
+                if (mode == 5)
+                {
+                    DriverItem d = List.Selected != null ? List.Selected.Tag as DriverItem : null;
+                    if (d != null)
+                    {
+                        string query = !string.IsNullOrEmpty(d.HardwareId) ? d.HardwareId : d.Device;
+                        Open("https://www.catalog.update.microsoft.com/Search.aspx?q=" + Uri.EscapeDataString(query));
+                        return;
+                    }
+                }
+                Info2 i = List.Selected != null ? List.Selected.Tag as Info2 : null;
+                if (i != null && i.Link != "") Open(i.Link);
+            };
             AddBtn(btnMain, true); AddBtn(btnSecond, true); AddBtn(btnThird, true); AddBtn(btnOpen, true);
             List.CheckedChanged += delegate(object s, EventArgs ev)
             {
@@ -104,6 +84,7 @@ namespace WinFolderCleanerApp
 
         protected override void OnSearch() { Rebuild(); }
         protected override void OnSelected() { ShowDetail(); UpdateBtns(); }
+        public override void RefreshTheme() { Rebuild(); base.RefreshTheme(); }
 
         void RefreshApplied() { applied.Clear(); foreach (Tweak t in tweaks) applied[t.Id] = Optimizer.IsApplied(t); }
         bool On(Tweak t) { bool v; return applied.TryGetValue(t.Id, out v) && v; }
@@ -132,6 +113,26 @@ namespace WinFolderCleanerApp
             mode = m;
             if (m == 1) RefreshGameModeData();
             Rebuild();
+            if (m == 5 && !driversScanned && Ctx.IsWindows) ScanDriversQuiet();
+        }
+
+        void ScanDriversQuiet()
+        {
+            if (busy) return;
+            busy = true; UpdateBtns();
+            SetBusy("Auditando drivers e dispositivos em segundo plano...");
+            Work.Run(delegate
+            {
+                string note = "";
+                List<DriverItem> res = null;
+                try { res = DriverAudit.Scan(out note); } catch { res = new List<DriverItem>(); }
+                Work.Post(this, delegate
+                {
+                    busy = false; SetBusy(null);
+                    if (res != null) { drivers = res; driverNote = note; driversScanned = true; }
+                    if (mode == 5) Rebuild(); else UpdateBtns();
+                });
+            });
         }
 
         void RefreshGameModeData()
@@ -172,9 +173,14 @@ namespace WinFolderCleanerApp
             return Ico.Sparkle;
         }
 
-        void Rebuild()
+        void BuildModeChips()
         {
-            for (int i = 0; i < modeBtns.Length; i++) { modeBtns[i].Active = (mode == i); modeBtns[i].Invalidate(); }
+            string sig = mode + "|" + cat + "|" + gamerFilter + "|" + dupFilter + "|" + driverFilter + "|" +
+                detectedGames.Count + "," + apps.Count + "," + gameProfiles.Count + "," + gameSessions.Count + "|" +
+                dupGroups.Count + "," + orphanItems.Count + "," + (repoRep != null && repoRep.Ok ? 1 : 0) + "|" +
+                drivers.Count + "," + driversScanned;
+            if (sig == chipSig) return;
+            chipSig = sig;
             ClearChips();
             if (mode == 0)
             {
@@ -183,14 +189,53 @@ namespace WinFolderCleanerApp
                 foreach (string c in new[] { "Desempenho", "Privacidade", "Interface", "Restauração" }) if (tweaks.Any(t => t.Category == c)) cats.Add(c);
                 foreach (string c in cats) { string cc = c; Chip(c, cat == cc, delegate { cat = cc; Rebuild(); }); }
             }
+            else if (mode == 1)
+            {
+                ChipLabel("Exibir:");
+                Chip("Tudo", gamerFilter == 0, delegate { gamerFilter = 0; Rebuild(); });
+                Chip("Apps em 2º plano (" + apps.Count + ")", gamerFilter == 1, delegate { gamerFilter = 1; Rebuild(); });
+                Chip("Jogos (" + detectedGames.Count + ")", gamerFilter == 2, delegate { gamerFilter = 2; Rebuild(); });
+                Chip("Perfis (" + gameProfiles.Count + ")", gamerFilter == 3, delegate { gamerFilter = 3; Rebuild(); });
+                Chip("Sessões (" + Math.Min(10, gameSessions.Count) + ")", gamerFilter == 4, delegate { gamerFilter = 4; Rebuild(); });
+            }
+            else if (mode == 4)
+            {
+                ChipLabel("Ferramenta:");
+                Chip("Tudo", dupFilter == 0, delegate { dupFilter = 0; Rebuild(); });
+                Chip("Duplicados (" + dupGroups.Sum(g => Math.Max(0, g.Files.Count - 1)) + ")", dupFilter == 1, delegate { dupFilter = 1; Rebuild(); });
+                Chip("Órfãos (" + orphanItems.Count + ")", dupFilter == 2, delegate { dupFilter = 2; Rebuild(); });
+                Chip("GitHub", dupFilter == 3, delegate { dupFilter = 3; Rebuild(); });
+            }
+            else if (mode == 5 && driversScanned)
+            {
+                int attn = drivers.Count(d => d.Status != "OK");
+                ChipLabel("Filtrar:");
+                Chip("Tudo (" + drivers.Count + ")", driverFilter == 0, delegate { driverFilter = 0; Rebuild(); });
+                Chip("Com atenção (" + attn + ")", driverFilter == 1, delegate { driverFilter = 1; Rebuild(); });
+                Chip("Integridade", driverFilter == 2, delegate { driverFilter = 2; Rebuild(); });
+            }
+            else
+            {
+                ChipLabel(mode == 2 ? "Diagnóstico de rede em tempo real (somente leitura)" : "Ferramentas oficiais do Windows com progresso na tela");
+            }
+        }
+
+        void Rebuild()
+        {
+            if (modeTabs.Active != mode) { modeTabs.Active = mode; modeTabs.Invalidate(); }
+            BuildModeChips();
             DoLayout();
             string q = Search.Text.Trim().ToLowerInvariant();
             List<Row> rows = new List<Row>();
             if (mode == 0)
             {
                 WinInfo wi = WinInfo.Current();
-                Sub.Text = wi.Display + (wi.LooksModified ? "  ·  sistema modificado (" + string.Join(", ", wi.ModHints.ToArray()) + ")" : "") + "  ·  ajustes seguros e reversíveis";
-                List.EmptyText = cat == "Recomendados" ? "Os ajustes recomendados já estão aplicados." : "Nenhum ajuste nesta categoria.";
+                int recAvail = tweaks.Count(t => t.Recommended && !On(t) && t.BlockedReason() == null);
+                Sub.Text = wi.Display + (wi.LooksModified ? "  ·  sistema modificado (" + string.Join(", ", wi.ModHints.ToArray()) + ")" : "") +
+                    "  ·  " + (recAvail > 0 ? recAvail + " recomendados disponíveis" : "todos os recomendados aplicados") + "  ·  100% reversível";
+                List.EmptyText = cat == "Recomendados"
+                    ? "Os ajustes recomendados já estão aplicados\nUse os filtros acima para explorar ajustes opcionais ou restaurar recursos."
+                    : "Nenhum ajuste nesta categoria.";
                 foreach (Tweak x in tweaks)
                 {
                     Tweak t = x; bool on = On(t); string blocked = t.BlockedReason();
@@ -199,14 +244,14 @@ namespace WinFolderCleanerApp
                     Row r = new Row { Title = t.Title, Sub = t.Category + "  ·  " + t.Sub, Tag = t, Icon = 3, VectorIcon = TweakIcon(t.Category), Checkable = !on && blocked == null, Checked = !on && blocked == null && marked.Contains(t.Id) };
                     r.Pill = blocked != null ? "Bloqueado" : (on ? "Já aplicado" : (t.Recommended ? "Recomendado" : (t.IsRestore ? "Restaurar" : "Opcional")));
                     r.PillColor = blocked != null ? Theme.Amber : (on ? Theme.Green : (t.Recommended ? Theme.Blue : Theme.Muted));
+                    r.StripeColor = r.PillColor;
                     r.DetailFn = delegate
                     {
-                        Detail d = D(t.Title, t.Changes);
-                        d.Pill = r.Pill; d.PillColor = r.PillColor;
-                        d.Advice = (blocked != null ? "BLOQUEADO: " + blocked + "\n\n" : "") + "O que muda: " + t.Changes +
-                            (t.Benefits != "" ? "\n\nO que você ganha: " + t.Benefits : "") +
-                            (t.Risks != "" ? "\n\nRisco: " + t.Risks : "") +
-                            (t.UndoNote != "" ? "\n\nComo desfazer: " + t.UndoNote : "");
+                        Detail d = new Detail { Title = t.Title, Pill = r.Pill, PillColor = r.PillColor, AdviceHead = "O QUE MUDA", Advice = t.Changes };
+                        if (blocked != null) d.Add("POR QUE ESTÁ BLOQUEADO", blocked);
+                        d.Add("O QUE VOCÊ GANHA", t.Benefits);
+                        d.Add("RISCO / OBSERVAÇÃO", t.Risks);
+                        d.Add("COMO DESFAZER", t.UndoNote);
                         return d;
                     };
                     rows.Add(r);
@@ -218,15 +263,16 @@ namespace WinFolderCleanerApp
                 Sub.Text = "Modo Gamer · RAM: " + hw.RamUsagePct + "% (" + Fmt.Size(hw.RamUsedBytes) + ") · CPU: " + hw.CpuUsagePct + "%" +
                     (hw.CpuTempC.HasValue ? " · Temp: " + hw.CpuTempC.Value + " °C" : "") +
                     (activeSession != null ? " · Gravando sessão: " + activeSession.GameName + " (" + activeSession.DurationSec + "s)" : " · Jogos detectados: " + detectedGames.Count);
-                List.EmptyText = "Nenhum jogo ou app opcional detectado agora. Clique em 'Detectar jogos / atualizar'.";
+                List.EmptyText = "Nenhum jogo ou app em 2º plano detectado\nAbra um jogo ou clique em 'Detectar jogos / atualizar' abaixo.";
 
+                if (gamerFilter == 0 || gamerFilter == 2)
                 foreach (GameMode.DetectedGame g in detectedGames)
                 {
                     GameMode.DetectedGame dg = g;
                     rows.Add(new Row
                     {
-                        Title = "[Jogo detectado] " + dg.Name,
-                        Sub = dg.Exe + ".exe  ·  " + (dg.HasProfile ? "Perfil salvo" : "Sem perfil ainda"),
+                        Title = dg.Name,
+                        Sub = "Jogo detectado  ·  " + dg.Exe + ".exe  ·  " + (dg.HasProfile ? "Perfil salvo" : "Sem perfil ainda"),
                         Tag = dg,
                         Icon = 3,
                         IconPath = dg.Path,
@@ -234,98 +280,144 @@ namespace WinFolderCleanerApp
                         Pill = dg.HasProfile ? "Perfil OK" : "Em execução",
                         PillColor = dg.HasProfile ? Theme.Green : Theme.Accent,
                         StripeColor = Theme.Accent,
-                        DetailFn = delegate { return D(dg.Name, "Executável: " + dg.Exe + ".exe\nVRAM em uso: " + Fmt.Size(dg.VramBytes) + "\n\nUse os botões abaixo para salvar um perfil individual ou iniciar o monitoramento de sessão."); }
+                        DetailFn = delegate
+                        {
+                            Detail d = new Detail { Title = dg.Name, Pill = "Jogo em execução", PillColor = Theme.Accent, AdviceHead = "O QUE VOCÊ PODE FAZER", Advice = "Salve um perfil para este jogo ou inicie uma sessão monitorada para registrar uso médio de CPU, temperaturas e pico de RAM/VRAM." };
+                            d.Add("EXECUTÁVEL", dg.Exe + ".exe");
+                            d.Add("VRAM EM USO", Fmt.Size(dg.VramBytes));
+                            return d;
+                        }
                     });
                 }
 
+                if (gamerFilter == 0 || gamerFilter == 1)
+                foreach (RunningApp x in apps)
+                {
+                    RunningApp a = x;
+                    Row r = new Row { Title = a.Info.Title, Sub = "Em 2º plano  ·  " + a.Info.Note, Tag = a, Icon = 3, IconPath = a.Path, Checkable = true, Checked = a.Checked, SizeText = Fmt.Size(a.Mem), Pill = "Pode fechar", PillColor = Theme.Blue, StripeColor = Theme.Blue };
+                    r.DetailFn = delegate
+                    {
+                        Detail d = D(a.Info.Title, a.Info.Note + (a.Info.Force ? "\n\nÉ encerrado se não fechar sozinho." : "\n\nSó recebe o pedido para fechar. Se continuar aberto, feche você mesmo."));
+                        d.Pill = "App em 2º plano"; d.PillColor = Theme.Blue;
+                        d.Add("REVERSIBILIDADE", "Depois de jogar, clique em 'Reabrir fechados' para iniciar estes apps novamente.");
+                        return d;
+                    };
+                    rows.Add(r);
+                }
+
+                if (gamerFilter == 0 || gamerFilter == 3)
                 foreach (GameMode.GameProfile gp in gameProfiles)
                 {
                     GameMode.GameProfile p = gp;
                     rows.Add(new Row
                     {
-                        Title = "[Perfil] " + p.Name,
-                        Sub = p.Exe + ".exe · HUD: " + p.HudPreset + (p.CloseBgApps ? " · Fecha apps" : "") + (p.HighPerfPower ? " · Alto desempenho" : ""),
+                        Title = p.Name,
+                        Sub = "Perfil salvo  ·  " + p.Exe + ".exe · HUD: " + p.HudPreset + (p.CloseBgApps ? " · Fecha apps" : "") + (p.HighPerfPower ? " · Alto desempenho" : ""),
                         Tag = p,
                         Icon = 3,
                         VectorIcon = Ico.Power,
                         SizeText = p.TargetFps > 0 ? p.TargetFps + " FPS" : "Livre",
                         Pill = "Perfil",
                         PillColor = Theme.Purple,
-                        DetailFn = delegate { return D("Perfil: " + p.Name, "Exe: " + p.Exe + ".exe\nPreset HUD: " + p.HudPreset + "\nFechar apps em segundo plano: " + (p.CloseBgApps ? "Sim" : "Não") + "\nPlano Alto Desempenho: " + (p.HighPerfPower ? "Sim" : "Não")); }
+                        StripeColor = Theme.Purple,
+                        DetailFn = delegate
+                        {
+                            Detail d = new Detail { Title = "Perfil: " + p.Name, Pill = "Perfil salvo", PillColor = Theme.Purple, AdviceHead = "CONFIGURAÇÃO DO PERFIL", Advice = "Aplica automaticamente as preferências definidas ao iniciar uma sessão para este jogo." };
+                            d.Add("EXECUTÁVEL", p.Exe + ".exe");
+                            d.Add("PRESET HUD", p.HudPreset);
+                            d.Add("AÇÕES", "Fechar apps em segundo plano: " + (p.CloseBgApps ? "Sim" : "Não") + "\nPlano Alto Desempenho: " + (p.HighPerfPower ? "Sim" : "Não"));
+                            return d;
+                        }
                     });
                 }
 
-                foreach (RunningApp x in apps)
-                {
-                    RunningApp a = x;
-                    Row r = new Row { Title = a.Info.Title, Sub = a.Info.Note, Tag = a, Icon = 3, IconPath = a.Path, Checkable = true, Checked = a.Checked, SizeText = Fmt.Size(a.Mem), Pill = "Aberto", PillColor = Theme.Blue, StripeColor = Theme.Blue };
-                    r.DetailFn = delegate { return D(a.Info.Title, a.Info.Note + (a.Info.Force ? "\n\nÉ encerrado se não fechar sozinho." : "\n\nSó recebe o pedido para fechar. Se continuar aberto, feche você mesmo.")); };
-                    rows.Add(r);
-                }
-
+                if (gamerFilter == 0 || gamerFilter == 4)
                 foreach (GameMode.GameSession gs in gameSessions.Take(10))
                 {
                     GameMode.GameSession s = gs;
                     rows.Add(new Row
                     {
-                        Title = "[Sessão] " + s.GameName,
-                        Sub = s.StartedAt + " · Duração: " + s.DurationSec + "s · CPU média: " + s.AvgCpuPct + "%",
+                        Title = s.GameName,
+                        Sub = "Sessão " + s.StartedAt + " · " + s.DurationSec + "s · CPU média: " + s.AvgCpuPct + "%",
                         Tag = s,
                         Icon = 3,
                         VectorIcon = Ico.History,
                         SizeText = s.PeakGpuTempC > 0 ? s.PeakGpuTempC.ToString("0") + " °C" : s.PeakRamPct + "% RAM",
-                        Pill = "Registrada",
+                        Pill = "Sessão",
                         PillColor = Theme.Green,
+                        StripeColor = Theme.Green,
                         DetailFn = delegate
                         {
-                            return D("Sessão: " + s.GameName,
-                                "Início: " + s.StartedAt + "\nDuração: " + s.DurationSec + " s\nCPU média: " + s.AvgCpuPct + "%\n" +
-                                "Pico Temp CPU: " + (s.PeakCpuTempC > 0 ? s.PeakCpuTempC + " °C" : "N/D") + "\n" +
-                                "Pico Temp GPU: " + (s.PeakGpuTempC > 0 ? s.PeakGpuTempC + " °C" : "N/D") + "\n" +
-                                "Pico RAM: " + s.PeakRamPct + "%\nPico VRAM: " + Fmt.Size(s.PeakVramBytes));
+                            Detail d = new Detail { Title = "Sessão: " + s.GameName, Pill = "Registrada", PillColor = Theme.Green, AdviceHead = "RESUMO DA SESSÃO", Advice = "Telemetria gravada durante a partida para comparar desempenho e temperaturas." };
+                            d.Add("DURAÇÃO E CPU", "Início: " + s.StartedAt + "\nDuração: " + s.DurationSec + " s\nCPU média: " + s.AvgCpuPct + "%");
+                            d.Add("PICOS MEDIDOS", "Temp CPU: " + (s.PeakCpuTempC > 0 ? s.PeakCpuTempC + " °C" : "N/D") + "\nTemp GPU: " + (s.PeakGpuTempC > 0 ? s.PeakGpuTempC + " °C" : "N/D") + "\nRAM: " + s.PeakRamPct + "%\nVRAM: " + Fmt.Size(s.PeakVramBytes));
+                            return d;
                         }
                     });
                 }
             }
             else if (mode == 3)
             {
-                Sub.Text = "Ferramentas oficiais do Windows com andamento na tela. Nenhuma apaga arquivos pessoais.";
-                List.EmptyText = "Nada aqui.";
+                Sub.Text = "Ferramentas oficiais do Windows com andamento na tela. Nenhuma apaga seus arquivos pessoais.";
+                List.EmptyText = "Nenhuma ferramenta encontrada.";
                 List.ColSize = "DURAÇÃO"; List.ColPill = "PERMISSÃO";
                 foreach (MaintTask x in maint)
                 {
                     MaintTask t = x;
-                    if (t.Id == "sfc" || t.Id == "dism" || t.Id == "sfc_verify" || t.Id == "dism_check" || t.Id == "chkdsk_scan" || t.Id == "driver_backup") continue;   // ficam em "Drivers & Integridade"
+                    if (t.Id == "sfc" || t.Id == "dism" || t.Id == "sfc_verify" || t.Id == "dism_check" || t.Id == "chkdsk_scan" || t.Id == "driver_backup") continue;   // ficam em "Drivers"
                     Row r = new Row { Title = t.Title, Sub = t.Sub, Tag = t, Icon = 3, VectorIcon = t.Admin ? Ico.Shield : Ico.Sliders, SizeText = t.Time, Pill = t.Admin ? "Pede admin" : "Sem admin", PillColor = t.Admin ? Theme.Amber : Theme.Green, StripeColor = t.Admin ? Theme.Amber : Theme.Green };
-                    r.DetailFn = delegate { return D(t.Title, t.Advice + (t.Admin ? "\n\nO Windows vai mostrar o aviso de permissão de administrador. Se você negar, nada é feito." : "")); };
+                    r.DetailFn = delegate
+                    {
+                        Detail d = D(t.Title, t.Advice);
+                        d.Pill = t.Admin ? "Pede administrador" : "Sem administrador";
+                        d.PillColor = t.Admin ? Theme.Amber : Theme.Green;
+                        d.Add("DURAÇÃO ESTIMADA", t.Time);
+                        d.Add("SEGURANÇA", t.Admin ? "O Windows pedirá confirmação de administrador (UAC). Se você recusar, nada é alterado." : "Executa com segurança para o usuário atual, sem apagar arquivos pessoais.");
+                        return d;
+                    };
                     rows.Add(r);
                 }
             }
             else if (mode == 5)
             {
-                Sub.Text = driversScanned ? drivers.Count + " drivers lidos  ·  " + drivers.Count(d => d.Status != "OK") + " merecem atenção. Nada é instalado ou removido por aqui." : "Verificações de integridade do Windows e auditoria de drivers (somente leitura). Clique em \"Analisar drivers\".";
-                List.EmptyText = "Nada aqui.";
+                Sub.Text = driversScanned ? drivers.Count + " drivers lidos  ·  " + drivers.Count(d => d.Status != "OK") + " merecem atenção. Nada é instalado ou removido aqui." : "Verificações de integridade do Windows e auditoria de drivers (somente leitura). Clique em \"Analisar drivers\".";
+                List.EmptyText = "Nenhum driver neste filtro\nClique em 'Analisar drivers' para verificar todos os dispositivos.";
                 List.ColSize = "VERSÃO"; List.ColPill = "SITUAÇÃO";
+                if (driverFilter == 0 || driverFilter == 2)
                 foreach (MaintTask x in maint)
                 {
                     MaintTask t = x;
                     if (t.Id != "sfc_verify" && t.Id != "dism_check" && t.Id != "chkdsk_scan" && t.Id != "driver_backup" && t.Id != "sfc" && t.Id != "dism") continue;
-                    Row r = new Row { Title = t.Title, Sub = "Integridade  ·  " + t.Sub, Tag = t, Icon = 3, VectorIcon = Ico.Shield, SizeText = t.Time, Pill = "Executar", PillColor = Theme.Blue };
+                    Row r = new Row { Title = t.Title, Sub = "Integridade  ·  " + t.Sub, Tag = t, Icon = 3, VectorIcon = Ico.Shield, SizeText = t.Time, Pill = "Executar", PillColor = Theme.Blue, StripeColor = Theme.Blue };
                     r.DetailFn = delegate { return D(t.Title, t.Advice + "\n\nO Windows vai mostrar o aviso de permissão de administrador. Se você negar, nada é feito."); };
                     rows.Add(r);
                 }
+                if (driverFilter != 2)
                 foreach (DriverItem x in drivers)
                 {
                     DriverItem d = x;
-                    Row r = new Row { Title = d.Device, Sub = d.Class + "  ·  " + d.Maker + (d.Date != DateTime.MinValue ? "  ·  " + d.Date.ToString("dd/MM/yyyy") : ""), Tag = d, Icon = 3, VectorIcon = Ico.Layers, SizeText = d.Version, Pill = d.Status };
-                    r.PillColor = d.Status == "OK" ? Theme.Green : (d.Status == "Antigo" ? Theme.Amber : Theme.Red);
+                    if (driverFilter == 1 && (d.Status == "OK" || d.Status == "Desativado" || d.Status == "Desconectado")) continue;
+                    string sub = (d.Class != "" ? d.Class : "Sistema") + (d.Maker != "" ? "  ·  " + d.Maker : "") + (d.Date != DateTime.MinValue ? "  ·  " + d.Date.ToString("dd/MM/yyyy") : "") + (d.HardwareId != "" ? "  ·  " + d.HardwareId : "");
+                    Row r = new Row { Title = d.Device, Sub = sub, Tag = d, Icon = 3, VectorIcon = Ico.Layers, SizeText = d.Version != "" ? d.Version : (d.ErrorCode != 0 ? "Cód. " + d.ErrorCode : "—"), Pill = d.Status };
+                    r.PillColor = d.Status == "OK" ? Theme.Green : ((d.Status == "Antigo" || d.Status == "Sem driver") ? Theme.Amber : ((d.Status == "Desativado" || d.Status == "Desconectado") ? Theme.Muted : Theme.Red));
+                    r.StripeColor = r.PillColor;
                     r.DetailFn = delegate
                     {
-                        string adv = d.Problem != "" ? d.Problem + "\n\n" : "";
-                        if (d.Status == "Antigo") adv += "Driver de " + (d.AgeDays / 365) + " ano(s). Procure atualização no Windows Update (atualizações opcionais) ou no site do fabricante (NVIDIA, AMD, Intel, placa-mãe). Faça o backup dos drivers antes.\n\n";
-                        if (d.Status == "Sem assinatura") adv += "Driver sem assinatura digital válida. Se você não o instalou de propósito, desconfie: reinstale pelo fabricante.\n\n";
-                        if (d.Status == "OK") adv += "Sem problemas detectados.\n\n";
-                        return D(d.Device, adv + "Classe: " + d.Class + "\nFabricante: " + d.Maker + "\nVersão: " + d.Version + "\nData: " + (d.Date == DateTime.MinValue ? "—" : d.Date.ToString("dd/MM/yyyy")));
+                        string adv = d.Problem != "" ? d.Problem + "\n" : "";
+                        if (!string.IsNullOrEmpty(d.Hint)) adv += d.Hint + "\n";
+                        if (d.Status == "Antigo") adv += "\nDriver de " + (d.AgeDays / 365) + " ano(s). Procure atualização no Windows Update (atualizações opcionais) ou no site do fabricante (NVIDIA, AMD, Intel, placa-mãe).";
+                        else if (d.Status == "Sem assinatura") adv += "\nDriver sem assinatura digital válida. Se você não o instalou de propósito, reinstale pelo site oficial do fabricante.";
+                        else if (d.Status == "OK") adv += "Driver funcionando normalmente, sem problemas detectados.";
+                        Detail dt = new Detail { Title = d.Device, Pill = d.Status, PillColor = r.PillColor, AdviceHead = "O QUE É E DIAGNÓSTICO", Advice = adv.Trim() };
+                        if (!string.IsNullOrEmpty(d.FixSteps)) dt.Add("COMO CORRIGIR PASSO A PASSO", d.FixSteps);
+                        dt.Add("DETALHES DO DRIVER",
+                            "Classe: " + (d.Class != "" ? d.Class : "—") +
+                            "\nFabricante: " + (d.Maker != "" ? d.Maker : "—") +
+                            "\nVersão: " + (d.Version != "" ? d.Version : "Sem driver instalado") +
+                            "\nData: " + (d.Date == DateTime.MinValue ? "—" : d.Date.ToString("dd/MM/yyyy")) +
+                            (d.HardwareId != "" ? "\nHardware ID: " + d.HardwareId : "") +
+                            (d.ErrorCode != 0 ? "\nCódigo do Windows: " + d.ErrorCode : ""));
+                        return dt;
                     };
                     rows.Add(r);
                 }
@@ -333,8 +425,9 @@ namespace WinFolderCleanerApp
             }
             else if (mode == 4)
             {
-                Sub.Text = "Duplicados (SHA-256), instaladores órfãos e Analisador de Projetos GitHub.";
-                List.EmptyText = "Escolha uma ação nos botões à direita (Duplicados, Órfãos ou Analisar GitHub).";
+                Sub.Text = "Encontre arquivos duplicados (SHA-256), instaladores esquecidos ou analise um projeto do GitHub.";
+                List.EmptyText = "Escolha uma ferramenta nos botões à direita\n• Buscar duplicados: acha cópias idênticas e sugere manter a mais antiga.\n• Buscar instaladores/órfãos: limpa .exe/.msi antigos em Downloads.\n• Analisar repositório GitHub: avalia compatibilidade e gera regras.";
+                if (dupFilter == 0 || dupFilter == 1)
                 foreach (DupGroup g in dupGroups)
                 {
                     bool first = true;
@@ -353,11 +446,12 @@ namespace WinFolderCleanerApp
                             Checkable = !keep,
                             Checked = !keep && markedDup.Contains(item.Path),
                             Tag = item,
-                            Icon = 3,
-                            DetailFn = delegate { return D(Path.GetFileName(item.Path), "Caminho: " + item.Path + "\nTamanho: " + Fmt.Size(item.Size) + "\nSHA-256: " + g.Hash + "\n\n" + (keep ? "Sugestão: manter este arquivo original." : "Cópia idêntica encontrada. Marque para mover para a Lixeira.")); }
+                            Icon = 1, IconPath = item.Path,
+                            DetailFn = delegate { Detail d = D(Path.GetFileName(item.Path), keep ? "Sugestão: manter este arquivo original (cópia mais antiga)." : "Cópia idêntica encontrada. Marque para mover para a Lixeira."); d.Path = item.Path; d.Add("TAMANHO E HASH", Fmt.Size(item.Size) + "\nSHA-256: " + g.Hash); return d; }
                         });
                     }
                 }
+                if (dupFilter == 0 || dupFilter == 2)
                 foreach (OrphanItem oi in orphanItems)
                 {
                     OrphanItem item = oi;
@@ -372,27 +466,27 @@ namespace WinFolderCleanerApp
                         Checkable = true,
                         Checked = markedDup.Contains(item.Path),
                         Tag = item,
-                        Icon = 3,
-                        DetailFn = delegate { return D(item.Name, item.Note + "\n\nCaminho: " + item.Path); }
+                        Icon = 1, IconPath = item.Path,
+                        DetailFn = delegate { Detail d = D(item.Name, item.Note); d.Path = item.Path; return d; }
                     });
                 }
-                if (repoRep != null && repoRep.Ok)
+                if ((dupFilter == 0 || dupFilter == 3) && repoRep != null && repoRep.Ok)
                 {
-                    rows.Add(new Row { Title = "[GitHub] " + repoRep.FullName, Sub = repoRep.Purpose, SizeText = repoRep.Stars + " ★", Pill = repoRep.Language == "" ? "Repo" : repoRep.Language, PillColor = Theme.Blue, StripeColor = Theme.Accent, Icon = 3, DetailFn = delegate { return D(repoRep.FullName, repoRep.Purpose + "\n\nREADME:\n" + repoRep.ReadmeExcerpt); } });
-                    rows.Add(new Row { Title = "[GitHub] Atividade e Licença", Sub = repoRep.ActivityStatus, SizeText = repoRep.License, Pill = "Ativo", PillColor = Theme.Green, Icon = 3, DetailFn = delegate { return D("Atividade", repoRep.ActivityStatus + "\nLicença: " + repoRep.License + "\nURL: " + repoRep.HtmlUrl); } });
-                    rows.Add(new Row { Title = "[GitHub] Compatibilidade Windows", Sub = repoRep.Compatibility, SizeText = repoRep.Dependencies.Count + " deps", Pill = "Compatível", PillColor = Theme.Green, Icon = 3, DetailFn = delegate { return D("Dependências e Compatibilidade", repoRep.Compatibility + "\n\nDependências detectadas:\n• " + string.Join("\n• ", repoRep.Dependencies.ToArray())); } });
-                    rows.Add(new Row { Title = "[GitHub] Sugestão de regra para o KB", Sub = "Pasta: " + repoRep.SuggestedKey + " · Tipo: " + repoRep.SuggestedKind, SizeText = "KB", Pill = "Regra", PillColor = Theme.Purple, Tag = "add_kb", Icon = 3, DetailFn = delegate { return D("Regra sugerida para KB", "Chave: " + repoRep.SuggestedKey + "\nApp: " + repoRep.SuggestedApp + "\nTipo: " + repoRep.SuggestedKind + "\nDescrição: " + repoRep.SuggestedDesc + "\n\nClique em 'Analisar / Adicionar ao KB' para salvar esta regra."); } });
+                    rows.Add(new Row { Title = repoRep.FullName, Sub = "GitHub · " + repoRep.Purpose, SizeText = repoRep.Stars + " ★", Pill = repoRep.Language == "" ? "Repo" : repoRep.Language, PillColor = Theme.Blue, StripeColor = Theme.Accent, Icon = 3, VectorIcon = Ico.External, DetailFn = delegate { return D(repoRep.FullName, repoRep.Purpose + "\n\nREADME:\n" + repoRep.ReadmeExcerpt); } });
+                    rows.Add(new Row { Title = "Atividade e Licença", Sub = repoRep.ActivityStatus, SizeText = repoRep.License, Pill = "Ativo", PillColor = Theme.Green, Icon = 3, VectorIcon = Ico.Check, DetailFn = delegate { return D("Atividade", repoRep.ActivityStatus + "\nLicença: " + repoRep.License + "\nURL: " + repoRep.HtmlUrl); } });
+                    rows.Add(new Row { Title = "Compatibilidade Windows", Sub = repoRep.Compatibility, SizeText = repoRep.Dependencies.Count + " deps", Pill = "Compatível", PillColor = Theme.Green, Icon = 3, VectorIcon = Ico.Shield, DetailFn = delegate { return D("Dependências e Compatibilidade", repoRep.Compatibility + "\n\nDependências detectadas:\n• " + string.Join("\n• ", repoRep.Dependencies.ToArray())); } });
+                    rows.Add(new Row { Title = "Sugestão de regra para o KB", Sub = "Pasta: " + repoRep.SuggestedKey + " · Tipo: " + repoRep.SuggestedKind, SizeText = "KB", Pill = "Regra", PillColor = Theme.Purple, Tag = "add_kb", Icon = 3, VectorIcon = Ico.Plus, DetailFn = delegate { return D("Regra sugerida para KB", "Chave: " + repoRep.SuggestedKey + "\nApp: " + repoRep.SuggestedApp + "\nTipo: " + repoRep.SuggestedKind + "\nDescrição: " + repoRep.SuggestedDesc + "\n\nClique em 'Adicionar regra ao KB' para salvar esta regra."); } });
                 }
             }
             else
             {
-                Sub.Text = "Mede a velocidade e a estabilidade da sua conexão. Nada é alterado no PC.";
-                List.EmptyText = "Clique em \"Teste de velocidade\" para medir download, upload e latência.";
+                Sub.Text = "Mede a velocidade real e a estabilidade da sua conexão. Nada é alterado no PC.";
+                List.EmptyText = "Pronto para testar sua conexão\nClique em 'Teste de velocidade' para medir download, upload, latência e bufferbloat.";
                 foreach (Info2 x in netSpeed.Concat(netStab))
                 {
                     Info2 i = x;
-                    Row r = new Row { Title = i.Title, Sub = i.Sub, Tag = i, Icon = 3, VectorIcon = Ico.Activity, SizeText = i.Value, Pill = i.Pill, PillColor = i.Warn ? Theme.Amber : Theme.Green };
-                    r.DetailFn = delegate { return D(i.Title, i.Advice); };
+                    Row r = new Row { Title = i.Title, Sub = i.Sub, Tag = i, Icon = 3, VectorIcon = Ico.Activity, SizeText = i.Value, Pill = i.Pill, PillColor = i.Warn ? Theme.Amber : Theme.Green, StripeColor = i.Warn ? Theme.Amber : Theme.Green };
+                    r.DetailFn = delegate { Detail d = D(i.Title, i.Advice); d.Pill = i.Pill; d.PillColor = i.Warn ? Theme.Amber : Theme.Green; return d; };
                     rows.Add(r);
                 }
             }
@@ -447,7 +541,9 @@ namespace WinFolderCleanerApp
             else if (mode == 5)
             {
                 bool selM = List.Selected != null && List.Selected.Tag is MaintTask;
-                btnMain.Text = selM ? "Executar verificação" : "Analisar drivers"; btnMain.BtnIcon = selM ? Ico.Shield : Ico.Layers; btnMain.Style = 1; btnMain.Enabled = !busy;
+                DriverItem sd = List.Selected != null ? List.Selected.Tag as DriverItem : null;
+                btnMain.Text = selM ? "Executar verificação" : (sd != null && sd.ErrorCode == 28 ? "Buscar via Windows PnP" : "Analisar drivers");
+                btnMain.BtnIcon = selM ? Ico.Shield : Ico.Layers; btnMain.Style = 1; btnMain.Enabled = !busy;
                 btnSecond.Text = "Windows Update (drivers)"; btnSecond.BtnIcon = Ico.External; btnSecond.Enabled = true;
                 btnThird.Text = "Gerenciador de dispositivos"; btnThird.BtnIcon = Ico.Sliders; btnThird.Visible = true; btnThird.Enabled = true;
             }
@@ -462,7 +558,9 @@ namespace WinFolderCleanerApp
                 btnThird.BtnIcon = Ico.External; btnThird.Visible = true; btnThird.Enabled = !busy;
             }
             Info2 sel = List.Selected != null ? List.Selected.Tag as Info2 : null;
-            btnOpen.Visible = sel != null && sel.Link != "";
+            DriverItem selDrv = mode == 5 ? (List.Selected != null ? List.Selected.Tag as DriverItem : null) : null;
+            btnOpen.Text = selDrv != null ? "Pesquisar driver (Catalog)" : "Abrir configuração";
+            btnOpen.Visible = (sel != null && sel.Link != "") || (selDrv != null && selDrv.Status != "OK");
             DoLayout();
         }
 
@@ -471,11 +569,12 @@ namespace WinFolderCleanerApp
             if (mode == 0)
             {
                 List<Tweak> todo = tweaks.Where(t => marked.Contains(t.Id)).ToList();
-                if (MessageBox.Show(this, "Aplicar estes ajustes?\n\n•  " + string.Join("\n•  ", todo.Select(t => t.Title).ToArray()) + "\n\nTodos podem ser desfeitos pelo botão Desfazer. Para uma segurança extra, crie um ponto de restauração em Manutenção.", "Otimização", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                if (!Confirm(this, "Aplicar estes ajustes?\n\n•  " + string.Join("\n•  ", todo.Select(t => t.Title).ToArray()) + "\n\nTodos podem ser desfeitos pelo botão Desfazer. Para uma segurança extra, crie um ponto de restauração em Manutenção.", "Aplicar otimizações", false, "Aplicar agora", "Cancelar")) return;
                 List<string> fail = new List<string>();
                 foreach (Tweak t in todo) { string err = Optimizer.Apply(t); if (err != null) fail.Add(t.Title + ": " + err); }
                 marked.Clear(); RefreshApplied(); Rebuild();
-                Info(this, fail.Count == 0 ? "Ajustes aplicados. Alguns só valem depois de reiniciar o PC." : "Não aplicados:\n\n" + string.Join("\n", fail.ToArray()));
+                if (fail.Count == 0) Toast(todo.Count + " ajuste(s) aplicado(s) com sucesso");
+                else Info(this, "Não aplicados:\n\n" + string.Join("\n", fail.ToArray()));
             }
             else if (mode == 1)
             {
@@ -504,7 +603,7 @@ namespace WinFolderCleanerApp
                     return;
                 }
                 List<RunningApp> todo = apps.Where(a => a.Checked).ToList();
-                if (MessageBox.Show(this, "Fechar estes apps?\n\n•  " + string.Join("\n•  ", todo.Select(a => a.Info.Title).ToArray()) + "\n\nSalve seu trabalho antes.", "Modo jogo", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+                if (!Confirm(this, "Fechar estes apps?\n\n•  " + string.Join("\n•  ", todo.Select(a => a.Info.Title).ToArray()) + "\n\nSalve seu trabalho antes.", "Modo Gamer", true, "Fechar apps", "Cancelar")) return;
                 RunOp(new Op { Title = "Fechando apps para jogar", Step = "Pedindo para " + todo.Count + " app(s) fecharem...", Indeterminate = true, ShowStats = false },
                     delegate(Op o)
                     {
@@ -515,13 +614,19 @@ namespace WinFolderCleanerApp
             }
             else if (mode == 2) RunSpeed();
             else if (mode == 3) RunMaint();
-            else if (mode == 5) { if (List.Selected != null && List.Selected.Tag is MaintTask) RunMaint(); else RunDrivers(); }
+            else if (mode == 5)
+            {
+                DriverItem sd = List.Selected != null ? List.Selected.Tag as DriverItem : null;
+                if (List.Selected != null && List.Selected.Tag is MaintTask) RunMaint();
+                else if (sd != null && sd.ErrorCode == 28) RunPnpScanDrivers();
+                else RunDrivers();
+            }
             else RunDupOrTrash();
         }
 
         void Second()
         {
-            if (mode == 0) { string err = Optimizer.Undo(); Load(); Info(this, err ?? "Configurações anteriores restauradas."); }
+            if (mode == 0) { string err = Optimizer.Undo(); Load(); if (err == null) Toast("Ajustes revertidos com sucesso"); else Info(this, err); }
             else if (mode == 1)
             {
                 GameMode.DetectedGame dg = List.Selected != null ? List.Selected.Tag as GameMode.DetectedGame : null;
@@ -561,7 +666,7 @@ namespace WinFolderCleanerApp
 
         void CreateRestorePoint()
         {
-            if (MessageBox.Show(this, "Criar um Ponto de Restauração do Windows agora?\n\nPede permissão de administrador.", "Ponto de Restauração", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (!Confirm(this, "Criar um Ponto de Restauração do Windows agora?\n\nPede permissão de administrador.", "Ponto de Restauração", false, "Criar ponto", "Cancelar")) return;
             RunOp(new Op { Title = "Criando Ponto de Restauração", Step = "Executando Checkpoint-Computer...", Indeterminate = true, ShowStats = false },
                 delegate(Op o)
                 {
@@ -581,7 +686,7 @@ namespace WinFolderCleanerApp
             if (markedDup.Count > 0)
             {
                 List<string> paths = markedDup.ToList();
-                if (MessageBox.Show(this, "Mover " + paths.Count + " arquivo(s) selecionado(s) para a Lixeira?", "Confirmar Lixeira", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                if (!Confirm(this, "Mover " + paths.Count + " arquivo(s) selecionado(s) para a Lixeira?", "Confirmar Lixeira", true, "Mover para Lixeira", "Cancelar")) return;
                 int ok = 0, fail = 0, blocked = 0;
                 foreach (string p in paths)
                 {
@@ -612,6 +717,24 @@ namespace WinFolderCleanerApp
             List<DriverItem> res = null; string note = "";
             RunOp(new Op { Title = "Analisando os drivers", Step = "Lendo drivers e estado dos dispositivos (WMI)...", Indeterminate = true, ShowStats = false },
                 delegate(Op o) { res = DriverAudit.Scan(out note); o.Result = res.Count + " drivers lidos, " + res.Count(d => d.Status != "OK") + " com observação."; },
+                delegate(Op o) { if (res != null) { drivers = res; driverNote = note; driversScanned = true; } });
+        }
+
+        void RunPnpScanDrivers()
+        {
+            List<DriverItem> res = null; string note = "";
+            RunOp(new Op { Title = "Buscando drivers no Windows (PnP)", Step = "Executando pnputil /scan-devices...", Indeterminate = true, ShowStats = false },
+                delegate(Op o)
+                {
+                    try
+                    {
+                        ProcessStartInfo si = new ProcessStartInfo("pnputil.exe", "/scan-devices") { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
+                        using (Process p = Process.Start(si)) { if (p != null) p.WaitForExit(15000); }
+                    }
+                    catch { }
+                    res = DriverAudit.Scan(out note);
+                    o.Result = res.Count + " drivers verificados, " + res.Count(d => d.Status == "Sem driver" || d.Status == "Com problema") + " pendente(s).";
+                },
                 delegate(Op o) { if (res != null) { drivers = res; driverNote = note; driversScanned = true; } });
         }
 
@@ -648,18 +771,24 @@ namespace WinFolderCleanerApp
             using (Form f = new Form())
             {
                 f.Text = title; f.StartPosition = FormStartPosition.CenterParent;
-                f.FormBorderStyle = FormBorderStyle.FixedDialog; f.MaximizeBox = false; f.MinimizeBox = false;
-                f.ClientSize = new Size(Theme.Px(460), Theme.Px(140));
+                f.FormBorderStyle = FormBorderStyle.FixedDialog; f.MaximizeBox = false; f.MinimizeBox = false; f.ShowInTaskbar = false;
+                f.ClientSize = new Size(Theme.Px(460), Theme.Px(148));
                 f.BackColor = Theme.Panel; f.ForeColor = Theme.Text; f.Font = Theme.F(9.5f, FontStyle.Regular);
-                Label l = new Label { Text = label, AutoSize = false }; l.SetBounds(Theme.Px(16), Theme.Px(14), Theme.Px(428), Theme.Px(22));
-                TextBox tb = new TextBox { Text = def, BackColor = Theme.Panel2, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle };
-                tb.SetBounds(Theme.Px(16), Theme.Px(42), Theme.Px(428), Theme.Px(26));
-                Button ok = new Button { Text = "Analisar", DialogResult = DialogResult.OK, FlatStyle = FlatStyle.Flat, BackColor = Theme.Accent, ForeColor = Color.White };
-                ok.SetBounds(Theme.Px(260), Theme.Px(88), Theme.Px(90), Theme.Px(32));
-                Button cancel = new Button { Text = "Cancelar", DialogResult = DialogResult.Cancel, FlatStyle = FlatStyle.Flat, BackColor = Theme.Panel2, ForeColor = Theme.Text };
-                cancel.SetBounds(Theme.Px(356), Theme.Px(88), Theme.Px(88), Theme.Px(32));
-                f.Controls.AddRange(new Control[] { l, tb, ok, cancel });
-                f.AcceptButton = ok; f.CancelButton = cancel;
+                f.KeyPreview = true;
+                f.KeyDown += delegate(object s, KeyEventArgs ke) { if (ke.KeyCode == Keys.Escape) { f.DialogResult = DialogResult.Cancel; f.Close(); } };
+                Label l = new Label { Text = label, AutoSize = false, BackColor = Theme.Panel, ForeColor = Theme.Text };
+                l.SetBounds(Theme.Px(18), Theme.Px(14), Theme.Px(424), Theme.Px(22));
+                f.Controls.Add(l);
+                TextBox tb;
+                DialogUi.StyledTextBox(f, Theme.Px(18), Theme.Px(42), Theme.Px(424), Theme.Px(30), def, out tb);
+                FlatBtn ok = new FlatBtn("Analisar", 1, Ico.Search);
+                ok.SetBounds(Theme.Px(246), Theme.Px(92), Theme.Px(100), Theme.Px(34));
+                ok.Click += delegate { f.DialogResult = DialogResult.OK; f.Close(); };
+                FlatBtn cancel = new FlatBtn("Cancelar", 0);
+                cancel.SetBounds(Theme.Px(354), Theme.Px(92), Theme.Px(88), Theme.Px(34));
+                cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
+                f.Controls.Add(ok); f.Controls.Add(cancel);
+                f.HandleCreated += delegate { Theme.DarkTitle(f); };
                 return f.ShowDialog() == DialogResult.OK ? tb.Text.Trim() : "";
             }
         }
@@ -674,7 +803,7 @@ namespace WinFolderCleanerApp
         void RunMaint()
         {
             MaintTask t = List.Selected != null ? List.Selected.Tag as MaintTask : null; if (t == null) return;
-            if (MessageBox.Show(this, (t.Confirm != "" ? t.Confirm + "\n\n" : "") + "Executar \"" + t.Title + "\" agora?", "Manutenção", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (!Confirm(this, (t.Confirm != "" ? t.Confirm + "\n\n" : "") + "Executar \"" + t.Title + "\" agora?", "Manutenção do Windows", false, "Executar", "Cancelar")) return;
             RunOp(new Op { Title = t.Title, Step = "Preparando...", Indeterminate = true, ShowStats = false },
                 delegate(Op o)
                 {
@@ -761,14 +890,6 @@ namespace WinFolderCleanerApp
                 delegate(Op o) { if (res != null) netStab = res; });
         }
 
-        void RunDiag()
-        {
-            List<Info2> res = null;
-            RunOp(new Op { Title = "Analisando o PC", Step = "Lendo vídeo, memória, disco e agendamento de GPU...", Indeterminate = true, ShowStats = false },
-                delegate(Op o) { res = Diagnose(); o.Result = res.Count + " itens analisados."; },
-                delegate(Op o) { if (res != null) diag = res; });
-        }
-
         // ------------------------------------------------------------ internet (somente leitura)
         static Info2 PingTest(string name, string host, Op op)
         {
@@ -830,55 +951,6 @@ namespace WinFolderCleanerApp
                     Advice = "Mede quanto o servidor DNS demora para responder (consultas a nomes novos, que não vêm do cache do Windows). Até 30 ms é ótimo; acima de 80 ms deixa sites e lojas de jogos lentos para abrir.\n\nSe estiver lento: troque o DNS do adaptador de rede para 1.1.1.1 / 1.0.0.1 (Cloudflare) ou 8.8.8.8 / 8.8.4.4 (Google).", Link = "ms-settings:network" });
                 op.Done++;
             }
-            return r;
-        }
-
-        // ------------------------------------------------------------ análise do PC (somente leitura)
-        static List<Info2> Diagnose()
-        {
-            List<Info2> r = new List<Info2>();
-            try
-            {
-                using (ManagementObjectSearcher s = new ManagementObjectSearcher("SELECT Name, CurrentRefreshRate, MaxRefreshRate, DriverDate FROM Win32_VideoController"))
-                    foreach (ManagementObject o in s.Get())
-                    {
-                        string name = Convert.ToString(o["Name"]);
-                        int cur = Convert.ToInt32(o["CurrentRefreshRate"] ?? 0), max = Convert.ToInt32(o["MaxRefreshRate"] ?? 0);
-                        DateTime date = DateTime.MinValue; try { date = ManagementDateTimeConverter.ToDateTime(Convert.ToString(o["DriverDate"])); } catch { }
-                        bool old = date != DateTime.MinValue && (DateTime.Now - date).TotalDays > 270;
-                        r.Add(new Info2 { Title = name, Sub = "Driver de vídeo" + (date != DateTime.MinValue ? " de " + date.ToString("MM/yyyy") : ""), Value = cur > 0 ? cur + " Hz" : "", Warn = old, Pill = old ? "Driver antigo" : "OK",
-                            Advice = (old ? "Atualize o driver pelo app ou site da NVIDIA, AMD ou Intel (ou do fabricante do notebook)." : "Driver recente.") + (max > cur && cur > 0 ? "\n\nO driver informa até " + max + " Hz. Confira a taxa de atualização em Tela avançada." : ""), Link = "ms-settings:display-advanced" });
-                    }
-            }
-            catch { }
-            try
-            {
-                using (ManagementObjectSearcher s = new ManagementObjectSearcher("SELECT TotalVisibleMemorySize, FreePhysicalMemory FROM Win32_OperatingSystem"))
-                    foreach (ManagementObject o in s.Get())
-                    {
-                        long total = Convert.ToInt64(o["TotalVisibleMemorySize"]) * 1024, free = Convert.ToInt64(o["FreePhysicalMemory"]) * 1024;
-                        bool low = free < total / 7;
-                        r.Add(new Info2 { Title = "Memória RAM", Sub = Fmt.Size(free) + " livres", Value = Fmt.Size(total), Warn = low, Pill = low ? "Quase cheia" : "OK", Advice = "Se vive quase cheia, feche apps no Modo jogo ou desative programas na inicialização. \"Limpadores de RAM\" não resolvem.", Link = "ms-settings:startupapps" });
-                    }
-            }
-            catch { }
-            try
-            {
-                DriveInfo d = new DriveInfo(Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows)));
-                bool low = d.AvailableFreeSpace < d.TotalSize * 15 / 100;
-                r.Add(new Info2 { Title = "Disco do Windows (" + d.Name + ")", Sub = Fmt.Size(d.AvailableFreeSpace) + " livres", Value = Fmt.Size(d.TotalSize), Warn = low, Pill = low ? "Pouco espaço" : "OK", Advice = "Deixe pelo menos 15% livre para o Windows trabalhar bem.", Link = "ms-settings:storagesense" });
-            }
-            catch { }
-            try
-            {
-                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers"))
-                {
-                    object v = k == null ? null : k.GetValue("HwSchMode");
-                    bool on = v is int && (int)v == 2;
-                    r.Add(new Info2 { Title = "Agendamento de GPU por hardware", Sub = "Depende da placa e do driver", Value = on ? "ligado" : "não confirmado", Warn = !on, Pill = on ? "OK" : "Conferir", Advice = "Em placas recentes pode melhorar jogos. Confira em Tela > Gráficos. Exige reiniciar.", Link = "ms-settings:display-advancedgraphics" });
-                }
-            }
-            catch { }
             return r;
         }
     }

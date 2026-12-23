@@ -31,6 +31,7 @@ namespace WinFolderCleanerApp
     {
         public const string MutexName = "Local\\WinFolderCleaner_HUD";
         public const string ExitEventName = "Local\\WinFolderCleaner_HUD_Exit";
+        public const string ReloadEventName = "Local\\WinFolderCleaner_HUD_Reload";
         const string TaskName = "WinFolderCleaner HUD";
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         const string RunValue = "WinFolderCleanerHUD";
@@ -78,6 +79,15 @@ namespace WinFolderCleanerApp
             }
             catch (WaitHandleCannotBeOpenedException) { return null; }   // já não está rodando
             catch (Exception ex) { return "Não foi possível pedir para a HUD fechar: " + ex.Message + ". Use o ícone da HUD na bandeja > Sair."; }
+        }
+
+        public static void SignalReload()
+        {
+            try
+            {
+                using (EventWaitHandle ev = EventWaitHandle.OpenExisting(ReloadEventName, EventWaitHandleRights.Modify)) ev.Set();
+            }
+            catch { }
         }
 
         public static HudStatus ReadStatus()
@@ -152,10 +162,11 @@ namespace WinFolderCleanerApp
                 if (!created) return 0;     // já existe uma HUD rodando
                 EventWaitHandleSecurity es = new EventWaitHandleSecurity();
                 es.AddAccessRule(new EventWaitHandleAccessRule(Everyone(), EventWaitHandleRights.Synchronize | EventWaitHandleRights.Modify, AccessControlType.Allow));
-                bool evCreated;
+                bool evCreated, relCreated;
                 using (EventWaitHandle exitEv = new EventWaitHandle(false, EventResetMode.ManualReset, ExitEventName, out evCreated, es))
+                using (EventWaitHandle reloadEv = new EventWaitHandle(false, EventResetMode.AutoReset, ReloadEventName, out relCreated, es))
                 {
-                    HudContext ctx = new HudContext(exitEv);
+                    HudContext ctx = new HudContext(exitEv, reloadEv);
                     Application.Run(ctx);
                     try { File.Delete(StatusPath()); } catch { }
                 }
@@ -215,16 +226,20 @@ namespace WinFolderCleanerApp
         readonly HotkeyWindow hotkey = new HotkeyWindow();
         readonly FileSystemWatcher watcher;
         readonly System.Windows.Forms.Timer debounce = new System.Windows.Forms.Timer();
-        readonly SynchronizationContext ui;
+        readonly System.Windows.Forms.Timer cfgPoll = new System.Windows.Forms.Timer();
         readonly ToolStripMenuItem miShow, miDrag;
+        readonly string cfgFile;
+        DateTime lastCfgWrite = DateTime.MinValue;
+        long lastCfgLen = -1;
         OverlayConfig cfg;
         DateTime lastStatus = DateTime.MinValue;
         bool shown = true;
 
-        public HudContext(EventWaitHandle exitEvent)
+        public HudContext(EventWaitHandle exitEvent, EventWaitHandle reloadEvent)
         {
-            ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+            cfgFile = Path.Combine(AppPaths.Dir(), "overlay.json");
             cfg = OverlayConfig.Load();
+            RecordCfgStamp();
             form = new OverlayForm(cfg);
             form.StatusChanged += OnStatus;
 
@@ -247,24 +262,63 @@ namespace WinFolderCleanerApp
             form.ApplyConfig(cfg);
             RegisterHotkey();
 
-            // reaplica a configuração quando a janela principal grava o overlay.json
-            debounce.Interval = 250;
+            // reaplica a configuração quando a janela principal grava o overlay.json (evento nomeado + FileSystemWatcher + polling)
+            debounce.Interval = 60;
             debounce.Tick += delegate { debounce.Stop(); ReloadConfig(); };
-            string f = Path.Combine(AppPaths.Dir(), "overlay.json");
-            watcher = new FileSystemWatcher(Path.GetDirectoryName(f), "overlay.json");
+            Action scheduleReload = delegate
+            {
+                try { if (!form.IsDisposed && form.IsHandleCreated) form.BeginInvoke(new MethodInvoker(delegate { debounce.Stop(); debounce.Start(); })); }
+                catch { }
+            };
+            watcher = new FileSystemWatcher(Path.GetDirectoryName(cfgFile), "overlay.json");
             watcher.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName | NotifyFilters.CreationTime;
-            FileSystemEventHandler kick = delegate { ui.Post(delegate { debounce.Stop(); debounce.Start(); }, null); };
-            watcher.Changed += kick; watcher.Created += kick;
-            watcher.Renamed += delegate { ui.Post(delegate { debounce.Stop(); debounce.Start(); }, null); };
+            watcher.Changed += delegate { scheduleReload(); };
+            watcher.Created += delegate { scheduleReload(); };
+            watcher.Renamed += delegate { scheduleReload(); };
             watcher.EnableRaisingEvents = true;
+
+            cfgPoll.Interval = 350;
+            cfgPoll.Tick += delegate { if (CfgChanged()) ReloadConfig(); };
+            cfgPoll.Start();
 
             hotkey.Pressed += ToggleShown;
 
-            Thread t = new Thread(delegate ()
+            Thread t = new Thread(delegate()
             {
-                try { exitEvent.WaitOne(); ui.Post(delegate { ExitHud(); }, null); } catch { }
-            }) { IsBackground = true, Name = "WFC-HUD-Exit" };
+                try
+                {
+                    WaitHandle[] wh = new WaitHandle[] { exitEvent, reloadEvent };
+                    while (true)
+                    {
+                        int hit = WaitHandle.WaitAny(wh);
+                        if (hit == 1) scheduleReload();
+                        else { try { if (!form.IsDisposed && form.IsHandleCreated) form.BeginInvoke(new MethodInvoker(ExitHud)); } catch { } break; }
+                    }
+                }
+                catch { }
+            }) { IsBackground = true, Name = "WFC-HUD-IPC" };
             t.Start();
+        }
+
+        void RecordCfgStamp()
+        {
+            try
+            {
+                FileInfo fi = new FileInfo(cfgFile);
+                if (fi.Exists) { lastCfgWrite = fi.LastWriteTimeUtc; lastCfgLen = fi.Length; }
+            }
+            catch { }
+        }
+
+        bool CfgChanged()
+        {
+            try
+            {
+                FileInfo fi = new FileInfo(cfgFile);
+                if (!fi.Exists) return false;
+                return fi.LastWriteTimeUtc != lastCfgWrite || fi.Length != lastCfgLen;
+            }
+            catch { return false; }
         }
 
         void RegisterHotkey()
@@ -278,7 +332,18 @@ namespace WinFolderCleanerApp
         {
             try
             {
-                OverlayConfig n = OverlayConfig.Load();
+                RecordCfgStamp();
+                OverlayConfig n = null;
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    try
+                    {
+                        if (File.Exists(cfgFile)) n = OverlayConfig.FromJson(File.ReadAllText(cfgFile, Encoding.UTF8));
+                        if (n != null) break;
+                    }
+                    catch { Thread.Sleep(35); }
+                }
+                if (n == null) return;
                 bool hkChanged = n.Hotkey != cfg.Hotkey || n.HotkeyEnabled != cfg.HotkeyEnabled;
                 cfg = n;
                 if (hkChanged) RegisterHotkey();
@@ -317,6 +382,7 @@ namespace WinFolderCleanerApp
 
         void ExitHud()
         {
+            try { cfgPoll.Stop(); cfgPoll.Dispose(); debounce.Stop(); debounce.Dispose(); } catch { }
             try { watcher.EnableRaisingEvents = false; watcher.Dispose(); } catch { }
             try { hotkey.Dispose(); } catch { }
             try { tray.Visible = false; tray.Dispose(); } catch { }

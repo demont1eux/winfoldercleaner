@@ -15,15 +15,19 @@ namespace WinFolderCleanerApp
         List<GpuRow> items = new List<GpuRow>();
         int filter; FlatBtn btnPref, btnOpen;
         bool loading;
+        string chipSig = "";
 
         public GpuPage() : base("GPU", "Separe jogos, softwares, drivers e Windows — e defina qual GPU cada app deve usar")
         {
-            List.ColTitle = "APLICATIVO"; List.ColM1 = "TIPO"; List.ColM2 = "ESTADO"; List.ColSize = "VRAM"; List.ColPill = "PREFERÊNCIA";
+            List.ColTitle = "APLICATIVO"; List.ColM1 = ""; List.ColM2 = "ESTADO"; List.ColSize = "VRAM"; List.ColPill = "PREFERÊNCIA";
             btnPref = new FlatBtn("Definir preferência de GPU", 1, Ico.Chip); btnPref.Dropdown = true; btnPref.Click += delegate { PrefMenu(); };
             btnOpen = new FlatBtn("Abrir local", 0, Ico.External); btnOpen.Click += delegate { GpuRow g = Sel(); if (g != null && File.Exists(g.Path)) OpenInExplorer(g.Path); };
             FlatBtn btnVramFix = new FlatBtn("Como reduzir VRAM", 4, Ico.Sparkle);
             btnVramFix.Click += delegate { ShowVramFix(); };
-            AddBtn(btnPref, true); AddBtn(btnVramFix, false); AddBtn(btnOpen, false);
+            FlatBtn btnWinGfx = new FlatBtn("Gráficos do Windows", 0, Ico.Sliders);
+            btnWinGfx.Tip = "Abre Configurações › Tela › Gráficos do Windows (agendamento de GPU e preferências)";
+            btnWinGfx.Click += delegate { try { Process.Start(new ProcessStartInfo("ms-settings:display-advancedgraphics") { UseShellExecute = true }); } catch { } };
+            AddBtn(btnPref, true); AddBtn(btnVramFix, false); AddBtn(btnOpen, false); AddBtn(btnWinGfx, true);
             FlatBtn add = new FlatBtn("Adicionar app", 1, Ico.Plus); add.Click += delegate { AddApp(); };
             FlatBtn re = new FlatBtn("", 0, Ico.Refresh); re.Tip = "Atualizar"; re.Click += delegate { Load(); };
             AddHead(re); AddHead(add);
@@ -44,11 +48,12 @@ namespace WinFolderCleanerApp
                     "• Navegadores / Discord: desative 'Aceleração de Hardware' se estiver com pouca VRAM em jogos.\n" +
                     "• Xbox Game Bar: desligue a gravação em segundo plano em Otimização › Desempenho.";
             }
-            if (MessageBox.Show(this, tip + "\n\nDeseja abrir as Configurações Gráficas do Windows agora?", "Reduzir uso de VRAM", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+            if (AppDialog.Ask(this, tip + "\n\nDeseja abrir as Configurações Gráficas do Windows agora?", "Reduzir uso de VRAM", "Abrir Gráficos", "Fechar", false, Ico.Sparkle))
             {
                 try { Process.Start(new ProcessStartInfo("ms-settings:display-advancedgraphics") { UseShellExecute = true }); } catch { }
             }
         }
+        public override void RefreshTheme() { Rebuild(); base.RefreshTheme(); }
 
         public void Load()
         {
@@ -81,16 +86,21 @@ namespace WinFolderCleanerApp
             int hi = items.Count(x => x.Pref == 2), run = items.Count(x => x.Running), closed = items.Count - run;
             int gm = items.Count(x => x.Category == "game"), sw = items.Count(x => x.Category == "software"), dr = items.Count(x => x.Category == "driver"), wn = items.Count(x => x.Category == "windows");
             Sub.Text = run + " abertos (usando GPU)  ·  " + closed + " fechados  ·  " + hi + " em alto desempenho";
-            ClearChips();
-            Chip("Todos (" + items.Count + ")", filter == 0, delegate { filter = 0; Rebuild(); });
-            Chip("Abertos (" + run + ")", filter == 6, delegate { filter = 6; Rebuild(); });
-            Chip("Fechados (" + closed + ")", filter == 7, delegate { filter = 7; Rebuild(); });
-            Chip("Jogos (" + gm + ")", filter == 1, delegate { filter = 1; Rebuild(); });
-            Chip("Softwares (" + sw + ")", filter == 2, delegate { filter = 2; Rebuild(); });
-            Chip("Drivers (" + dr + ")", filter == 3, delegate { filter = 3; Rebuild(); });
-            Chip("Windows (" + wn + ")", filter == 4, delegate { filter = 4; Rebuild(); });
-            Chip("Alto desempenho (" + hi + ")", filter == 5, delegate { filter = 5; Rebuild(); });
-            DoLayout();
+            string sig = filter + "|" + items.Count + "," + run + "," + hi + "," + gm + "," + sw + "," + dr + "," + wn;
+            if (sig != chipSig)
+            {
+                chipSig = sig;
+                ClearChips();
+                Chip("Todos (" + items.Count + ")", filter == 0, delegate { filter = 0; Rebuild(); });
+                Chip("Abertos (" + run + ")", filter == 6, delegate { filter = 6; Rebuild(); });
+                Chip("Fechados (" + closed + ")", filter == 7, delegate { filter = 7; Rebuild(); });
+                Chip("Jogos (" + gm + ")", filter == 1, delegate { filter = 1; Rebuild(); });
+                Chip("Softwares (" + sw + ")", filter == 2, delegate { filter = 2; Rebuild(); });
+                Chip("Drivers (" + dr + ")", filter == 3, delegate { filter = 3; Rebuild(); });
+                Chip("Windows (" + wn + ")", filter == 4, delegate { filter = 4; Rebuild(); });
+                Chip("Alto desempenho (" + hi + ")", filter == 5, delegate { filter = 5; Rebuild(); });
+                DoLayout();
+            }
 
             string q = Search.Text.Trim().ToLowerInvariant();
             IEnumerable<GpuRow> v = items;
@@ -103,17 +113,20 @@ namespace WinFolderCleanerApp
             else if (filter == 7) v = v.Where(x => !x.Running);
             if (q != "") v = v.Where(x => (x.Name + " " + x.Path + " " + x.Desc).ToLowerInvariant().Contains(q));
 
-            long max = Math.Max(1, items.Count == 0 ? 1 : items.Max(x => x.Vram));
+            long sumVram = Math.Max(1, items.Sum(x => x.Vram));
             List<Row> rows = new List<Row>();
             foreach (GpuRow g in v.OrderByDescending(x => x.Running).ThenByDescending(x => x.Vram).ThenBy(x => x.Name))
             {
                 GpuRow gr = g;
                 Row r = new Row(); r.Title = g.Name;
-                r.Sub = g.Path != "" ? g.Path : (g.Category == "windows" ? "Componente do Windows (System32)" : "caminho indisponível");
+                string catLabel = SysInfo.CategoryLabel(g.Category);
+                r.Sub = catLabel + "  ·  " + (g.Path != "" ? g.Path : (g.Category == "windows" ? "Componente do Windows (System32)" : "caminho indisponível"));
                 r.Icon = 3; r.IconPath = g.Path; r.Tag = g;
-                r.M1 = SysInfo.CategoryLabel(g.Category); r.M1Sub = "tipo"; r.M1Color = Theme.CatColor(g.Category);
-                r.M2 = g.Running ? "aberto agora" : "fechado"; r.M2Sub = g.Running ? (g.Vram >= (512L << 20) ? "VRAM alta" : "usando GPU") : "só preferência"; r.M2Color = g.Running ? (g.Vram >= (512L << 20) ? Theme.Amber : Theme.Blue) : Theme.Muted;
-                r.SizeText = g.Vram > 0 ? Fmt.Size(g.Vram) : "—"; r.Bar = g.Vram > 0 ? Math.Sqrt((double)g.Vram / max) : 0; r.BarColor = g.Vram >= (512L << 20) ? Theme.Amber : Theme.Blue;
+                r.M2 = g.Running ? (g.Vram >= (512L << 20) ? "VRAM alta" : "Aberto") : "Fechado";
+                r.M2Color = g.Running ? (g.Vram >= (512L << 20) ? Theme.Amber : Theme.Green) : Theme.Muted;
+                r.SizeText = g.Vram > 0 ? Fmt.Size(g.Vram) : "—";
+                r.Pct = g.Vram > 0 ? Math.Min(100.0, 100.0 * g.Vram / sumVram) : -1;
+                r.Bar = r.Pct >= 0 ? r.Pct / 100.0 : 0; r.BarColor = g.Vram >= (512L << 20) ? Theme.Amber : Theme.Blue;
                 r.Pill = PrefName(g.Pref); r.PillColor = PrefColor(g.Pref); r.StripeColor = g.Pref == 2 ? Theme.Green : Theme.CatColor(g.Category);
                 r.DetailFn = delegate { return Build(gr); };
                 rows.Add(r);
@@ -152,9 +165,9 @@ namespace WinFolderCleanerApp
         void Apply(GpuRow g, int pref)
         {
             string err = SysInfo.SetGpuPref(g.Path, pref);
-            if (err != null && Ctx.IsWindows) { MessageBox.Show(this, err, "WinFolderCleaner", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            if (err != null && Ctx.IsWindows) { AppDialog.Info(this, err, "WinFolderCleaner"); return; }
             g.Pref = pref; Rebuild();
-            Info(this, "Preferência salva. Feche e abra o app para valer.");
+            Toast("Preferência salva para " + g.Name + " (reabra o app para aplicar)");
         }
         void AddApp()
         {
@@ -164,7 +177,7 @@ namespace WinFolderCleanerApp
                 d.Filter = "Programas (*.exe)|*.exe";
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 string err = SysInfo.SetGpuPref(d.FileName, 2);
-                if (err != null && Ctx.IsWindows) { MessageBox.Show(this, err, "WinFolderCleaner", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                if (err != null && Ctx.IsWindows) { AppDialog.Info(this, err, "WinFolderCleaner"); return; }
                 Load();
                 Info(this, Path.GetFileName(d.FileName) + " adicionado em Alto desempenho.");
             }

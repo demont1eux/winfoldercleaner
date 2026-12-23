@@ -4,38 +4,22 @@
     // Mantenha em sincronia com a seção desta versão no CHANGELOG.md (o teste automático confere o número da versão).
     public static class WhatsNew
     {
-        public const string Version = "4.0.1";
+        public const string Version = "4.2.0";
 
         public const string Notes =
-@"## Nova aba Início
-- **Abre primeiro** e mostra o essencial, sem complicar: **anéis ao vivo** de processador, memória, placa de vídeo e temperatura, os dados do seu computador, **quanto dá para liberar** (lixeira, temporários e cache de vídeo), o **espaço de cada disco** e um **gráfico das limpezas** dos últimos 7, 30 ou 90 dias.
-- Dois atalhos grandes no topo: **Procurar o que pesa** (Scanner) e **Ver armazenamento**.
+@"## Redesign completo de UI/UX (v4.2)
+- **Visual inspirado no Windows 11**: hierarquia limpa, tokens unificados entre temas (Azul-noite, Claro, AMOLED e mais 5 modos), ícones vetoriais consistentes em todas as abas e feedbacks discretos em toast.
+- **Otimização e HUD refeitas**: nova barra de navegação por abas (`TabStrip`), subfiltros no Modo Gamer, Duplicados e Drivers, detalhes estruturados em seções e painel de HUD dividido em 3 sub-abas (Visual & Layout, Métricas na tela e Comportamento & FPS).
+- **Todas as abas padronizadas**: Limpeza, Saúde & Diagnóstico, Desempenho (com 3 gráficos ao vivo: CPU, RAM e GPU), Meu PC, Processos, Conexões, Inicialização, GPU, Discos, Armazenamento e Histórico com diálogos e controles consistentes.
+- **Sidebar adaptável e compatível com qualquer DPI/resolução**: menu lateral compacto com rolagem própria quando a janela é reduzida (mínimo 980×640).
 
-## Armazenamento mais simples
-- Agora são dois cartões: o **disco** (espaço livre e um aviso se está ficando cheio) e a **pasta** (tamanho, quanto pesa no disco e a barra por pasta ou por tipo). Troque de disco pelos botões C:, D:... ou por **Trocar pasta**.
-- Nova coluna **Quanto pesa**: porcentagem e barra colorida (verde leve, amarelo médio, vermelho pesado). A barra cinza invisível atrás das linhas foi removida.
-- **Barra de rolagem visível** em todas as listas.
+## Performance, segurança e HUD real
+- **Nova tela Início e tabelas limpas**: painel Bento completo com limpeza rápida, botão **Liberar RAM** em 1 clique e grade de atalhos; listas mais limpas com tags em pílula arredondada e remoção de colunas redundantes.
+- **Drivers, VRAM e segurança reforçada**: código 22 tratado como Desativado (não crítico), diagnóstico automático para `Controlador de barramento SM` / `Dispositivo PCI` com Hardware ID e link para o Microsoft Catalog + Windows Update, além de proteção extra no `Guard`.
+- **HUD em tempo real estilo Afterburner**: alterações aplicadas na hora com a HUD ligada (sem reiniciar a HUD), clock de VRAM via NVML, preset **Afterburner** sem fundo e limiares térmicos configuráveis.
 
-## Visual mais amigável
-- Volta o tema padrão **Azul-noite**. O Estratos da 4.1 saiu.
-- Cores de status e de tipos de arquivo mais suaves, cantos arredondados, menu lateral em pílulas e botões mais macios.
-
-## Novo na v4.0: tela de atualização refeita
-- **Rolagem suave com barra escura** na lista de versões e nas notas (antes era a barra clara do Windows, em saltos). Janela **redimensionável**, texto maior e com mais respiro.
-
-## Armazenamento mais rápido e mais claro
-- **Medição bem mais rápida**: leitura nativa do disco e todas as threads trabalhando juntas, mesmo quando uma pasta é quase o disco todo. Mostra o progresso enquanto mede e **guarda o resultado por 2 minutos**: voltar ou subir é instantâneo.
-- **Cartões das unidades** (C:, D:, pendrive) com espaço livre, **trilha de navegação clicável** e barra de **o que ocupa espaço por tipo** (vídeos, imagens, jogos...).
-- **Treemap novo** (squarified): blocos quadrados e legíveis, em vez de faixas finas.
-- Filtros Tudo / Só pastas / Só arquivos, data da última modificação, **Copiar caminho** e **Exportar CSV**.
-
-## Nova aba Discos
-- **Saúde S.M.A.R.T.** de cada disco: veredito (Saudável / Atenção / Crítico) com o motivo, temperatura, desgaste do SSD, horas ligado e erros. Exporta relatório. Baseado no ResetExplode (MIT).
-
-## Legibilidade
-- Listas com **fonte maior, linhas mais altas e texto secundário mais claro**. Menu de tema ganhou **Tamanho do texto** (Normal / Grande / Muito grande). Nomes cortados aparecem inteiros ao parar o mouse.
-
-## Duplicados mais rápidos
-- A busca de duplicados usa a leitura nativa e compara em paralelo, ignora arquivos só na nuvem e funciona no Windows com política FIPS.";
+## Início e Armazenamento (4.0.1 / 4.1)
+- **Aba Início**: estado do PC, limpeza recomendada, espaço em disco, dados do computador e gráfico de limpezas recentes.
+- **Armazenamento e Discos**: leitura nativa (`FindFirstFileEx`), threads compartilhadas, maiores arquivos, Treemap squarified, saúde S.M.A.R.T. dos discos e central de atualização integrada.";
     }
 }

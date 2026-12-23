@@ -16,10 +16,11 @@ namespace WinFolderCleanerApp
         int filter; FlatBtn btnKillProc, btnClose, btnOpen;
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         bool refreshing;
+        string chipSig = "";
 
         public ConnPage() : base("Conexões", "Quem está com portas abertas e falando com a rede agora. Busque por porta, PID ou nome")
         {
-            List.ColTitle = "PROGRAMA"; List.ColM1 = "PORTA LOCAL"; List.ColM2 = "DESTINO"; List.ColSize = "PID"; List.ColPill = "ESTADO";
+            List.ColTitle = "PROGRAMA"; List.ColM1 = ""; List.ColM2 = "DESTINO"; List.ColSize = "PID"; List.ColPill = "ESTADO";
             btnKillProc = new FlatBtn("Encerrar o programa dono", 2, Ico.Close); btnKillProc.Click += delegate { KillOwner(); };
             btnClose = new FlatBtn("Derrubar conexão", 1, Ico.Power); btnClose.Click += delegate { CloseConn(); };
             btnOpen = new FlatBtn("Abrir local", 0, Ico.External); btnOpen.Click += delegate { ConnInfo c = Sel(); if (c != null && c.Path != "" && File.Exists(c.Path)) OpenInExplorer(c.Path); };
@@ -55,13 +56,18 @@ namespace WinFolderCleanerApp
             int udp = conns.Count(c => !c.IsTcp), exposed = conns.Count(c => c.OpenToNetwork);
             Sub.Text = conns.Count + " entradas  ·  " + listening + " portas escutando  ·  " + est + " conexões ativas  ·  " + exposed + " abertas para a rede";
 
-            ClearChips();
-            Chip("Todas (" + conns.Count + ")", filter == 0, delegate { filter = 0; Rebuild(); });
-            Chip("Escutando (" + listening + ")", filter == 1, delegate { filter = 1; Rebuild(); });
-            Chip("Conectadas (" + est + ")", filter == 2, delegate { filter = 2; Rebuild(); });
-            Chip("Abertas para a rede (" + exposed + ")", filter == 3, delegate { filter = 3; Rebuild(); });
-            Chip("UDP (" + udp + ")", filter == 4, delegate { filter = 4; Rebuild(); });
-            DoLayout();
+            string sig = filter + "|" + conns.Count + "," + listening + "," + est + "," + exposed + "," + udp;
+            if (sig != chipSig)
+            {
+                chipSig = sig;
+                ClearChips();
+                Chip("Todas (" + conns.Count + ")", filter == 0, delegate { filter = 0; Rebuild(); });
+                Chip("Escutando (" + listening + ")", filter == 1, delegate { filter = 1; Rebuild(); });
+                Chip("Conectadas (" + est + ")", filter == 2, delegate { filter = 2; Rebuild(); });
+                Chip("Abertas para a rede (" + exposed + ")", filter == 3, delegate { filter = 3; Rebuild(); });
+                Chip("UDP (" + udp + ")", filter == 4, delegate { filter = 4; Rebuild(); });
+                DoLayout();
+            }
 
             IEnumerable<ConnInfo> v = conns;
             if (filter == 1) v = v.Where(c => c.IsListening && c.IsTcp);
@@ -77,9 +83,8 @@ namespace WinFolderCleanerApp
                 ConnInfo c = c0;
                 Row r = new Row(); r.Title = c.Process; r.Icon = 3; r.IconPath = c.Path; r.Tag = Key(c);
                 r.Sub = c.Proto + "  " + c.Local + ":" + c.LocalPort + (c.IsTcp && c.Remote != "" && c.StateCode != 2 ? "  →  " + c.Remote + ":" + c.RemotePort : "");
-                r.M1 = c.LocalPort.ToString(); r.M1Sub = c.Proto; r.M1Color = c.OpenToNetwork ? Theme.Amber : Theme.Muted;
-                r.M2 = c.IsTcp && c.StateCode != 2 ? c.Remote : (c.OpenToNetwork ? "toda a rede" : (c.LocalOnly ? "só este PC" : "—"));
-                r.M2Sub = c.IsTcp && c.StateCode != 2 ? "porta " + c.RemotePort : ""; r.M2Color = Theme.Text;
+                r.M2 = c.IsTcp && c.StateCode != 2 ? c.Remote + ":" + c.RemotePort : (c.OpenToNetwork ? "Toda a rede" : (c.LocalOnly ? "Só este PC" : "—"));
+                r.M2Color = c.OpenToNetwork ? Theme.Amber : Theme.Text;
                 r.SizeText = c.Pid.ToString();
                 if (c.OpenToNetwork) { r.Pill = "Aberta p/ rede"; r.PillColor = Theme.Amber; }
                 else if (c.IsListening) { r.Pill = c.LocalOnly ? "Só neste PC" : "Escutando"; r.PillColor = Theme.Blue; }
@@ -116,22 +121,24 @@ namespace WinFolderCleanerApp
         }
         protected override void OnSelected() { ShowDetail(); UpdateBtns(); }
 
+        public override void RefreshTheme() { Rebuild(); base.RefreshTheme(); }
+
         void KillOwner()
         {
             ConnInfo c = Sel(); if (c == null || c.Essential) return;
-            if (MessageBox.Show(this, "Encerrar \"" + c.Process + "\" (PID " + c.Pid + ")?\n\nO que não foi salvo nele será perdido.", "Encerrar programa", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (!Confirm(this, "Encerrar \"" + c.Process + "\" (PID " + c.Pid + ")?\n\nO que não foi salvo nele será perdido.", "Encerrar programa", true, "Encerrar", "Cancelar")) return;
             try { using (Process p = Process.GetProcessById(c.Pid)) p.Kill(); }
-            catch (Exception ex) { MessageBox.Show(this, "Não consegui encerrar: " + ex.Message + "\n\nTente abrindo o WinFolderCleaner como administrador.", "WinFolderCleaner"); }
+            catch (Exception ex) { AppDialog.Info(this, "Não consegui encerrar: " + ex.Message + "\n\nTente abrindo o WinFolderCleaner como administrador.", "Acesso negado", Ico.Close, Theme.Red); }
             System.Threading.Thread.Sleep(200); RefreshAsync();
         }
 
         void CloseConn()
         {
             ConnInfo c = Sel(); if (c == null) return;
-            if (MessageBox.Show(this, "Derrubar a conexão com " + c.Remote + ":" + c.RemotePort + " usada por \"" + c.Process + "\"?\n\nO programa continua aberto e pode reconectar sozinho.", "Derrubar conexão", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (!Confirm(this, "Derrubar a conexão com " + c.Remote + ":" + c.RemotePort + " usada por \"" + c.Process + "\"?\n\nO programa continua aberto e pode reconectar sozinho.", "Derrubar conexão", false, "Derrubar", "Cancelar")) return;
             string err = Connections.Close(c);
-            if (err != null) MessageBox.Show(this, "Não foi possível derrubar a conexão: " + err + ".", "WinFolderCleaner", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            else HistoryLog.Add("Rede", "Derrubar conexão TCP", c.Process + " → " + c.Remote + ":" + c.RemotePort, "Sucesso", "Conectada", "Removida", false, "");
+            if (err != null) AppDialog.Info(this, "Não foi possível derrubar a conexão: " + err + ".", "Conexões", Ico.Close, Theme.Amber);
+            else { HistoryLog.Add("Rede", "Derrubar conexão TCP", c.Process + " → " + c.Remote + ":" + c.RemotePort, "Sucesso", "Conectada", "Removida", false, ""); Toast("Conexão TCP encerrada"); }
             RefreshAsync();
         }
     }

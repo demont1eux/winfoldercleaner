@@ -35,7 +35,7 @@ namespace WinFolderCleanerApp
         public double? GpuUsagePct;         // null = o Windows não expôs o contador (nunca 0 inventado)
         public double? GpuTempC;
         public string GpuTempSource = "";
-        public int GpuClockMhz;
+        public int GpuClockMhz, GpuMemClockMhz;
         // detalhe opcional (HwMonitor.CollectDetail): vazio/null = não coletado ou sem sensor
         public double[] CoreUsage = new double[0];        // % por thread lógica
         public int[] CoreClockMhz = new int[0];           // MHz por thread lógica (base x % performance)
@@ -543,17 +543,21 @@ namespace WinFolderCleanerApp
 
         // ---------------------------------------------------------------- leituras lentas (thread própria)
         static Thread slowThread;
-        static volatile bool slowStop;
         static DateTime lastDiskPoll = DateTime.MinValue;
+        static DateTime lastCaptureUtc = DateTime.MinValue;
 
         static void EnsureSlowThread()
         {
             if (slowThread != null) return;
             slowThread = new Thread(delegate()
             {
-                while (!slowStop)
+                while (true)
                 {
-                    try { SlowPoll(false); } catch (Exception ex) { Crash.Log("HW", "SlowPoll", ex); }
+                    try
+                    {
+                        if ((DateTime.UtcNow - lastCaptureUtc).TotalSeconds <= 6) SlowPoll(false);
+                    }
+                    catch (Exception ex) { Crash.Log("HW", "SlowPoll", ex); }
                     Thread.Sleep(1500);
                 }
             }) { IsBackground = true, Name = "WFC-HW-slow" };
@@ -616,6 +620,7 @@ namespace WinFolderCleanerApp
         {
             lock (sync)
             {
+                lastCaptureUtc = DateTime.UtcNow;
                 InitStaticInfo();
                 InitCpuCounters();
                 HwSnapshot snap = new HwSnapshot();
@@ -660,6 +665,7 @@ namespace WinFolderCleanerApp
                 {
                     if (nv.TempC.HasValue) { snap.GpuTempC = nv.TempC; snap.GpuTempSource = "NVML (driver NVIDIA)"; }
                     if (nv.ClockMhz > 0) snap.GpuClockMhz = nv.ClockMhz;
+                    if (nv.MemClockMhz > 0) snap.GpuMemClockMhz = nv.MemClockMhz;
                     if (nv.PowerW.HasValue) snap.GpuPowerW = nv.PowerW;
                     if (nv.FanPct.HasValue) snap.GpuFanPct = nv.FanPct;
                 }

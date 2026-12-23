@@ -18,7 +18,14 @@ namespace WinFolderCleanerApp
         public int Value
         {
             get { return val; }
-            set { int max = Math.Max(Minimum, Maximum - LargeChange + 1); val = Math.Max(Minimum, Math.Min(max, value)); Invalidate(); }
+            set
+            {
+                int max = Math.Max(Minimum, Maximum - LargeChange + 1);
+                int nv = Math.Max(Minimum, Math.Min(max, value));
+                if (nv == val) return;
+                val = nv;
+                Invalidate();
+            }
         }
         public Color TrackColor = Theme.Bg;
         public event EventHandler Scroll;

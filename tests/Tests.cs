@@ -1,9 +1,10 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Drawing;
 using System.Web.Script.Serialization;
 
 // Testes automatizados do WinFolderCleaner. São compilados junto com o código-fonte real (src/**) e rodam em
@@ -71,6 +72,11 @@ namespace WinFolderCleanerApp.Tests
             Run("Versão e metadados", MetaTests.All);
             Run("Benchmark (matemática)", BenchTests.All);
             Run("v2.6: temas, treemap, diagnóstico, modo gamer e HUD", V26Tests.All);
+            Run("v3.1: teste de velocidade, logs, HUD e temas", V31Tests.All);
+            Run("v4.1: armazenamento refeito e visual", delegate { V41Tests.All(); });
+            Run("v4.2: UI, cache LRU da lista e temas", delegate { V42Tests.All(); });
+            Run("v4.0: armazenamento, discos, duplicados e legibilidade", delegate { V40Tests.All(tmp); });
+            Run("v3.5: conexões, arquivos em uso, prioridade, limpeza e ajustes", delegate { V35Tests.All(tmp); });
 
             try { Directory.Delete(tmp, true); } catch { }
             Console.WriteLine();
@@ -238,7 +244,7 @@ namespace WinFolderCleanerApp.Tests
 
             OverlayConfig bad = new OverlayConfig { RefreshMs = 5, OpacityPct = 5, FontSize = 99f, MonitorIndex = -3, Hotkey = "" };
             bad.Sanitize();
-            Runner.Eq("limita atualização", bad.RefreshMs, 250);
+            Runner.Eq("limita atualização", bad.RefreshMs, 100);
             Runner.Eq("limita opacidade", bad.OpacityPct, 40);
             Runner.Near("limita fonte", bad.FontSize, 16, 0.001);
             Runner.Eq("monitor negativo", bad.MonitorIndex, 0);
@@ -549,20 +555,21 @@ namespace WinFolderCleanerApp.Tests
             Runner.Check("tag inválida = null", SemVer.Parse("lixo") == null);
 
             string ver = Assembly.GetExecutingAssembly().GetName().Version.ToString();
-            Runner.Eq("AssemblyVersion", ver, "3.0.0.0");
-            Runner.Eq("Updater.CurrentVersion", Updater.CurrentVersion(), "3.0.0");
+            Runner.Eq("AssemblyVersion", ver, "4.2.0.0");
+            Runner.Eq("Updater.CurrentVersion", Updater.CurrentVersion(), "4.2.0");
 
             string ch = Path.Combine(Runner.RepoRoot, "CHANGELOG.md");
             if (File.Exists(ch))
             {
                 string[] lines = File.ReadAllLines(ch, Encoding.UTF8);
                 string first = lines.FirstOrDefault(l => l.StartsWith("## "));
-                Runner.Eq("primeira seção do CHANGELOG", (first ?? "").Trim(), "## 3.0.0");
+                Runner.Eq("primeira seção do CHANGELOG", (first ?? "").Trim(), "## 4.2.0");
             }
             else Runner.Check("CHANGELOG.md existe", false, ch);
 
             string readme = Path.Combine(Runner.RepoRoot, "README.md");
-            if (File.Exists(readme)) Runner.Check("README cita 3.0", File.ReadAllText(readme, Encoding.UTF8).Contains("3.0"));
+            if (File.Exists(readme)) Runner.Check("README cita 4.2", File.ReadAllText(readme, Encoding.UTF8).Contains("4.2"));
+            Runner.Eq("WhatsNew.Version = versão do programa", WhatsNew.Version, Updater.CurrentVersion());
         }
     }
 
@@ -647,6 +654,543 @@ namespace WinFolderCleanerApp.Tests
             var lines = new List<HudLine>();
             OverlayForm.BuildLines(cfg, snap, null, new FpsReading(), "", TimeSpan.Zero, lines);
             Runner.Check("HUD respeita MetricOrder personalizado", lines.Count >= 2 && lines[0].Key == "RAM" && lines[1].Key == "CPU");
+        }
+    }
+
+    static class V31Tests
+    {
+        public static void All()
+        {
+            // estatística do teste de velocidade: descarta fatias lentas (30%) e as mais rápidas (10%)
+            List<double> sl = new List<double> { 10, 100, 100, 100, 100, 100, 100, 100, 100, 900 };
+            Runner.Near("Robust ignora pico e começo lento", NetTest.Robust(sl), 100, 0.01);
+            Runner.Near("Robust com poucas fatias = média", NetTest.Robust(new List<double> { 50, 150 }), 100, 0.01);
+            Runner.Near("Robust vazio = 0", NetTest.Robust(new List<double>()), 0, 0.001);
+
+            SpeedResult r = new SpeedResult { PingMs = 20, LoadedPingDownMs = 30, LoadedPingUpMs = 25, DownMbps = 200, UpMbps = 50 };
+            Runner.Eq("Bufferbloat nota A (+10 ms)", r.BloatGrade, "A");
+            r.LoadedPingDownMs = 150; Runner.Eq("Bufferbloat nota D (+130 ms)", r.BloatGrade, "D");
+            r.LoadedPingDownMs = -1; r.LoadedPingUpMs = -1; Runner.Eq("Sem medição sob carga = sem nota", r.BloatGrade, "");
+            Runner.Check("Veredito positivo", NetTest.Verdict(new SpeedResult { PingMs = 15, JitterMs = 2, DownMbps = 300, UpMbps = 40 }).StartsWith("Ótima"));
+            Runner.Check("Veredito alerta jogos com ping alto", NetTest.Verdict(new SpeedResult { PingMs = 120, JitterMs = 2, DownMbps = 300, UpMbps = 40 }).Contains("jogos"));
+
+            // leitor de logs
+            string txt = "[2026-12-01 10:00:00] [INFO] [Rede] Teste de velocidade — ↓ 100 Mbps\r\n[2026-12-01 10:05:00] [ERROR] [HUD] Tick\r\nSystem.Exception: x\r\n  at A.B()\r\n\r\n";
+            List<LogEntry> le = LogReader.Parse(txt, "teste");
+            Runner.Eq("LogReader: 2 entradas", le.Count, 2);
+            Runner.Check("LogReader: separa operação e mensagem", le[0].Operation == "Teste de velocidade" && le[0].Message.StartsWith("↓"));
+            Runner.Check("LogReader: guarda a pilha do erro", le[1].Level == "ERROR" && le[1].Detail.Contains("System.Exception") && le[1].Detail.Contains("A.B()"));
+
+            // histórico
+            HistoryLog.Clear();
+            Runner.Eq("Histórico limpo", HistoryLog.All().Count, 0);
+            HistoryLog.Add("Limpeza", "Teste", "alvo", "Sucesso", "a", "b", true, "", "recycle_bin");
+            Runner.Check("Resumo do histórico cita 1 operação", HistoryLog.Summary(HistoryLog.All()).StartsWith("1 operações"));
+            HistoryLog.Clear();
+
+            // HUD v3.1
+            OverlayConfig c = new OverlayConfig { CornerRadius = 99, ScalePct = 5, BgStyle = "xyz" };
+            c.Sanitize();
+            Runner.Check("HUD sanitiza cantos, escala e fundo", c.CornerRadius == 20 && c.ScalePct == 70 && c.BgStyle == "Vidro");
+            Color cc;
+            Runner.Check("Cor hex válida", OverlayConfig.TryParseHex("#22D3EE", out cc) && cc.R == 0x22 && cc.G == 0xD3 && cc.B == 0xEE);
+            Runner.Check("Cor hex inválida", !OverlayConfig.TryParseHex("#12", out cc) && !OverlayConfig.TryParseHex("zzzzzz", out cc));
+            c.AccentName = "Personalizada"; c.AccentHex = "#102030";
+            Runner.Check("Cor própria vira destaque", c.AccentColor().R == 0x10 && c.AccentColor().B == 0x30);
+            c.ApplyPreset("Competitivo"); Runner.Check("Preset Competitivo: horizontal sem cabeçalho", c.Horizontal && !c.ShowHeader);
+            c.ApplyPreset("Completa"); Runner.Check("Preset Completa religa o cabeçalho", c.ShowHeader && !c.Horizontal);
+            c.ApplyPreset("Streamer"); Runner.Check("Preset Streamer: vertical com gráfico", !c.Horizontal && c.ShowFrameGraph);
+            c.FontSize = 10; c.ScalePct = 200; Runner.Near("Escala dobra a fonte", c.Fs(), 20, 0.01);
+            OverlayConfig back = OverlayConfig.FromJson(new JavaScriptSerializer().Serialize(c));
+            Runner.Check("Campos novos sobrevivem ao JSON", back != null && back.ScalePct == 200 && back.AccentHex == "#102030");
+            OverlayConfig old = OverlayConfig.FromJson("{\"ConfigVersion\":2,\"FontSize\":10}");
+            Runner.Check("JSON antigo (3.0) mantém visual padrão", old != null && old.BgStyle == "Vidro" && old.ShowHeader && old.ColorByLoad && old.CornerRadius == 8);
+
+            // cores por carga desligadas
+            HwSnapshot snap = new HwSnapshot { CpuUsagePct = 95, RamUsagePct = 95 };
+            OverlayConfig nc = new OverlayConfig { ShowFps = false, ShowFpsLow = false, ShowFrameTime = false, ShowRefreshFps = false, ShowClock = false, ColorByLoad = false, ShowCpu = true, ShowRam = true };
+            var lines = new List<HudLine>();
+            OverlayForm.BuildLines(nc, snap, null, new FpsReading(), "", TimeSpan.Zero, lines);
+            Runner.Check("Sem cores por carga: RAM alta não fica vermelha", lines.Count > 0 && lines.All(l => l.Color.ToArgb() != Theme.Red.ToArgb()));
+
+            // temas
+            ThemeMode before = Theme.CurrentMode; AccentMode beforeA = Theme.CurrentAccent;
+            Theme.Apply(ThemeMode.Nord, AccentMode.Ciano, false);
+            Runner.Check("Tema Nord aplicado", Theme.Bg.R == 36 && Theme.Accent.R == 136);
+            Theme.Apply(ThemeMode.Grafite, AccentMode.Lima, false);
+            Runner.Check("Tema Grafite + cor Lima", Theme.Bg.R == 24 && Theme.Accent.G == 204);
+            Theme.Apply(ThemeMode.Oceano, AccentMode.Laranja, false);
+            Runner.Check("Tema Oceano + cor Laranja", Theme.Bg.B == 28 && Theme.Accent.R == 249);
+            Theme.Apply(ThemeMode.Auto, AccentMode.Ciano, false);
+            Runner.Check("Tema Automático resolve para claro ou escuro", Theme.Effective == ThemeMode.Branco || Theme.Effective == ThemeMode.Preto);
+            Theme.Apply(before, beforeA, false);
+
+
+            // v3.1.1: suavização e FPS via RTSS
+            Smoother sm = new Smoother();
+            Runner.Near("Smoother: primeira leitura passa direto", sm.Next(8, 0.5), 8, 0.001);
+            Runner.Near("Smoother: sobe pela metade com alpha 0,5", sm.Next(30, 0.5), 19, 0.001);
+            Runner.Near("Smoother alpha 1 = valor cru", new Smoother().Next(42, 1.0), 42, 0.001);
+            Runner.Near("Nível 0 = cru", Smoother.AlphaFor(0, 250), 1.0, 0.001);
+            Runner.Check("Mesma memória em 100 ms e 250 ms", Math.Abs((1 - Smoother.AlphaFor(1, 100)) * (1 - Smoother.AlphaFor(1, 100)) * (1 - Smoother.AlphaFor(1, 50)) - (1 - Smoother.AlphaFor(1, 250))) < 0.1);
+
+            byte[] mem = new byte[36 + 2 * 1000];
+            BitConverter.GetBytes(0x52545353u).CopyTo(mem, 0); BitConverter.GetBytes(0x00020005u).CopyTo(mem, 4);
+            BitConverter.GetBytes(1000u).CopyTo(mem, 8); BitConverter.GetBytes(36u).CopyTo(mem, 12); BitConverter.GetBytes(2u).CopyTo(mem, 16);
+            Action<int, uint, string, uint, uint, uint> ent = delegate(int i, uint pid, string path, uint t0, uint t1, uint fr)
+            {
+                int o = 36 + i * 1000;
+                BitConverter.GetBytes(pid).CopyTo(mem, o); Encoding.ASCII.GetBytes(path).CopyTo(mem, o + 4);
+                BitConverter.GetBytes(t0).CopyTo(mem, o + 268); BitConverter.GetBytes(t1).CopyTo(mem, o + 272); BitConverter.GetBytes(fr).CopyTo(mem, o + 276);
+            };
+            ent(0, 100, "C:\\Games\\jogo.exe", 10000, 11000, 144);
+            ent(1, 200, "C:\\Games\\outro.exe", 10000, 11000, 60);
+            FpsReading rt = RtssFps.Parse(mem, 200, 11500);
+            Runner.Check("RTSS: escolhe o processo em foco", rt.Valid && rt.Process == "outro" && Math.Abs(rt.Fps - 60) < 0.01);
+            rt = RtssFps.Parse(mem, 999, 11500);
+            Runner.Check("RTSS: sem foco usa o maior FPS", rt.Valid && rt.Process == "jogo" && Math.Abs(rt.Fps - 144) < 0.01);
+            Runner.Check("RTSS: entrada antiga é ignorada", !RtssFps.Parse(mem, 100, 20000).Valid);
+            BitConverter.GetBytes(0xDEADu).CopyTo(mem, 0);
+            Runner.Check("RTSS: assinatura inválida", !RtssFps.Parse(mem, 100, 11500).Valid);
+
+            // changelog tem a seção 3.1.0 e as notas embutidas citam o teste de velocidade
+            Runner.Check("WhatsNew tem conteúdo", WhatsNew.Notes.Contains("Armazenamento") && WhatsNew.Notes.Contains("Discos") && WhatsNew.Notes.Contains("atualização"));
+        }
+    }
+
+    static class V41Tests
+    {
+        public static void All()
+        {
+            // maiores arquivos: mantém só os TopKeep maiores, em ordem
+            SizeResult r = new SizeResult();
+            List<BigFile> c = new List<BigFile>();
+            for (int i = 1; i <= 100; i++) c.Add(new BigFile { Path = "f" + i, Size = i * 1048576L });
+            r.OfferTop(c);
+            Runner.Eq("top: mantém 60", r.Top.Count, SizeResult.TopKeep);
+            Runner.Eq("top: maior primeiro", r.Top[0].Size, 100 * 1048576L);
+            Runner.Eq("top: menor mantido", r.Top[r.Top.Count - 1].Size, 41 * 1048576L);
+            Runner.Eq("top: TopMin", r.TopMin, 41 * 1048576L);
+            r.OfferTop(new List<BigFile> { new BigFile { Path = "x", Size = 500 * 1048576L } });
+            Runner.Eq("top: novo gigante entra no topo", r.Top[0].Path, "x");
+            Runner.Eq("top: continua 60", r.Top.Count, SizeResult.TopKeep);
+            Runner.Check("top: lista vazia é ignorada", Do(delegate { r.OfferTop(new List<BigFile>()); }));
+
+            // texto
+            Runner.Eq("Sentence: CAIXA ALTA", Theme.Sentence("LIMPEZA & DISCO"), "Limpeza & disco");
+            Runner.Eq("Sentence: já misto não muda", Theme.Sentence("Limpeza"), "Limpeza");
+            Runner.Eq("Sentence: vazio", Theme.Sentence(""), "");
+            Runner.Eq("Pct: pequeno", Fmt.Pct(3.46), "3,5%");
+            Runner.Eq("Pct: grande", Fmt.Pct(36.4), "36%");
+
+            // cores
+            Color b0 = Theme.Blend(Color.White, 0, Color.Black), b1 = Theme.Blend(Color.White, 255, Color.Black);
+            Runner.Eq("Blend: alfa 0 = fundo", b0.R, (byte)0);
+            Runner.Eq("Blend: alfa 255 = topo", b1.R, (byte)255);
+            Runner.Check("OnColor: texto escuro sobre claro", Theme.OnColor(Color.White).R < 80);
+            Runner.Check("OnColor: texto claro sobre escuro", Theme.OnColor(Color.Black).R > 200);
+            Runner.Eq("Pigment: cicla em 8", FileKinds.Pigment(9), FileKinds.Pigment(1));
+            Runner.Eq("Pigment: negativo não quebra", FileKinds.Pigment(-1), FileKinds.Pigment(7));
+
+            // trilha e locais
+            List<KeyValuePair<string, string>> cr = CrumbBar.Crumbs(@"D:\Jogos\Steam");
+            Runner.Eq("trilha: 3 partes", cr.Count, 3);
+            Runner.Eq("trilha: raiz acumulada", cr[0].Value, "D:\\");
+            Runner.Eq("trilha: última", cr[2].Value, @"D:\Jogos\Steam");
+            List<DriveCard> q = DiskSmart.QuickDrives();
+            Runner.Check("QuickDrives não lança e tem total > 0", q.All(d => d.Total > 0));
+        }
+
+        static bool Do(Action a) { try { a(); return true; } catch { return false; } }
+    }
+
+    static class V42Tests
+    {
+        public static void All()
+        {
+            // Tokens visuais em escuro e claro
+            Theme.Apply(ThemeMode.Padrao, AccentMode.Ciano, false);
+            Runner.Check("v4.2: tokens de raio válidos", Theme.RadiusCard >= Theme.RadiusControl && Theme.RadiusControl > 0);
+            Runner.Check("v4.2: SuccessBg escuro mantém fundo escuro", Theme.SuccessBg.R < 80 && Theme.SuccessBg.G > Theme.Panel.G);
+            Theme.Apply(ThemeMode.Branco, AccentMode.Ciano, false);
+            Runner.Check("v4.2: tema claro tem fundo claro nos cards de status", Theme.SuccessBg.R > 180 && Theme.WarnBg.R > 200);
+            Theme.Apply(ThemeMode.Padrao, AccentMode.Ciano, false);
+
+            // RowList: preserva cache em atualizações com keepScroll=true e não descarta tudo acima de 160 linhas
+            using (var rl = new RowList())
+            {
+                rl.SetBounds(0, 0, 800, 400);
+                Func<int, string, Row> mk = delegate(int i, string val)
+                {
+                    return new Row { Title = "Item " + i, Sub = "C:\\Pasta\\" + i, SizeText = val, Pill = "OK", PillColor = Theme.Green, Tag = "tag_" + i, Icon = 3 };
+                };
+                var list1 = new List<Row>();
+                for (int i = 0; i < 220; i++) list1.Add(mk(i, "10 MB"));
+                rl.SetItems(list1, false);
+                RowList.PaintedRows = 0;
+                using (var bmp = new Bitmap(800, 400))
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    var m = typeof(System.Windows.Forms.Control).GetMethod("OnPaint", BindingFlags.NonPublic | BindingFlags.Instance);
+                    m.Invoke(rl, new object[] { new System.Windows.Forms.PaintEventArgs(g, new Rectangle(0, 0, 800, 400)) });
+                }
+                int firstPaint = RowList.PaintedRows;
+                Runner.Check("v4.2: primeira pintura desenhou linhas visíveis", firstPaint > 0 && firstPaint <= 15);
+
+                // Segunda atualização com keepScroll=true onde só a linha 1 mudou
+                var list2 = new List<Row>();
+                for (int i = 0; i < 220; i++) list2.Add(mk(i, i == 1 ? "99 MB" : "10 MB"));
+                rl.SetItems(list2, true);
+                RowList.PaintedRows = 0;
+                using (var bmp = new Bitmap(800, 400))
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    var m = typeof(System.Windows.Forms.Control).GetMethod("OnPaint", BindingFlags.NonPublic | BindingFlags.Instance);
+                    m.Invoke(rl, new object[] { new System.Windows.Forms.PaintEventArgs(g, new Rectangle(0, 0, 800, 400)) });
+                }
+                Runner.Check("v4.2: atualização preserva bitmaps inalterados", RowList.PaintedRows == 1, "repintou " + RowList.PaintedRows);
+            }
+
+            // Segurança, DriverAudit e HUD v4.2
+            DateTime now = new DateTime(2026, 6, 1);
+            Runner.Check("v4.2: driver Intel data simbólica 1968 não gera falso alerta",
+                DriverAudit.Classify(0, true, "SYSTEM", new DateTime(1968, 7, 18), now, "Intel") == "OK");
+            Runner.Check("v4.2: ponte USB antiga não é tratada como driver crítico",
+                DriverAudit.Classify(0, true, "USB", now.AddYears(-6), now, "ASMedia") == "OK");
+            Runner.Check("v4.2: pasta .ssh e Package Cache protegidas pelo Guard",
+                Guard.IsSystem(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh")) &&
+                Guard.IsSystem(Path.Combine(Environment.GetEnvironmentVariable("ProgramData") ?? "C:\\ProgramData", "Package Cache")));
+
+            var hud = new OverlayConfig();
+            hud.ApplyPreset("Afterburner");
+            Runner.Check("v4.2: preset Afterburner aplica SemFundo, contorno e métricas",
+                hud.BgStyle == "SemFundo" && hud.TextShadow == 2 && !hud.ShowAccentBar && hud.ShowVramPct);
+            hud.TextShadow = 9; hud.TempWarnC = 80; hud.TempCritC = 70;
+            hud.Sanitize();
+            Runner.Check("v4.2: OverlayConfig.Sanitize limita contorno e faixa térmica",
+                hud.TextShadow == 2 && hud.TempCritC >= hud.TempWarnC + 5);
+            Runner.Check("v4.2: dispositivo código 22 vira Desativado e não crítico",
+                DriverAudit.Classify(22, true, "DISPLAY", now, now, "Microsoft") == "Desativado" &&
+                DriverAudit.Classify(24, true, "MONITOR", now, now, "Generic") == "Desconectado" &&
+                DriverAudit.Classify(28, true, "SYSTEM", now, now, "Intel") == "Sem driver");
+            var smbus = new DriverItem { Device = "Controlador de barramento SM", ErrorCode = 28, HardwareId = "PCI\\VEN_8086&DEV_7A23" };
+            DriverAudit.DiagnoseDevice(smbus);
+            Runner.Check("v4.2: DiagnoseDevice identifica chipset Intel e gera guia de correção",
+                smbus.Hint.Contains("Intel") && smbus.FixSteps.Contains("Chipset"));
+            hud.ApplyPreset("Afterburner");
+            hud.ApplyPreset("Completa");
+            Runner.Check("v4.2: voltar de Afterburner para Completa restaura Vidro e sombra 1",
+                hud.BgStyle == "Vidro" && hud.TextShadow == 1 && hud.ShowHeader && hud.ShowBorder);
+        }
+    }
+
+    static class V40Tests
+    {
+        static void Write(string p, int bytes, byte fill) { Directory.CreateDirectory(Path.GetDirectoryName(p)); byte[] b = new byte[bytes]; for (int i = 0; i < b.Length; i++) b[i] = fill; File.WriteAllBytes(p, b); }
+
+        public static void All(string tmp)
+        {
+            // --- treemap squarified: áreas proporcionais, dentro dos limites e sem sobreposição
+            Random rnd = new Random(7);
+            var nodes = new List<TreemapNode>();
+            for (int i = 0; i < 30; i++) nodes.Add(new TreemapNode { Name = "n" + i, Size = 1000 + rnd.Next(1, 900000) });
+            var box = new RectangleF(0, 0, 1000, 400);
+            TreemapView.LayoutSquarified(nodes, box);
+            double totalSize = nodes.Sum(n => (double)n.Size), areaSum = 0; bool inside = true, overlap = false;
+            foreach (var n in nodes)
+            {
+                areaSum += n.Rect.Width * n.Rect.Height;
+                if (n.Rect.X < -0.5f || n.Rect.Y < -0.5f || n.Rect.Right > 1000.5f || n.Rect.Bottom > 400.5f) inside = false;
+                Runner.Near("treemap: área proporcional ao tamanho", n.Rect.Width * n.Rect.Height / (1000.0 * 400.0), n.Size / totalSize, 0.002);
+            }
+            Runner.Check("treemap: ocupa toda a área", Math.Abs(areaSum - 400000) < 400);
+            Runner.Check("treemap: tudo dentro dos limites", inside);
+            for (int i = 0; i < nodes.Count && !overlap; i++)
+                for (int j = i + 1; j < nodes.Count; j++)
+                {
+                    var r = RectangleF.Intersect(nodes[i].Rect, nodes[j].Rect);
+                    if (r.Width > 0.6f && r.Height > 0.6f) { overlap = true; break; }
+                }
+            Runner.Check("treemap: sem sobreposição", !overlap);
+            double worst = nodes.Max(n => Math.Max(n.Rect.Width / n.Rect.Height, n.Rect.Height / n.Rect.Width));
+            Runner.Check("treemap: blocos próximos de quadrados (pior proporção < 6)", worst < 6, "pior " + worst.ToString("0.0"));
+            var one = new List<TreemapNode> { new TreemapNode { Size = 5 } };
+            TreemapView.LayoutSquarified(one, new RectangleF(0, 0, 100, 50));
+            Runner.Check("treemap: um item ocupa tudo", Math.Abs(one[0].Rect.Width - 100) < 0.01 && Math.Abs(one[0].Rect.Height - 50) < 0.01);
+            TreemapView.LayoutSquarified(new List<TreemapNode>(), box);
+
+            // --- categorias de arquivo
+            Runner.Eq("tipo: mp4", FileKinds.Of("filme.MP4"), 0);
+            Runner.Eq("tipo: png", FileKinds.Of("a.png"), 1);
+            Runner.Eq("tipo: zip", FileKinds.Of("x.zip"), 4);
+            Runner.Eq("tipo: sem extensão", FileKinds.Of("LEIAME"), FileKinds.Other);
+            Runner.Eq("tipo: termina em ponto", FileKinds.Of("a."), FileKinds.Other);
+            Runner.Eq("tipo: desconhecido", FileKinds.Of("a.qwerty"), FileKinds.Other);
+            Runner.Eq("tipo: nomes e cores batem", FileKinds.Names.Length, FileKinds.Colors.Length);
+
+            // --- medição paralela de pastas
+            string root = Path.Combine(tmp, "medir");
+            Write(Path.Combine(root, "a", "f1.mp4"), 1000, 1);
+            Write(Path.Combine(root, "a", "b", "f2.png"), 500, 2);
+            Write(Path.Combine(root, "a", "b", "c", "f3.txt"), 250, 3);
+            Write(Path.Combine(root, "z", "f4.bin"), 4096, 4);
+            Directory.CreateDirectory(Path.Combine(root, "vazia"));
+            string[] roots = { Path.Combine(root, "a"), Path.Combine(root, "z"), Path.Combine(root, "vazia") };
+            var res = new SizeResult[3]; for (int i = 0; i < 3; i++) res[i] = new SizeResult();
+            foreach (int workers in new int[] { 1, 4 })
+            {
+                for (int i = 0; i < 3; i++) res[i] = new SizeResult();
+                FastFs.MeasureTrees(roots, res, System.Threading.CancellationToken.None, workers);
+                Runner.Eq("medição (" + workers + " threads): tamanho de a", res[0].Size, 1750L);
+                Runner.Eq("medição (" + workers + " threads): arquivos de a", res[0].Files, 3);
+                Runner.Eq("medição (" + workers + " threads): subpastas de a", res[0].Dirs, 2);
+                Runner.Eq("medição (" + workers + " threads): tamanho de z", res[1].Size, 4096L);
+                Runner.Eq("medição (" + workers + " threads): pasta vazia", res[2].Size, 0L);
+                Runner.Check("medição (" + workers + " threads): todas concluídas", res[0].Done && res[1].Done && res[2].Done);
+                Runner.Eq("medição: vídeos", res[0].Kinds[0], 1000L);
+                Runner.Eq("medição: imagens", res[0].Kinds[1], 500L);
+                Runner.Eq("medição: documentos", res[0].Kinds[3], 250L);
+                Runner.Check("medição: data mais recente preenchida", res[0].Newest > 0);
+            }
+            var cancel = new System.Threading.CancellationTokenSource(); cancel.Cancel();
+            FastFs.MeasureTrees(roots, new SizeResult[] { new SizeResult(), new SizeResult(), new SizeResult() }, cancel.Token, 2);   // não pode travar
+            var listed = new List<FsEntry>();
+            Runner.Check("FastFs.List: pasta inexistente = false", !FastFs.List(Path.Combine(root, "nao-existe"), listed));
+            Runner.Check("FastFs.List: lista a pasta", FastFs.List(root, listed) && listed.Count == 3 && listed.Count(e => e.IsDir) == 3);
+
+            // --- duplicados (ExtraTools)
+            string dd = Path.Combine(tmp, "dups");
+            Write(Path.Combine(dd, "orig.bin"), 200000, 9);
+            Write(Path.Combine(dd, "sub", "copia.bin"), 200000, 9);
+            Write(Path.Combine(dd, "sub", "outro.bin"), 200000, 8);   // mesmo tamanho, conteúdo diferente
+            Write(Path.Combine(dd, "pequeno1.bin"), 1000, 5);          // abaixo do mínimo
+            Write(Path.Combine(dd, "pequeno2.bin"), 1000, 5);
+            File.SetLastWriteTimeUtc(Path.Combine(dd, "orig.bin"), new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            File.SetLastWriteTimeUtc(Path.Combine(dd, "sub", "copia.bin"), new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            var groups = ExtraTools.FindDuplicates(dd, new Op());
+            Runner.Eq("duplicados: 1 grupo", groups.Count, 1);
+            if (groups.Count == 1)
+            {
+                Runner.Eq("duplicados: 2 arquivos", groups[0].Files.Count, 2);
+                Runner.Eq("duplicados: a mais antiga primeiro (a que fica)", Path.GetFileName(groups[0].Files[0].Path), "orig.bin");
+                Runner.Eq("duplicados: espaço recuperável", groups[0].WastedBytes, 200000L);
+            }
+            Runner.Eq("duplicados: mínimo menor acha os pequenos", ExtraTools.FindDuplicates(dd, new Op(), 512).Count, 2);
+
+            // --- S.M.A.R.T.: vereditos
+            Func<DiskRaw, DiskCard> ev = DiskSmart.Evaluate;
+            Runner.Eq("smart: saudável", ev(new DiskRaw { Health = 0, Media = "SSD", Temp = 40, Wear = 5 }).Verdict, DiskVerdict.Good);
+            Runner.Eq("smart: falha prevista = crítico", ev(new DiskRaw { Health = 0, PredictFail = true }).Verdict, DiskVerdict.Critical);
+            Runner.Eq("smart: não saudável = crítico", ev(new DiskRaw { Health = 2 }).Verdict, DiskVerdict.Critical);
+            Runner.Eq("smart: desgaste 96% = crítico", ev(new DiskRaw { Health = 0, Media = "SSD", Wear = 96 }).Verdict, DiskVerdict.Critical);
+            Runner.Eq("smart: desgaste 85% = atenção", ev(new DiskRaw { Health = 0, Media = "SSD", Wear = 85 }).Verdict, DiskVerdict.Warning);
+            Runner.Eq("smart: SSD 75 °C = atenção", ev(new DiskRaw { Health = 0, Media = "SSD", Temp = 75 }).Verdict, DiskVerdict.Warning);
+            Runner.Eq("smart: HDD 75 °C = crítico", ev(new DiskRaw { Health = 0, Media = "HDD", Temp = 75 }).Verdict, DiskVerdict.Critical);
+            Runner.Eq("smart: erros não corrigidos = atenção", ev(new DiskRaw { Health = 0, ReadErrUncorrected = 3 }).Verdict, DiskVerdict.Warning);
+            Runner.Eq("smart: sem dados", ev(new DiskRaw()).Verdict, DiskVerdict.Unknown);
+            Runner.Eq("smart: pendrive sem dados", ev(new DiskRaw { Bus = "USB" }).Verdict, DiskVerdict.Unknown);
+            DiskCard card = ev(new DiskRaw { Index = 1, Model = "Teste", Health = 0, Media = "SSD", Bus = "NVMe", Size = 500000000000, Temp = 41, Wear = 10, PowerOnHours = 480, Letters = "C:" });
+            Runner.Check("smart: métricas preenchidas", card.Metrics.Any(m => m.Key == "Temperatura" && m.Value.StartsWith("41")) && card.Metrics.Any(m => m.Key == "Vida útil restante" && m.Value == "90%"));
+            Runner.Check("smart: meta com tipo e unidade", card.Meta.Contains("NVMe") && card.Meta.Contains("C:"));
+            Runner.Check("relatório de discos cita o disco", DiskHealthPage.BuildReport(new List<DiskCard> { card }, new List<DriveCard>()).Contains("Teste"));
+            var dc = new DriveCard { Letter = "C:", Label = "Sistema", Total = 1000, Free = 100 };
+            Runner.Near("unidade: fração usada", dc.UsedFraction, 0.9, 0.0001);
+            Runner.Eq("unidade: título", dc.Title, "C:  Sistema");
+
+            // --- trilha de navegação e CSV
+            var cr = CrumbBar.Crumbs(@"C:\Users\ana\Downloads");
+            Runner.Eq("trilha: 4 pedaços", cr.Count, 4);
+            Runner.Eq("trilha: raiz", cr[0].Value, @"C:\");
+            Runner.Eq("trilha: acumulado", cr[2].Value, @"C:\Users\ana");
+            Runner.Eq("trilha: vazia", CrumbBar.Crumbs("").Count, 0);
+            Runner.Eq("csv: simples", StorageMapPageCsv("abc"), "abc");
+            Runner.Eq("csv: ponto e vírgula", StorageMapPageCsv("a;b"), "\"a;b\"");
+            Runner.Eq("csv: aspas", StorageMapPageCsv("diz \"oi\""), "\"diz \"\"oi\"\"\"");
+
+            // --- 4.0.1: consumo (Início e Armazenamento)
+            Runner.Eq("nível pasta: leve", UsageMath.ShareLevel(5), 0);
+            Runner.Eq("nível pasta: médio", UsageMath.ShareLevel(20), 1);
+            Runner.Eq("nível pasta: pesado", UsageMath.ShareLevel(66), 2);
+            Runner.Eq("nível disco: tranquilo", UsageMath.DiskLevel(0.5), 0);
+            Runner.Eq("nível disco: atenção", UsageMath.DiskLevel(0.8), 1);
+            Runner.Eq("nível disco: quase cheio", UsageMath.DiskLevel(0.95), 2);
+            Runner.Eq("pasta no disco: muito", UsageMath.FolderOfDiskLevel(30), 2);
+            Runner.Eq("lido: GB com vírgula", UsageMath.ParseSize("19,0 GB liberados (32 itens)"), 20401094656L);
+            Runner.Eq("lido: MB", UsageMath.ParseSize("512 MB liberados"), 536870912L);
+            Runner.Eq("lido: milhar com ponto", UsageMath.ParseSize("1.024 MB"), 1073741824L);
+            Runner.Eq("lido: texto sem tamanho", UsageMath.ParseSize("—"), 0L);
+            var hist = new List<HistoryEntry> {
+                new HistoryEntry { Category = "Limpeza", Result = "Sucesso", Timestamp = "2026-12-20 10:00:00", After = "1,0 GB liberados (2 itens)" },
+                new HistoryEntry { Category = "Limpeza", Result = "Sucesso", Timestamp = "2026-12-20 18:00:00", After = "512 MB liberados (2 itens)" },
+                new HistoryEntry { Category = "Limpeza", Result = "Cancelado", Timestamp = "2026-12-19 10:00:00", After = "9 GB liberados" },
+                new HistoryEntry { Category = "Otimização", Result = "Sucesso", Timestamp = "2026-12-19 10:00:00", After = "5 GB" },
+                new HistoryEntry { Category = "Limpeza", Result = "Sucesso", Timestamp = "2026-12-10 09:00:00", After = "100 MB liberados" } };
+            long[] fpd = UsageMath.FreedPerDay(hist, 7, new DateTime(2026, 12, 20, 12, 0, 0));
+            Runner.Eq("histórico: hoje soma as duas", fpd[6], 1073741824L + 536870912L);
+            Runner.Eq("histórico: cancelado e outra categoria não contam", fpd[5], 0L);
+            Runner.Eq("histórico: fora do período não entra", fpd.Sum(), 1073741824L + 536870912L);
+            Theme.Apply(ThemeMode.Padrao, AccentMode.Ciano, false);
+            Runner.Check("tema padrão é o Azul-noite", Theme.ModeName(Theme.CurrentMode) == "Azul-noite" && Theme.Bg.B == 18);
+
+            // --- legibilidade
+            Runner.Eq("escala: mínimo", Theme.ClampScale(0.5f), 1f);
+            Runner.Eq("escala: máximo", Theme.ClampScale(3f), 1.4f);
+            Runner.Eq("escala: nome Normal", Theme.TextScaleName(1f), "Normal");
+            Runner.Eq("escala: nome Grande", Theme.TextScaleName(1.12f), "Grande");
+            Runner.Eq("escala: nome Muito grande", Theme.TextScaleName(1.25f), "Muito grande");
+            Runner.Check("rolagem: linhas por clique > 0", SmoothScroller.NotchPixels(20) > 0);
+        }
+
+        static string StorageMapPageCsv(string s) { return StorageMapPage.CsvEscape(s); }
+    }
+
+    static class V35Tests
+    {
+        static void Put(byte[] b, int o, uint v) { BitConverter.GetBytes(v).CopyTo(b, o); }
+        static void Ip(byte[] b, int o, int a, int c, int d, int e) { b[o] = (byte)a; b[o + 1] = (byte)c; b[o + 2] = (byte)d; b[o + 3] = (byte)e; }
+        static void Port(byte[] b, int o, int p) { b[o] = (byte)(p >> 8); b[o + 1] = (byte)(p & 0xFF); }
+
+        public static void All(string tmp)
+        {
+            Conn();
+            Lock(tmp);
+            Tune();
+            CleanTargets(tmp);
+            Tweaks();
+            Restore();
+        }
+
+        static void Conn()
+        {
+            // TCP IPv4: 2 linhas de 24 bytes (estado, local, porta, remoto, porta, pid)
+            byte[] t4 = new byte[4 + 2 * 24];
+            Put(t4, 0, 2);
+            Put(t4, 4, 2); Ip(t4, 8, 0, 0, 0, 0); Port(t4, 12, 8080); Put(t4, 24, 1234);
+            Put(t4, 28, 5); Ip(t4, 32, 192, 168, 1, 10); Port(t4, 36, 50123); Ip(t4, 40, 142, 250, 80, 46); Port(t4, 44, 443); Put(t4, 48, 4321);
+            List<ConnInfo> l = Connections.ParseTcp4(t4);
+            Runner.Eq("TCP4: 2 linhas", l.Count, 2);
+            Runner.Check("TCP4: escuta na 8080 aberta para a rede", l[0].IsListening && l[0].LocalPort == 8080 && l[0].Local == "0.0.0.0" && l[0].OpenToNetwork && l[0].Pid == 1234 && l[0].State == "Escutando");
+            Runner.Check("TCP4: conexão estabelecida", l[1].StateCode == 5 && l[1].Local == "192.168.1.10" && l[1].LocalPort == 50123 && l[1].Remote == "142.250.80.46" && l[1].RemotePort == 443 && l[1].Pid == 4321 && !l[1].IsListening);
+            Runner.Check("TCP4: porta 443 em ordem de rede", l[1].RemotePort == 443 && l[0].LocalPort != 0x901F);
+
+            // buffer cortado não pode estourar: diz 5 linhas, mas só cabe 1
+            byte[] cut = new byte[4 + 24]; Put(cut, 0, 5); Put(cut, 4, 2); Port(cut, 12, 80);
+            Runner.Eq("TCP4: tabela truncada", Connections.ParseTcp4(cut).Count, 1);
+            Runner.Eq("TCP4: buffer nulo", Connections.ParseTcp4(null).Count, 0);
+            Runner.Eq("TCP4: buffer vazio", Connections.ParseTcp4(new byte[2]).Count, 0);
+
+            byte[] u4 = new byte[4 + 12]; Put(u4, 0, 1); Ip(u4, 4, 127, 0, 0, 1); Port(u4, 8, 5353); Put(u4, 12, 777);
+            List<ConnInfo> u = Connections.ParseUdp4(u4);
+            Runner.Check("UDP4: porta 5353 só local", u.Count == 1 && u[0].LocalPort == 5353 && u[0].Pid == 777 && u[0].LocalOnly && !u[0].IsTcp && u[0].Proto == "UDP");
+
+            byte[] t6 = new byte[4 + 56]; Put(t6, 0, 1);
+            t6[4 + 15] = 1;                                   // ::1
+            Port(t6, 4 + 20, 3000); Put(t6, 4 + 48, 2); Put(t6, 4 + 52, 99);
+            List<ConnInfo> s6 = Connections.ParseTcp6(t6);
+            Runner.Check("TCP6: ::1 porta 3000 escutando", s6.Count == 1 && s6[0].Local == "::1" && s6[0].LocalPort == 3000 && s6[0].LocalOnly && s6[0].Pid == 99 && s6[0].Proto == "TCP6");
+
+            byte[] u6 = new byte[4 + 28]; Put(u6, 0, 1); Port(u6, 4 + 20, 1900); Put(u6, 4 + 24, 55);
+            List<ConnInfo> su6 = Connections.ParseUdp6(u6);
+            Runner.Check("UDP6: :: porta 1900", su6.Count == 1 && su6[0].Local == "::" && su6[0].LocalPort == 1900 && su6[0].OpenToNetwork && su6[0].Pid == 55);
+
+            // busca
+            l[0].Process = "node"; l[1].Process = "chrome";
+            Runner.Eq("busca por porta 8080", Connections.Filter(l, "8080").Count(), 1);
+            Runner.Eq("busca por porta remota 443", Connections.Filter(l, "443").Count(), 1);
+            Runner.Eq("busca por PID", Connections.Filter(l, "4321").Count(), 1);
+            Runner.Eq("busca por nome", Connections.Filter(l, "CHROME").Count(), 1);
+            Runner.Eq("busca vazia devolve tudo", Connections.Filter(l, "  ").Count(), 2);
+            Runner.Eq("busca sem resultado", Connections.Filter(l, "zzz").Count(), 0);
+
+            // explicações e estados
+            Runner.Check("explica porta aberta para a rede", Connections.Explain(l[0]).Contains("rede"));
+            Runner.Check("explica porta só local", Connections.Explain(s6[0]).Contains("próprio PC"));
+            Runner.Check("explica conexão ativa", Connections.Explain(l[1]).Contains("142.250.80.46"));
+            Runner.Check("explica UDP", Connections.Explain(u[0]).Contains("UDP"));
+            Runner.Eq("estado 5", Connections.StatePt(5), "Conectada");
+            Runner.Eq("estado desconhecido", Connections.StatePt(99), "—");
+
+            // linha MIB_TCPROW para derrubar: estado 12, endereços e portas em ordem de rede
+            byte[] row = Connections.BuildCloseRow(l[1]);
+            Runner.Check("MIB_TCPROW: 20 bytes, estado 12", row.Length == 20 && row[0] == 12 && row[1] == 0);
+            Runner.Check("MIB_TCPROW: endereço local", row[4] == 192 && row[5] == 168 && row[6] == 1 && row[7] == 10);
+            Runner.Check("MIB_TCPROW: portas", row[8] == (50123 >> 8) && row[9] == (50123 & 255) && row[16] == (443 >> 8) && row[17] == (443 & 255));
+            Runner.Check("MIB_TCPROW: endereço remoto", row[12] == 142 && row[13] == 250 && row[14] == 80 && row[15] == 46);
+            if (!Ctx.IsWindows) { Runner.Eq("fora do Windows não há conexões", Connections.Snapshot().Count, 0); Runner.Check("Close fora do Windows recusa", Connections.Close(l[1]) != null); }
+        }
+
+        static void Lock(string tmp)
+        {
+            Runner.Eq("tipo 3 = serviço", FileLock.KindName(3), "Serviço do Windows");
+            Runner.Eq("tipo 1000 = crítico", FileLock.KindName(1000), "Processo crítico do sistema");
+            Runner.Eq("tipo desconhecido", FileLock.KindName(77), "Processo");
+            Runner.Check("serviço, Explorer e crítico nunca são encerráveis", FileLock.IsCritical(3) && FileLock.IsCritical(4) && FileLock.IsCritical(1000));
+            Runner.Check("app com janela é encerrável", !FileLock.IsCritical(1) && !FileLock.IsCritical(2) && !FileLock.IsCritical(0));
+
+            string d = Path.Combine(tmp, "lock"); Directory.CreateDirectory(Path.Combine(d, "sub"));
+            for (int i = 0; i < 5; i++) File.WriteAllText(Path.Combine(d, "a" + i + ".txt"), "x");
+            File.WriteAllText(Path.Combine(d, "sub", "b.txt"), "x");
+            bool tr;
+            Runner.Eq("pasta: 6 arquivos", FileLock.Collect(d, 100, out tr).Count, 6);
+            Runner.Check("pasta: sem truncar", !tr);
+            Runner.Eq("limite de 3 arquivos", FileLock.Collect(d, 3, out tr).Count, 3);
+            Runner.Check("limite marca truncado", tr);
+            Runner.Eq("arquivo único", FileLock.Collect(Path.Combine(d, "a0.txt"), 100, out tr).Count, 1);
+            Runner.Eq("caminho inexistente", FileLock.Collect(Path.Combine(d, "nao-existe"), 100, out tr).Count, 0);
+            Runner.Eq("caminho vazio", FileLock.Collect("", 100, out tr).Count, 0);
+            int n; Runner.Eq("Find sem Windows/sem bloqueio devolve lista vazia", FileLock.Find(d, out n, out tr).Count, 0);
+            Runner.Eq("Find conta os arquivos verificados", n, 6);
+        }
+
+        static void Tune()
+        {
+            Runner.Eq("5 níveis de prioridade", ProcTune.PriorityNames.Length, ProcTune.PriorityClasses.Length);
+            Runner.Check("ordem: baixa ... alta", ProcTune.PriorityClasses[0] == System.Diagnostics.ProcessPriorityClass.Idle && ProcTune.PriorityClasses[2] == System.Diagnostics.ProcessPriorityClass.Normal && ProcTune.PriorityClasses[4] == System.Diagnostics.ProcessPriorityClass.High);
+            int f; Runner.Eq("índice inválido não muda nada", ProcTune.SetPriority("processo-que-nao-existe-xyz", 9, out f), 0);
+            Runner.Eq("processo inexistente: 0 alterados", ProcTune.SetPriority("processo-que-nao-existe-xyz", 2, out f), 0);
+            Runner.Check("toda prioridade tem nota", Enumerable.Range(0, 5).All(i => ProcTune.PriorityNote(i).Length > 10));
+        }
+
+        static void CleanTargets(string tmp)
+        {
+            string d = Path.Combine(tmp, "thumbs"); Directory.CreateDirectory(d);
+            foreach (string n in new[] { "thumbcache_32.db", "thumbcache_idx.db", "iconcache_48.db", "outro.txt", "thumbcache.txt" }) File.WriteAllText(Path.Combine(d, n), "x");
+            string[] f = CleanPage.FilesFor(d, "thumbcache_*.db;iconcache_*.db");
+            Runner.Eq("padrões achados", f.Length, 3);
+            Runner.Check("não pega arquivo que não casa", f.All(x => !x.EndsWith("outro.txt") && !x.EndsWith("thumbcache.txt")));
+            Runner.Eq("padrão repetido não duplica", CleanPage.FilesFor(d, "thumbcache_*.db;thumbcache_*.db").Length, 2);
+            Runner.Eq("padrão vazio", CleanPage.FilesFor(d, "").Length, 0);
+            Runner.Eq("pasta inexistente", CleanPage.FilesFor(Path.Combine(d, "x"), "*.db").Length, 0);
+        }
+
+        static void Tweaks()
+        {
+            List<Tweak> w11 = Optimizer.All(WinInfo.FromBuild(22631)), w10 = Optimizer.All(WinInfo.FromBuild(19045));
+            string[] novos = { "welcome_tips", "sync_ads", "start_track", "typing_privacy", "copilot_off", "recall_off", "kbd_fast", "sticky_off", "menu_delay", "shadows_off" };
+            foreach (string id in novos) Runner.Check("Win 11 tem o ajuste " + id, w11.Any(t => t.Id == id));
+            Runner.Check("Copilot e Recall não aparecem no Win 10", !w10.Any(t => t.Id == "copilot_off" || t.Id == "recall_off"));
+            Runner.Check("ajustes de teclado e privacidade aparecem no Win 10", w10.Any(t => t.Id == "kbd_fast") && w10.Any(t => t.Id == "welcome_tips"));
+            Runner.Eq("ids únicos no Win 11", w11.Select(t => t.Id).Distinct().Count(), w11.Count);
+
+            foreach (Tweak t in w11)
+            {
+                Runner.Check("ajuste " + t.Id + " explica o que muda, ganho, risco e como desfazer", t.Title != "" && t.Changes != "" && t.Benefits != "" && t.Risks != "" && t.UndoNote != "");
+                if (!t.IsPower) Runner.Check("ajuste " + t.Id + " tem valores", t.Values.Length > 0);
+                foreach (RegValue v in t.Values) Runner.Check("chave de " + t.Id + " é do usuário (HKCU)", v.Key != "" && !v.Key.StartsWith("HKEY", StringComparison.OrdinalIgnoreCase) && !v.Key.StartsWith("HKLM", StringComparison.OrdinalIgnoreCase) && v.Name != "");
+            }
+            // o backup de desfazer guarda só o primeiro valor de cada (chave, nome): dois ajustes no mesmo valor quebrariam o "Desfazer"
+            var dup = w11.SelectMany(t => t.Values.Select(v => (v.Key + "|" + v.Name).ToLowerInvariant())).GroupBy(x => x).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+            Runner.Check("nenhum valor do registro é mexido por dois ajustes", dup.Count == 0, string.Join(", ", dup.ToArray()));
+        }
+
+        static void Restore()
+        {
+            Runner.Check("manutenção tem o ponto de restauração (pede administrador)", Maintenance.All().Any(t => t.Id == "restore_point" && t.Admin && t.Confirm != ""));
+            Runner.Check("OK", Maintenance.RestorePointOutcome("OK").Contains("criado"));
+            Runner.Check("limite de 24 h", Maintenance.RestorePointOutcome("LIMIT").Contains("24 horas"));
+            Runner.Check("erro cita o motivo e a Proteção do Sistema", Maintenance.RestorePointOutcome("ERR|Serviço desligado").Contains("Serviço desligado") && Maintenance.RestorePointOutcome("ERR|x").Contains("Proteção do Sistema"));
+            Runner.Check("relatório vazio não afirma sucesso", Maintenance.RestorePointOutcome("").StartsWith("Não consegui confirmar"));
+            Runner.Check("ids de manutenção únicos", Maintenance.All().Select(t => t.Id).Distinct().Count() == Maintenance.All().Count);
         }
     }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -30,7 +31,7 @@ namespace WinFolderCleanerApp
             : base(scannerMode ? "Scanner" : "Pastas", scannerMode ? "O que mais pesa no PC e está há mais tempo sem uso" : "")
         {
             owner = o; scanner = scannerMode; tick.Interval = 250; tick.Tick += delegate { OnTick(); };
-            List.ColTitle = "PASTA / ARQUIVO"; List.ColM1 = "CACHE"; List.ColM2 = "ÚLTIMO USO"; List.ColSize = "TAMANHO"; List.ColPill = "CATEGORIA";
+            List.ColTitle = "PASTA / ARQUIVO"; List.ColM1 = ""; List.ColM2 = ""; List.ColSize = "TAMANHO"; List.ColPill = "CATEGORIA";
             Panel extra = new Panel(); extra.BackColor = Theme.Bg; Extra = extra; ExtraH = Theme.Px(126);
             hero.Font = Theme.F(14.5f, FontStyle.Bold); hero.ForeColor = Theme.Text; hero.BackColor = Theme.Bg; hero.AutoSize = false; extra.Controls.Add(hero);
             for (int i = 0; i < 4; i++)
@@ -50,11 +51,13 @@ namespace WinFolderCleanerApp
                 }
             };
 
-            Panel bar = new Panel(); bar.BackColor = Theme.Panel; bar.Tag = "panel"; BottomCtl = bar; BottomH = Theme.Px(52);
+            Panel bar = new Panel(); bar.BackColor = Theme.Panel; bar.Tag = "panel"; BottomCtl = bar; BottomH = Theme.Px(54);
             selInfo.Tag = "muted";
             bar.Paint += delegate(object s, PaintEventArgs pe)
             {
-                using (Pen p = new Pen(Theme.Border)) pe.Graphics.DrawRectangle(p, 0, 0, bar.Width - 1, bar.Height - 1);
+                pe.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                pe.Graphics.Clear(Theme.Bg);
+                Theme.FillRound(pe.Graphics, new Rectangle(0, 0, bar.Width - 1, bar.Height - 1), Theme.RadiusCard, Theme.Panel, Theme.Border);
             };
             selInfo.ForeColor = Theme.Muted; selInfo.BackColor = Theme.Panel; selInfo.Font = Theme.F(9.2f, FontStyle.Regular); selInfo.TextAlign = ContentAlignment.MiddleLeft; selInfo.AutoSize = false;
             btnSelAll = new FlatBtn("Selecionar tudo", 0, Ico.CheckAll); btnSafe = new FlatBtn("Marcar \"Pode apagar\"", 0, Ico.Sparkle); btnClear = new FlatBtn("Limpar seleção", 0, Ico.Close); btnTrash = new FlatBtn("Mover para a Lixeira", 2, Ico.Trash);
@@ -72,8 +75,8 @@ namespace WinFolderCleanerApp
                 btnTrash.SetBounds(x - wTrash, y, wTrash, h); x -= wTrash + Theme.Px(6);
                 btnClear.SetBounds(x - wClear, y, wClear, h); x -= wClear + Theme.Px(6);
                 btnSafe.SetBounds(x - wSafe, y, wSafe, h); x -= wSafe + Theme.Px(6);
-                btnSelAll.SetBounds(x - wAll, y, wAll, h); x -= wAll + Theme.Px(6);
-                selInfo.SetBounds(Theme.Px(14), 0, Math.Max(50, x - Theme.Px(14)), bar.Height);
+                btnSelAll.SetBounds(x - wAll, y, wAll, h); x -= wAll + Theme.Px(8);
+                selInfo.SetBounds(Theme.Px(14), Theme.Px(4), Math.Max(50, x - Theme.Px(14)), bar.Height - Theme.Px(8));
             };
 
             btnOpen = new FlatBtn("Abrir no Explorer", 0, Ico.External); btnInto = new FlatBtn(scanner ? "Ver em Pastas" : "Analisar por dentro", 0, Ico.Enter);
@@ -220,16 +223,16 @@ namespace WinFolderCleanerApp
                         break;
                 }
             items.Sort(cmp);
-            long maxSize = Math.Max(1, items.Where(x => x.Done).Select(x => x.Size).DefaultIfEmpty(1).Max());
+            long totalSize = Math.Max(1, items.Where(x => x.Done).Sum(x => x.Size));
             List<Row> rows = new List<Row>(items.Count);
-            foreach (Entry e in items) rows.Add(BuildRow(e, maxSize));
+            foreach (Entry e in items) rows.Add(BuildRow(e, totalSize));
             List.SetItems(rows, keepScroll);
             BuildChips();
             UpdateHero();
             ShowDetail(); UpdateSel();
         }
 
-        Row BuildRow(Entry e, long maxSize)
+        Row BuildRow(Entry e, long totalSize)
         {
             Row r = new Row(); Color bc = Theme.BucketColor(e.Bucket);
             r.Title = e.Name; r.Tag = e; r.Icon = e.IsDir ? (e.IsCache ? 2 : 0) : 1; r.IconPath = e.Path;
@@ -241,17 +244,18 @@ namespace WinFolderCleanerApp
             if (e.Running != "") p.Add("rodando"); else if (e.InstalledState == "no" && e.Done) p.Add("não instalado");
             if (e.IsCache) p.Add("cache"); else if (e.Regen) p.Add("recriável");
             if (e.Done && e.IsDir) p.Add(Fmt.Num(e.Files) + (e.Files == 1 ? " arquivo" : " arquivos"));
+            if (e.Done && e.UseDays.HasValue) p.Add(Fmt.Ago(e.UseDays));
+            if (e.Done && e.CanClean) p.Add("↓ " + Fmt.Size(e.CleanBytes) + " cache");
             r.Sub = string.Join("  ·  ", p.ToArray());
-            if (e.Done && e.CanClean) { r.M1 = "↓ " + Fmt.Size(e.CleanBytes); r.M1Sub = "cache limpável"; }
             if (e.Done)
             {
-                r.M2 = e.UseDays.HasValue ? Fmt.Ago(e.UseDays) : "—"; r.M2Sub = e.UseSrc;
-                r.M2Color = !e.UseDays.HasValue ? Theme.Muted : (e.UseDays.Value <= 7 ? Theme.Blue : (e.UseDays.Value > 180 ? Theme.Amber : Theme.Text));
-                r.SizeText = Fmt.Size(e.Size); r.Bar = Math.Sqrt(Math.Min(1.0, (double)e.Size / maxSize)); r.BarColor = bc;
+                r.SizeText = Fmt.Size(e.Size);
+                r.Pct = totalSize > 0 && e.Size > 0 ? Math.Min(100.0, 100.0 * e.Size / totalSize) : -1;
+                r.Bar = r.Pct >= 0 ? r.Pct / 100.0 : 0; r.BarColor = bc;
                 r.Pill = Theme.BucketName(e.Bucket); r.PillColor = bc; r.StripeColor = bc;
                 if (e.UserProtected) { r.Pill = "Protegido"; r.PillColor = Theme.Green; r.StripeColor = Theme.Green; }
             }
-            else { r.M2 = "…"; r.SizeText = "…"; r.Pill = "analisando"; r.PillColor = Theme.Muted; }
+            else { r.SizeText = "…"; r.Pill = "analisando"; r.PillColor = Theme.Muted; }
             r.Locked = e.Protected; r.Shield = !e.Protected && (e.UserProtected || e.ProtectedInside);
             r.Checkable = !e.Untouchable; r.Checked = !e.Untouchable && checkedSet.Contains(e);
             r.DetailFn = delegate { return BuildDetail(e); };
@@ -421,6 +425,8 @@ namespace WinFolderCleanerApp
             StartScan(b.Roots, b.Parent, false); btnBack.Enabled = back.Count > 0;
         }
 
+        public override void RefreshTheme() { Refill(true); base.RefreshTheme(); }
+
         void Teach()
         {
             Entry e = Sel(); if (e == null || !e.IsDir) return;
@@ -428,7 +434,7 @@ namespace WinFolderCleanerApp
                 if (dlg.ShowDialog(this) == DialogResult.OK)
                 {
                     try { KB.Teach(e.Name, dlg.AppBox.Text.Trim(), dlg.DescBox.Text.Trim(), dlg.KindValue); }
-                    catch (Exception ex) { MessageBox.Show(this, ex.Message, "WinFolderCleaner"); return; }
+                    catch (Exception ex) { AppDialog.Info(this, ex.Message, "Erro ao salvar", Ico.Close, Theme.Red); return; }
                     if (curRoots != null) StartScan(curRoots, curParent, false);
                 }
         }
@@ -480,7 +486,7 @@ namespace WinFolderCleanerApp
                             string msg = Fmt.Size(freedTotal) + " de cache foram apagados.\n\n" +
                                 lockedFiles + (lockedFiles == 1 ? " arquivo estava em uso" : " arquivos estavam em uso") + " pelo driver/app e foram pulados com segurança.\n\n" +
                                 "Dica: se quiser limpar esses últimos arquivos também, feche jogos/navegadores ou faça a limpeza logo após reiniciar o PC.";
-                            MessageBox.Show(this, msg, "Cache limpo parcialmente", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            AppDialog.Info(this, msg, "Cache limpo parcialmente", Ico.Sparkle, Theme.Amber);
                         }
                     });
                 }
@@ -540,9 +546,9 @@ namespace WinFolderCleanerApp
         void ToggleProtect(Entry e)
         {
             if (e == null) return;
-            if (Protect.Has(e.Path)) Protect.Remove(e.Path);
+            if (Protect.Has(e.Path)) { Protect.Remove(e.Path); Toast("Proteção removida: " + e.Name, ToastKind.Info); }
             else if (e.Protected) { Info(this, "Esta pasta já é protegida pelo sistema."); return; }
-            else Protect.Add(e.Path);
+            else { Protect.Add(e.Path); Toast("Pasta protegida: " + e.Name); }
             UpdateProtBtn(); ReclassifyAll();
         }
         void OpenProtected()
@@ -642,7 +648,7 @@ namespace WinFolderCleanerApp
             }
             if (sel.Count == 0) return;
             int risky = sel.Count(x => x.Bucket == Bucket.Keep || x.Bucket == Bucket.InUse);
-            if (risky > 0 && MessageBox.Show(this, "Você marcou " + risky + " item(ns) importante(s) ou em uso. Mover mesmo assim?", "Confirmar", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (risky > 0 && !Confirm(this, "Você marcou " + risky + " item(ns) importante(s) ou em uso. Mover mesmo assim?", "Confirmar exclusão", true, "Mover assim mesmo", "Cancelar")) return;
             busy = true; UpdateSel(); Sub.Text = "Movendo para a Lixeira...";
             List<Entry> ok = new List<Entry>(); List<string> fail = new List<string>();
             Work.Run(delegate
@@ -656,7 +662,7 @@ namespace WinFolderCleanerApp
                         foreach (Entry e in ok) { removed.Add(e); checkedSet.Remove(e); }
                         Refill(true);
                         Sub.Text = ok.Count + (ok.Count == 1 ? " item movido" : " itens movidos") + " para a Lixeira  ·  " + Fmt.Size(ok.Sum(x => x.Size)) + " liberados.";
-                        if (fail.Count > 0) MessageBox.Show(this, "Alguns itens não puderam ser movidos:\n\n" + string.Join("\n", fail.Take(12).ToArray()) + "\n\nFeche o app dono da pasta e tente de novo (use \"Quem está usando?\" para descobrir qual é).", "WinFolderCleaner", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        if (fail.Count > 0) AppDialog.Info(this, "Alguns itens não puderam ser movidos:\n\n" + string.Join("\n", fail.Take(12).ToArray()) + "\n\nFeche o app dono da pasta e tente de novo (use \"Quem está usando?\" para descobrir qual é).", "Não foi possível mover", Ico.Close, Theme.Amber);
                     });
                 }
                 catch { }
@@ -725,7 +731,7 @@ namespace WinFolderCleanerApp
         // "Não mexa" (Guard/Protect) e continuam protegidas na hora de apagar.
         void ScanWhole(string[] roots)
         {
-            if (MessageBox.Show(this, "Analisar " + Scanner.DescribeRoots(roots) + "?\n\n•  Só lê e mede o tamanho; nada é apagado sem você marcar e confirmar.\n•  Pode levar vários minutos (você pode cancelar trocando de pasta).\n•  Pastas do Windows, Arquivos de Programas e outras do sistema aparecem como \"Não mexa\".\n•  Atalhos e junções não são seguidos (para não contar duas vezes).", "Analisar disco inteiro", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
+            if (!Confirm(this, "Analisar " + Scanner.DescribeRoots(roots) + "?\n\n•  Só lê e mede o tamanho; nada é apagado sem você marcar e confirmar.\n•  Pode levar vários minutos (você pode cancelar trocando de pasta).\n•  Pastas do Windows, Arquivos de Programas e outras do sistema aparecem como \"Não mexa\".\n•  Atalhos e junções não são seguidos (para não contar duas vezes).", "Analisar disco inteiro", false, "Iniciar análise", "Cancelar")) return;
             StartScan(roots, null, true);
         }
         void BrowseFolder()
@@ -769,8 +775,9 @@ namespace WinFolderCleanerApp
                     }
                     File.WriteAllText(d.FileName, sb.ToString(), new UTF8Encoding(true));
                     Sub.Text = "Lista exportada: " + d.FileName;
+                    Toast("CSV exportado com sucesso");
                 }
-                catch (Exception ex) { MessageBox.Show(this, ex.Message, "Erro ao exportar"); }
+                catch (Exception ex) { AppDialog.Info(this, ex.Message, "Erro ao exportar", Ico.Close, Theme.Red); }
             }
         }
     }

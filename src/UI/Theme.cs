@@ -47,8 +47,8 @@ namespace WinFolderCleanerApp
             catch { return false; }
         }
 
-        public static Color Bg = Color.FromArgb(11, 13, 18);
-        public static Color Panel = Color.FromArgb(18, 21, 29);
+        public static Color Bg = Color.FromArgb(15, 17, 23);
+        public static Color Panel = Color.FromArgb(24, 27, 36);
         public static Color Panel2 = Color.FromArgb(26, 31, 42);
         public static Color Hover = Color.FromArgb(34, 40, 54);
         public static Color Border = Color.FromArgb(42, 49, 64);
@@ -67,8 +67,17 @@ namespace WinFolderCleanerApp
         // cor do nível de consumo: 0 baixo, 1 médio, 2 alto
         public static Color Level(int lv) { return lv >= 2 ? Red : (lv == 1 ? Amber : Green); }
 
-        // v4.0.1: cantos arredondados e amigáveis nos cartões (até 12 px); itens pequenos usam o raio que pedirem.
-        public static int MaxRadius { get { return Px(12); } }
+        // v4.2: tokens unificados inspirados no Windows 11 Fluent (limpos, sem exagero decorativo)
+        public static int MaxRadius { get { return Px(10); } }
+        public static int RadiusCard { get { return Px(10); } }
+        public static int RadiusControl { get { return Px(7); } }
+        public static int RadiusSmall { get { return Px(4); } }
+        public static Color Divider { get { return Blend(Border, 175, Panel); } }
+        public static Color SurfaceSubtle { get { return Blend(Panel2, 145, Panel); } }
+        public static Color SuccessBg { get { return Blend(Green, IsLight ? 24 : 26, Panel); } }
+        public static Color WarnBg { get { return Blend(Amber, IsLight ? 24 : 26, Panel); } }
+        public static Color DangerBg { get { return Blend(Red, IsLight ? 24 : 26, Panel); } }
+        public static Color InfoBg { get { return Blend(Accent, IsLight ? 22 : 24, Panel); } }
 
         // texto sobre a cor de destaque (escuro quando o destaque é claro, como o ocre)
         public static Color OnAccent { get { return Luma(Accent) > 0.46 ? Color.FromArgb(24, 26, 27) : Color.White; } }
@@ -188,11 +197,11 @@ namespace WinFolderCleanerApp
                     AccentHover = Color.FromArgb(163, 209, 222);
                     break;
                 case ThemeMode.Branco:
-                    Bg = Color.FromArgb(241, 245, 249);
+                    Bg = Color.FromArgb(243, 246, 250);
                     Panel = Color.FromArgb(255, 255, 255);
-                    Panel2 = Color.FromArgb(226, 232, 240);
-                    Hover = Color.FromArgb(212, 220, 232);
-                    Border = Color.FromArgb(203, 213, 225);
+                    Panel2 = Color.FromArgb(234, 239, 246);
+                    Hover = Color.FromArgb(224, 231, 240);
+                    Border = Color.FromArgb(211, 219, 230);
                     Text = Color.FromArgb(15, 23, 42);
                     Muted = Color.FromArgb(71, 85, 105);
                     Accent = Color.FromArgb(2, 132, 199);
@@ -211,23 +220,23 @@ namespace WinFolderCleanerApp
                     break;
                 case ThemeMode.Amoled:
                     Bg = Color.FromArgb(0, 0, 0);
-                    Panel = Color.FromArgb(8, 8, 10);
-                    Panel2 = Color.FromArgb(18, 18, 22);
-                    Hover = Color.FromArgb(28, 28, 34);
-                    Border = Color.FromArgb(32, 32, 40);
+                    Panel = Color.FromArgb(10, 10, 13);
+                    Panel2 = Color.FromArgb(20, 20, 25);
+                    Hover = Color.FromArgb(30, 30, 38);
+                    Border = Color.FromArgb(38, 38, 46);
                     Text = Color.FromArgb(255, 255, 255);
-                    Muted = Color.FromArgb(156, 163, 175);
+                    Muted = Color.FromArgb(160, 167, 179);
                     Accent = Color.FromArgb(14, 165, 233);
                     AccentHover = Color.FromArgb(56, 189, 248);
                     break;
                 default:
                     Bg = Color.FromArgb(11, 13, 18);
-                    Panel = Color.FromArgb(18, 21, 29);
-                    Panel2 = Color.FromArgb(26, 31, 42);
-                    Hover = Color.FromArgb(34, 40, 54);
-                    Border = Color.FromArgb(42, 49, 64);
+                    Panel = Color.FromArgb(19, 22, 30);
+                    Panel2 = Color.FromArgb(27, 32, 43);
+                    Hover = Color.FromArgb(36, 42, 56);
+                    Border = Color.FromArgb(43, 50, 66);
                     Text = Color.FromArgb(238, 241, 246);
-                    Muted = Color.FromArgb(139, 148, 166);
+                    Muted = Color.FromArgb(142, 151, 169);
                     Accent = Color.FromArgb(14, 165, 233);
                     AccentHover = Color.FromArgb(56, 189, 248);
                     break;
@@ -270,7 +279,7 @@ namespace WinFolderCleanerApp
             else if (c is Panel)
             {
                 string tag = c.Tag as string;
-                c.BackColor = (tag == "panel") ? Panel : Bg;
+                c.BackColor = (tag == "panel") ? Panel : (tag == "panel2" ? Panel2 : (tag == "border" ? Border : Bg));
             }
             else if (c is Label)
             {
@@ -281,16 +290,32 @@ namespace WinFolderCleanerApp
                 else if (role == "accent") l.ForeColor = Accent;
                 else l.ForeColor = Text;
             }
-            else if (c is TextBox || c is SearchBox)
+            else if (c is TextBox)
             {
                 c.BackColor = Panel2;
                 c.ForeColor = Text;
             }
+            else if (c is SearchBox)
+            {
+                SearchBox sb0 = (SearchBox)c;
+                sb0.BackColor = Panel2;
+                sb0.ForeColor = Text;
+                sb0.Box.BackColor = Panel2;
+                sb0.Box.ForeColor = Text;
+            }
+            else if (c is DarkCheck || c is DarkSlider || c is DarkSelect)
+            {
+                c.BackColor = c.Parent != null ? c.Parent.BackColor : Bg;
+                c.ForeColor = Text;
+            }
             else if (c is DarkRichBox)
             {
-                c.BackColor = Panel; ((DarkRichBox)c).Box.BackColor = Panel;
+                c.BackColor = Panel; ((DarkRichBox)c).Box.BackColor = Panel; ((DarkRichBox)c).Box.ForeColor = Text;
             }
-            else if (c is DarkListView) c.BackColor = Panel;
+            else if (c is DarkListView || c is DetailView || c is RowList || c is ScoreGauge || c is SparkChart || c is HudPreviewBox || c is InspectorBar)
+            {
+                c.BackColor = Panel;
+            }
             else if (c is DarkScrollBar)
             {
                 DarkScrollBar sb = (DarkScrollBar)c;
@@ -337,7 +362,7 @@ namespace WinFolderCleanerApp
         // números grandes: peso leve, como em gráficos de revista
         public static Font Display(float pt)
         {
-            if (displayFamily == null) displayFamily = Installed("Segoe UI Light") ? "Segoe UI Light" : (Installed("Segoe UI Variable Display") ? "Segoe UI Variable Display" : Family);
+            if (displayFamily == null) displayFamily = Installed("Segoe UI Semibold") ? "Segoe UI Semibold" : (Installed("Segoe UI Variable Display") ? "Segoe UI Variable Display" : Family);
             string key = "DISP|" + pt;
             lock (fonts)
             {

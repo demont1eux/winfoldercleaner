@@ -87,8 +87,8 @@ namespace WinFolderCleanerApp
             if (Interlocked.Exchange(ref showing, 1) == 1) return; // uma janela de erro por vez
             try
             {
-                MessageBox.Show("Ocorreu um erro, mas o programa continua aberto.\n\n" + (ex == null ? "Erro desconhecido." : ex.Message) +
-                    "\n\nOs detalhes foram salvos em:\n" + path, "WinFolderCleaner", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                AppDialog.Info(null, "Ocorreu um erro, mas o programa continua aberto.\n\n" + (ex == null ? "Erro desconhecido." : ex.Message) +
+                    "\n\nOs detalhes foram salvos em:\n" + path, "Erro inesperado", Ico.Close, Theme.Red);
             }
             catch { }
             finally { Interlocked.Exchange(ref showing, 0); }

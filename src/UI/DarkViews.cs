@@ -23,12 +23,12 @@ namespace WinFolderCleanerApp
         double cur, target, lastMs;
         int maxPos, lastApplied = int.MinValue;
         bool periodOn;
-        public const double TauMs = 62.0;   // constante de tempo: ~190 ms para chegar a 95% do alvo
+        public const double TauMs = 16.0;   // resposta rápida (~50 ms) sem sensação de arrasto
 
         public SmoothScroller(Action<int> apply)
         {
             this.apply = apply;
-            timer.Interval = 8;
+            timer.Interval = 4;
             timer.Tick += delegate { Step(); };
         }
 
@@ -38,7 +38,7 @@ namespace WinFolderCleanerApp
             int lines = 3;
             try { lines = SystemInformation.MouseWheelScrollLines; } catch { }
             if (lines <= 0) lines = 3;   // -1 = "uma tela por vez": usa o padrão
-            return Math.Max(1, lines) * Math.Max(1, lineHeight);
+            return (int)Math.Round(Math.Max(1, lines) * Math.Max(1, lineHeight) * 2.4);
         }
 
         public double Target { get { return target; } }
@@ -49,7 +49,7 @@ namespace WinFolderCleanerApp
         // wheelDelta no padrão do Windows (120 por clique; positivo = para cima)
         public void Wheel(int wheelDelta, int notchPixels) { By(-(int)Math.Round(wheelDelta / 120.0 * notchPixels)); }
 
-        public void By(int delta) { target = Math.Max(0, Math.Min(maxPos, target + delta)); StartTimer(); }
+        public void By(int delta) { target = Math.Max(0, Math.Min(maxPos, target + delta)); bool idle = !timer.Enabled; StartTimer(); if (idle) { lastMs -= 16; Step(); } }   // 1º quadro imediato
 
         public void To(int pos, bool animate)
         {
@@ -83,7 +83,7 @@ namespace WinFolderCleanerApp
             double now = clock.Elapsed.TotalMilliseconds, dt = Math.Max(1.0, Math.Min(100.0, now - lastMs));
             lastMs = now;
             double d = target - cur;
-            if (Math.Abs(d) < 0.6) { cur = target; StopTimer(); }
+            if (Math.Abs(d) < 1.0) { cur = target; StopTimer(); }
             else cur += d * (1.0 - Math.Exp(-dt / TauMs));
             Emit();
         }
@@ -123,12 +123,21 @@ namespace WinFolderCleanerApp
             set
             {
                 int v = value < 0 || value >= Items.Count ? -1 : value;
-                if (v == sel) { Invalidate(); return; }
+                if (v == sel) return;
+                int old = sel;
                 sel = v;
-                if (v >= 0) EnsureVisible(v, false);
-                Invalidate();
+                if (old >= 0) InvalidateItem(old);
+                if (sel >= 0) { InvalidateItem(sel); EnsureVisible(sel, false); }
                 if (SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty);
             }
+        }
+
+        void InvalidateItem(int i)
+        {
+            if (i < 0 || i >= Items.Count) return;
+            int y = i * ItemHeight - top;
+            if (y + ItemHeight < 0 || y > Height) return;
+            Invalidate(new Rectangle(0, Math.Max(0, y), Width - (sb.Visible ? Theme.Px(12) : 0), ItemHeight));
         }
 
         // Chame depois de mexer em Items.
@@ -165,8 +174,19 @@ namespace WinFolderCleanerApp
             smooth.Wheel(e.Delta, SmoothScroller.NotchPixels(Math.Max(20, ItemHeight / 2)));
         }
         int IndexAt(int y) { int i = (y + top) / Math.Max(1, ItemHeight); return (y >= 0 && i >= 0 && i < Items.Count) ? i : -1; }
-        protected override void OnMouseMove(MouseEventArgs e) { int i = IndexAt(e.Y); if (i != hoverIdx) { hoverIdx = i; Invalidate(); } base.OnMouseMove(e); }
-        protected override void OnMouseLeave(EventArgs e) { hoverIdx = -1; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int i = IndexAt(e.Y);
+            if (i != hoverIdx)
+            {
+                int prev = hoverIdx;
+                hoverIdx = i;
+                InvalidateItem(prev);
+                InvalidateItem(hoverIdx);
+            }
+            base.OnMouseMove(e);
+        }
+        protected override void OnMouseLeave(EventArgs e) { int prev = hoverIdx; hoverIdx = -1; InvalidateItem(prev); base.OnMouseLeave(e); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
             Focus();

@@ -1,5 +1,27 @@
 ﻿# Changelog
 
+## 4.2.0
+
+### Redesign completo de UI/UX
+- **Identidade visual consistente (Windows 11 Fluent)**: tokens unificados (`RadiusCard`, `RadiusControl`, `Divider`, fundos de estado), temas escuros, tema Claro (`Branco`) e `AMOLED` com contraste calibrado em todos os gráficos, painéis e diálogos.
+- **Sidebar compacta e adaptável**: cabeçalho alinhado, rolagem independente na lista de navegação e janela mínima ajustada para **980×640** (compatível com telas 768p e escalas 125%–150% DPI).
+- **Aba Otimização reestruturada**: navegação por `TabStrip` (`Ajustes`, `Modo Gamer`, `Rede`, `Manutenção`, `Duplicados`, `Drivers`), subfiltros dedicados para Modo Gamer, Duplicados e Drivers, detalhes divididos em seções claras e diálogo de entrada padronizado.
+- **Aba HUD organizada em 3 sub-abas**: `Visual & Layout`, `Métricas na tela` e `Comportamento & FPS`, com prévia interativa com indicador de estado ao vivo/desligada e controles padronizados.
+- **Consistência em todas as abas**: `Início` responsiva e com atualização parcial dos medidores; `Desempenho` com `TabStrip` e 3 gráficos ao vivo (CPU, RAM e GPU); `Saúde & Diagnóstico` com subtítulo atualizado e filtro de alertas; `Histórico e Logs` com `TabStrip`, ícones por categoria e detalhes estruturados; `Limpeza`, `Inicialização`, `GPU`, `Processos`, `Conexões`, `Meu PC`, `Pastas`, `Scanner`, `Armazenamento` e `Discos` com filtros estáveis, busca em `Discos`, diálogos temáticos e feedback não bloqueante (`ToastBar`).
+
+### Performance e rolagem
+- **`RowList` com cache LRU e reaproveitamento entre atualizações**: evita descartar todos os bitmaps ao passar de 160 itens e preserva linhas inalteradas em atualizações periódicas (`Processos`, `Conexões`, `Pastas`).
+- **Barras de porcentagem nítidas**: remoção da faixa translúcida atrás do texto das linhas em favor de uma barra dedicada na coluna de tamanho/VRAM com porcentagem exata (`%`), além de bordas corrigidas em botões e barras inferiores.
+- **Rolagem imediata e fluida**: `SmoothScroller` recalibrado (constante `16 ms`, passo direto e parada exata), `DetailView` com cache offscreen em bitmap e `HudPage` usando `DeferWindowPos` em bloco; busca com debounce de 110 ms e chips cacheados por assinatura.
+
+### Segurança, diagnósticos e HUD real
+- **Nova aba Início (Central Rápida)**: painel completo em estilo Bento com nota de saúde ao vivo, limpeza recomendada, otimização de RAM em 1 clique (`Liberar RAM`), cartões clicáveis de CPU/RAM/GPU/Temperatura, grade de 6 atalhos rápidos, espaço dos discos e resumo do computador.
+- **Tabelas mais limpas e legíveis**: remoção das colunas redundantes de "Último uso / Categoria" em várias abas (`Pastas`, `Scanner`, `Limpeza`, `Inicialização`, `GPU`, `Processos`) com substituição por tags em pílula arredondada e informações resumidas direto na sublinha.
+- **Auditoria e guia passo a passo de drivers**: pontes `SYSTEM`/`USB` e datas simbólicas (como `1968-07-18` de chipsets Intel) deixam de inflar alertas falsos; código `22` agora aparece como **Desativado** (não crítico); `Controlador de barramento SM` e `Dispositivo PCI` exibem identificação do chipset (`Intel`/`AMD`) por Hardware ID, guia passo a passo e pesquisa direta no Microsoft Update Catalog e Windows Update.
+- **Travas de segurança e bordas corrigidas**: `Guard` protege `.ssh`, `Package Cache`, `Recovery`, `$Recycle.Bin`, `System Volume Information`, `Boot` e `Users\Default`; correção definitiva de cantos pretos em botões sobre cartões (inclusive `InspectorBar` no tema AMOLED).
+- **Explicação de VRAM alta**: detalhes claros sobre `NVIDIA Overlay.exe` / `dwm.exe` e atalho direto para `Gráficos do Windows`.
+- **HUD ao vivo e estilo MSI Afterburner**: mudanças na aba HUD agora atualizam a HUD ativa imediatamente sem precisar desligar/ligar (`EventWaitHandle` + verificação contínua); inclui clock de VRAM via NVML, contorno de texto (`0/1/2`), faixa lateral configurável, `% de VRAM`, limiares de temperatura personalizados e preset **Afterburner**.
+
 ## 4.0.1
 
 Revisão da 4.1.0 com foco em ficar simples e amigável.

@@ -35,6 +35,7 @@ namespace WinFolderCleanerApp
         // preenchido pela janela principal: abre a aba Armazenamento numa unidade
         public Action<string> OpenMap;
 
+        protected override void OnSearch() { Rebuild(); }
         protected override void OnSelected() { ShowDetail(); UpdateBtns(); }
         void UpdateBtns() { btnMap.Enabled = List.Selected != null && List.Selected.Tag is DriveCard; btnExport.Enabled = cards.Count > 0; }
 
@@ -65,10 +66,12 @@ namespace WinFolderCleanerApp
 
         void Rebuild()
         {
+            string q = Search.Text.Trim().ToLowerInvariant();
             List<Row> rows = new List<Row>();
             foreach (DiskCard c0 in cards)
             {
                 DiskCard c = c0;
+                if (q != "" && !(c.Title + " " + c.Meta + " " + c.Serial).ToLowerInvariant().Contains(q)) continue;
                 Color col = VerdictColor(c.Verdict);
                 rows.Add(new Row
                 {
@@ -89,6 +92,7 @@ namespace WinFolderCleanerApp
             foreach (DriveCard d0 in drives)
             {
                 DriveCard d = d0;
+                if (q != "" && !(d.Title + " " + d.Meta + " " + d.Kind).ToLowerInvariant().Contains(q)) continue;
                 double f = d.UsedFraction;
                 Color col = f >= 0.9 ? Theme.Red : (f >= 0.75 ? Theme.Amber : Theme.Green);
                 rows.Add(new Row
@@ -96,7 +100,7 @@ namespace WinFolderCleanerApp
                     Title = d.Title, Sub = d.Meta, Icon = 3, VectorIcon = Ico.Folder, StripeColor = col,
                     M1 = d.Kind, M1Color = Theme.Text, M2 = (f * 100).ToString("0") + "%", M2Sub = Fmt.Size(d.Free) + " livres",
                     M2Color = f >= 0.9 ? Theme.Red : Theme.Text,
-                    SizeText = Fmt.Size(d.Total), Bar = f, BarColor = col,
+                    SizeText = Fmt.Size(d.Total), Bar = f, Pct = f * 100.0, BarColor = col,
                     Pill = f >= 0.9 ? "Quase cheio" : (f >= 0.75 ? "Enchendo" : "Com espaço"), PillColor = col, Tag = d,
                     DetailFn = delegate
                     {
@@ -120,7 +124,7 @@ namespace WinFolderCleanerApp
                 sfd.Filter = "Texto (*.txt)|*.txt";
                 sfd.FileName = "saude-discos-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".txt";
                 if (sfd.ShowDialog(this) != DialogResult.OK) return;
-                try { File.WriteAllText(sfd.FileName, BuildReport(cards, drives), new UTF8Encoding(true)); Info(this, "Relatório salvo: " + sfd.FileName); }
+                try { File.WriteAllText(sfd.FileName, BuildReport(cards, drives), new UTF8Encoding(true)); Toast("Relatório de discos salvo"); }
                 catch (Exception ex) { Info(this, "Não foi possível salvar: " + ex.Message); }
             }
         }

@@ -68,30 +68,40 @@ namespace WinFolderCleanerApp
         }
     }
 
-    // Aba Início: resumo simples e amigável (inspirada em painéis como o MangoDisk, sem copiar).
-    // Estado do PC em anéis, dados do computador, limpeza recomendada, espaço dos discos e histórico de limpezas.
+    // Aba Início: central rápida do PC com saúde geral, telemetria clicável, limpeza rápida, otimização de RAM,
+    // atalhos úteis em 1 clique, espaço dos discos, especificações e histórico de limpezas.
     public class HomePage : ListPage
     {
+        [System.Runtime.InteropServices.DllImport("psapi.dll", SetLastError = true)]
+        static extern bool EmptyWorkingSet(IntPtr hProcess);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+        static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool CloseHandle(IntPtr h);
+
         readonly HomeView view = new HomeView();
         readonly System.Windows.Forms.Timer live = new System.Windows.Forms.Timer();
-        readonly FlatBtn btnScan, btnStorage;
-        bool polling, measuring;
+        readonly FlatBtn btnScan, btnStorage, btnHudHead;
+        bool polling, measuring, trimming;
         DateTime lastClean = DateTime.MinValue;
         public Action<int> Go;   // preenchido pela janela principal: abre outra aba
 
-        public HomePage() : base("Início", "Um resumo simples do seu computador")
+        public HomePage() : base("Início", "Visão geral em tempo real, atalhos rápidos e saúde do seu computador")
         {
             Chips.Visible = false; Detail.Visible = false; List.Visible = false; Search.Visible = false;
             Controls.Add(view);
             view.Go = delegate(int tab) { if (Go != null) Go(tab); };
             view.RefreshClean = delegate { MeasureCleanup(true); };
             view.RangeChanged = delegate { LoadHistory(); };
+            view.BoostRam = delegate { BoostMemory(); };
 
-            btnScan = new FlatBtn("Procurar o que pesa", 1, Ico.Search); btnScan.Tip = "Abre o Scanner: o que mais pesa no PC e está parado";
+            btnScan = new FlatBtn("Procurar o que pesa", 1, Ico.Search); btnScan.Tip = "Abre o Scanner: pastas e arquivos parados";
             btnScan.Click += delegate { if (Go != null) Go(1); };
-            btnStorage = new FlatBtn("Ver armazenamento", 0, Ico.Layers); btnStorage.Tip = "Mapa do espaço de cada disco e pasta";
+            btnStorage = new FlatBtn("Armazenamento", 0, Ico.Layers); btnStorage.Tip = "Mapa visual do espaço de cada disco e pasta";
             btnStorage.Click += delegate { if (Go != null) Go(12); };
-            AddHead(btnStorage); AddHead(btnScan);
+            btnHudHead = new FlatBtn("Abrir HUD", 0, Ico.Monitor); btnHudHead.Tip = "Abrir ou configurar a HUD de FPS e temperaturas";
+            btnHudHead.Click += delegate { if (Go != null) Go(9); };
+            AddHead(btnHudHead); AddHead(btnStorage); AddHead(btnScan);
 
             live.Interval = 2000;
             live.Tick += delegate { if (Visible && Activity.Active) Poll(); };
@@ -103,16 +113,80 @@ namespace WinFolderCleanerApp
             base.DoLayout();
             Chips.Visible = false; Detail.Visible = false; List.Visible = false; Search.Visible = false;
             if (view == null || Width < 100 || Height < 100) return;
-            int pad = Theme.Px(22), top = Theme.Px(68) + Theme.Px(16);
-            view.SetBounds(pad, top, Width - pad * 2, Math.Max(100, Height - top - Theme.Px(16)));
+            int pad = Theme.Px(22), top = Theme.Px(84);
+            view.SetBounds(pad, top, Width - pad * 2, Math.Max(100, Height - top - Theme.Px(14)));
         }
 
         public void Load()
         {
             view.Device = HomeView.ReadDevice();
-            LoadDrives(); LoadHistory(); Poll();
+            LoadDrives(); LoadHistory(); LoadHealth(); Poll();
             if ((DateTime.Now - lastClean).TotalMinutes > 2) MeasureCleanup(false);
             if (Visible) live.Start();
+        }
+
+        void LoadHealth()
+        {
+            Work.Run(delegate
+            {
+                int score = -1; string grade = "";
+                try { HealthReport hr = HealthScore.Evaluate(); score = hr.TotalScore; grade = hr.Grade; } catch { }
+                Work.Post(this, delegate
+                {
+                    if (IsDisposed) return;
+                    view.HealthScore = score;
+                    view.HealthGrade = grade;
+                    view.Invalidate();
+                });
+            });
+        }
+
+        void BoostMemory()
+        {
+            if (trimming) return;
+            trimming = true;
+            view.RamBoosting = true;
+            view.Invalidate();
+            Work.Run(delegate
+            {
+                long freedMb = 0; int touched = 0;
+                try
+                {
+                    HwSnapshot before = HwMonitor.Capture(false);
+                    foreach (System.Diagnostics.Process p in System.Diagnostics.Process.GetProcesses())
+                    {
+                        try
+                        {
+                            if (p.Id <= 4 || p.Id == System.Diagnostics.Process.GetCurrentProcess().Id) continue;
+                            string cat = SysInfo.ClassifyApp(p.ProcessName, "");
+                            if (cat == "windows") continue;
+                            IntPtr h = OpenProcess(0x0500 /* QUERY_INFO | SET_QUOTA */, false, p.Id);
+                            if (h != IntPtr.Zero)
+                            {
+                                try { if (EmptyWorkingSet(h)) touched++; }
+                                finally { CloseHandle(h); }
+                            }
+                        }
+                        catch { }
+                        finally { try { p.Dispose(); } catch { } }
+                    }
+                    Thread.Sleep(250);
+                    HwSnapshot after = HwMonitor.Capture(false);
+                    if (before != null && after != null && before.RamUsedBytes > after.RamUsedBytes)
+                        freedMb = (before.RamUsedBytes - after.RamUsedBytes) / 1048576L;
+                    HistoryLog.Add("Otimização", "Liberar memória RAM", touched + " processo(s)", "Sucesso",
+                        before != null ? Fmt.Size(before.RamUsedBytes) : "—",
+                        after != null ? Fmt.Size(after.RamUsedBytes) + (freedMb > 0 ? " (-" + freedMb + " MB)" : "") : "Otimizado", true, "");
+                }
+                catch (Exception ex) { Crash.Log("Início", "BoostMemory", ex); }
+                Work.Post(this, delegate
+                {
+                    trimming = false;
+                    view.RamBoosting = false;
+                    Toast(freedMb > 16 ? "Memória otimizada: ~" + freedMb + " MB liberados (" + touched + " apps)" : "Memória de apps em segundo plano otimizada (" + touched + " processos)");
+                    Poll();
+                });
+            });
         }
 
         void Poll()
@@ -121,17 +195,31 @@ namespace WinFolderCleanerApp
             polling = true;
             Work.Run(delegate
             {
-                HwSnapshot s = null;
+                HwSnapshot s = null; bool hudOn = false;
                 try { s = HwMonitor.Capture(false); } catch (Exception ex) { Crash.Log("Início", "Sensores", ex); }
+                try { hudOn = HudHost.IsRunning(); } catch { }
                 polling = false;
                 if (s != null) Work.Post(this, delegate
                 {
-                    view.Cpu = s.CpuUsagePct; view.Ram = s.RamUsagePct; view.Gpu = s.GpuUsagePct; view.Temp = s.CpuTempC ?? s.GpuTempC;
+                    if (IsDisposed) return;
+                    view.Cpu = s.CpuUsagePct; view.CpuMhz = s.CpuClockMhz;
+                    view.Ram = s.RamUsagePct; view.RamUsed = s.RamUsedBytes; view.RamTotal = s.RamTotalBytes;
+                    view.Gpu = s.GpuUsagePct; view.GpuTemp = s.GpuTempC;
+                    view.VramUsed = s.VramUsedBytes; view.VramTotal = s.VramTotalBytes;
+                    view.CpuTemp = s.CpuTempC;
+                    view.Temp = s.CpuTempC ?? s.GpuTempC;
+                    view.HudOn = hudOn;
                     view.Live = true;
-                    if (s.CpuName != "") view.Device.Cpu = s.CpuName + (s.CpuCores > 0 ? " · " + s.CpuCores + " núcleos" : "");
-                    if (s.GpuName != "") view.Device.Gpu = s.GpuName;
-                    if (s.RamTotalBytes > 0) view.Device.Ram = Fmt.Size(s.RamTotalBytes);
-                    view.Invalidate();
+                    bool devChanged = false;
+                    string nc = s.CpuName != "" ? s.CpuName + (s.CpuCores > 0 ? " · " + s.CpuCores + " núcleos" : "") : view.Device.Cpu;
+                    string ng = s.GpuName != "" ? s.GpuName : view.Device.Gpu;
+                    string nr = s.RamTotalBytes > 0 ? Fmt.Size(s.RamTotalBytes) : view.Device.Ram;
+                    if (nc != view.Device.Cpu || ng != view.Device.Gpu || nr != view.Device.Ram)
+                    {
+                        view.Device.Cpu = nc; view.Device.Gpu = ng; view.Device.Ram = nr;
+                        devChanged = true;
+                    }
+                    view.InvalidateLive(devChanged);
                 });
             });
         }
@@ -188,15 +276,19 @@ namespace WinFolderCleanerApp
 
     public class DeviceInfo { public string Name = "", Cpu = "", Ram = "", Gpu = "", Os = "", Uptime = ""; }
 
-    // Um único controle desenha todos os cartões (menos controles, repintura barata) e trata os cliques.
     public class HomeView : Control
     {
-        public double Cpu, Ram, FreedMax; public double? Gpu, Temp; public bool Live;
+        public double Cpu, Ram, FreedMax;
+        public int CpuMhz, HealthScore = -1;
+        public string HealthGrade = "";
+        public double? Gpu, Temp, CpuTemp, GpuTemp;
+        public long RamUsed, RamTotal, VramUsed, VramTotal;
+        public bool Live, HudOn, RamBoosting;
         public long CleanBytes = -1; public DateTime CleanAt;
         public List<DriveCard> Drives = new List<DriveCard>();
         public long[] Freed = new long[0]; public int FreedDays = 30, RangeDays = 30;
         public DeviceInfo Device = new DeviceInfo();
-        public Action<int> Go; public Action RefreshClean, RangeChanged;
+        public Action<int> Go; public Action RefreshClean, RangeChanged, BoostRam;
 
         class Hit { public Rectangle R; public Action Act; public string Tip = ""; }
         readonly List<Hit> hits = new List<Hit>();
@@ -215,47 +307,66 @@ namespace WinFolderCleanerApp
         {
             DeviceInfo d = new DeviceInfo();
             try { d.Name = Environment.MachineName; } catch { }
-            try { d.Os = Environment.OSVersion.VersionString.Replace("Microsoft ", "").Replace("Windows NT ", "Windows ") + (Environment.Is64BitOperatingSystem ? " · 64 bits" : ""); } catch { }
+            try
+            {
+                string os = "";
+                if (Ctx.IsWindows)
+                {
+                    using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                    {
+                        if (k != null)
+                        {
+                            string pn = Convert.ToString(k.GetValue("ProductName") ?? "");
+                            string disp = Convert.ToString(k.GetValue("DisplayVersion") ?? k.GetValue("ReleaseId") ?? "");
+                            string bldStr = Convert.ToString(k.GetValue("CurrentBuildNumber") ?? k.GetValue("CurrentBuild") ?? "");
+                            int bld = 0; int.TryParse(bldStr, out bld);
+                            if (bld >= 22000 && pn.Contains("Windows 10")) pn = pn.Replace("Windows 10", "Windows 11");
+                            if (pn != "") os = pn + (disp != "" ? " " + disp : "") + (bld > 0 ? " (Build " + bld + ")" : "");
+                        }
+                    }
+                }
+                if (os == "") os = Environment.OSVersion.VersionString.Replace("Microsoft ", "").Replace("Windows NT ", "Windows ");
+                d.Os = os + (Environment.Is64BitOperatingSystem ? " · 64 bits" : "");
+            }
+            catch { }
             try { TimeSpan up = TimeSpan.FromMilliseconds((uint)Environment.TickCount); d.Uptime = up.TotalDays >= 1 ? (int)up.TotalDays + " d " + up.Hours + " h" : up.Hours + " h " + up.Minutes + " min"; } catch { }
             return d;
         }
 
-        // ---------------------------------------------------------------- pintura
+        public static void RefreshOsTheme() { }
+
         static void Card(Graphics g, Rectangle r, string title)
         {
-            Theme.FillRound(g, r, Theme.Px(14), Theme.Panel, Theme.Border);
-            if (title != "") Theme.Draw(g, title, Theme.FSU(10.4f), Theme.Text, new Rectangle(r.X + Theme.Px(18), r.Y + Theme.Px(12), r.Width - Theme.Px(36), Theme.Px(22)), StringAlignment.Near, StringAlignment.Center);
+            Theme.FillRound(g, r, Theme.RadiusCard, Theme.Panel, Theme.Border);
+            if (title != "") Theme.Draw(g, title, Theme.FSU(10.0f), Theme.Text, new Rectangle(r.X + Theme.Px(16), r.Y + Theme.Px(10), r.Width - Theme.Px(32), Theme.Px(22)), StringAlignment.Near, StringAlignment.Center);
         }
 
-        void Btn(Graphics g, Rectangle r, string text, bool primary, int icon, int tab, Action act, string tip)
+        public void InvalidateLive(bool includeDevice)
+        {
+            if (!IsHandleCreated) return;
+            if (includeDevice) { Invalidate(); return; }
+            int w = Width, h = Height, gap = Theme.Px(12);
+            if (w < 300 || h < 300) { Invalidate(); return; }
+            int h1 = Math.Max(Theme.Px(96), Math.Min(Theme.Px(112), h * 19 / 100));
+            int h2 = Math.Max(Theme.Px(82), Math.Min(Theme.Px(94), h * 16 / 100));
+            Invalidate(new Rectangle(0, 0, w, h1 + gap + h2 + Theme.Px(180)));
+        }
+
+        void Btn(Graphics g, Rectangle r, string text, int kind, int icon, int tab, Action act, string tip)
         {
             Hit h = new Hit { R = r, Tip = tip, Act = act ?? delegate { if (Go != null) Go(tab); } };
             hits.Add(h);
             bool hov = hover == hits.Count - 1;
-            Color fill = primary ? (hov ? Theme.AccentHover : Theme.Accent) : (hov ? Theme.Hover : Theme.Panel2);
-            Color txt = primary ? Theme.OnAccent : Theme.Text;
-            Theme.FillRound(g, r, Theme.Px(9), fill, primary ? (Color?)null : Theme.Border);
-            Font f = Theme.FSU(9.2f);
+            Color fill = kind == 1 ? (hov ? Theme.AccentHover : Theme.Accent)
+                : (kind == 4 ? (hov ? ControlPaint.Light(Theme.Green, 0.1f) : Theme.Green) : (hov ? Theme.Hover : Theme.Panel2));
+            Color txt = kind == 1 ? Theme.OnAccent : (kind == 4 ? Theme.OnColor(Theme.Green) : Theme.Text);
+            Theme.FillRound(g, r, Theme.RadiusControl, fill, (kind == 1 || kind == 4) ? (Color?)null : Theme.Border);
+            Font f = Theme.FSU(9.1f);
             int isz = Theme.Px(15), gap = Theme.Px(7);
             int tw = (int)Math.Ceiling(g.MeasureString(text, f, 10000, StringFormat.GenericTypographic).Width);
-            int tot = (icon != 0 ? isz + gap : 0) + tw, x = r.X + (r.Width - tot) / 2;
-            if (icon != 0) { Ico.Draw(g, icon, new Rectangle(x, r.Y + (r.Height - isz) / 2, isz, isz), txt); x += isz + gap; }
-            Theme.Draw(g, text, f, txt, new Rectangle(x - 2, r.Y, tw + 10, r.Height), StringAlignment.Near, StringAlignment.Center);
-        }
-
-        void Ring(Graphics g, Rectangle box, string label, double? pct, string valueText, Color col)
-        {
-            int th = Theme.Px(10);
-            Rectangle arc = new Rectangle(box.X + th, box.Y + th, box.Width - th * 2, box.Width - th * 2);
-            using (Pen bg = new Pen(Theme.Blend(Theme.Text, 16, Theme.Panel), th) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                g.DrawArc(bg, arc, 135f, 270f);
-            if (pct.HasValue)
-            {
-                float sweep = 270f * (float)Math.Max(0, Math.Min(100, pct.Value)) / 100f;
-                if (sweep > 1f) using (Pen fg = new Pen(col, th) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawArc(fg, arc, 135f, sweep);
-            }
-            Theme.Draw(g, valueText, Theme.Display(17f), pct.HasValue ? Theme.Text : Theme.Muted, arc, StringAlignment.Center, StringAlignment.Center);
-            Theme.Draw(g, label, Theme.F(9.4f, FontStyle.Regular), Theme.Muted, new Rectangle(box.X - Theme.Px(10), arc.Bottom - Theme.Px(2), box.Width + Theme.Px(20), Theme.Px(22)), StringAlignment.Center, StringAlignment.Center);
+            int tot = (icon != 0 ? isz + (tw > 0 ? gap : 0) : 0) + tw, x = r.X + (r.Width - tot) / 2;
+            if (icon != 0) { Ico.Draw(g, icon, new Rectangle(x, r.Y + (r.Height - isz) / 2, isz, isz), txt); x += isz + (tw > 0 ? gap : 0); }
+            if (tw > 0) Theme.Draw(g, text, f, txt, new Rectangle(x - 2, r.Y, tw + 10, r.Height), StringAlignment.Near, StringAlignment.Center);
         }
 
         protected override void OnPaint(PaintEventArgs pe)
@@ -263,138 +374,244 @@ namespace WinFolderCleanerApp
             Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
             hits.Clear(); barRects.Clear();
-            int w = Width, h = Height, gap = Theme.Px(14);
+            int w = Width, h = Height, gap = Theme.Px(12);
             if (w < 300 || h < 300) return;
-            int h1 = Math.Max(Theme.Px(190), (h - gap * 2) * 30 / 100);
-            int h2 = Math.Max(Theme.Px(176), (h - gap * 2) * 31 / 100);
-            int h3 = Math.Max(Theme.Px(150), h - h1 - h2 - gap * 2);
-            int wA = (w - gap) * 58 / 100;
-            PaintStatus(g, new Rectangle(0, 0, wA, h1));
-            PaintDevice(g, new Rectangle(wA + gap, 0, w - wA - gap, h1));
-            int wC = (w - gap) * 42 / 100;
-            PaintClean(g, new Rectangle(0, h1 + gap, wC, h2));
-            PaintDisks(g, new Rectangle(wC + gap, h1 + gap, w - wC - gap, h2));
-            PaintHistory(g, new Rectangle(0, h1 + h2 + gap * 2, w, h3));
+
+            int h1 = Math.Max(Theme.Px(96), Math.Min(Theme.Px(110), h * 18 / 100));
+            int h2 = Math.Max(Theme.Px(82), Math.Min(Theme.Px(92), h * 15 / 100));
+            int rest = Math.Max(Theme.Px(260), h - h1 - h2 - gap * 3);
+            int h4 = Math.Max(Theme.Px(148), Math.Min(Theme.Px(172), rest * 46 / 100));
+            int h3 = Math.Max(Theme.Px(140), rest - h4);
+
+            PaintHero(g, new Rectangle(0, 0, w, h1));
+
+            int y = h1 + gap, tw = (w - gap * 3) / 4;
+            string cpuSub = CpuMhz > 0 ? (CpuMhz >= 1000 ? (CpuMhz / 1000.0).ToString("0.00") + " GHz" : CpuMhz + " MHz") : "Em tempo real";
+            string ramSub = RamTotal > 0 ? Fmt.Size(RamUsed) + " / " + Fmt.Size(RamTotal) : "Memória física";
+            string gpuSub = VramTotal > 0 ? "VRAM " + Fmt.Size(VramUsed) + " / " + Fmt.Size(VramTotal) : "Placa gráfica";
+            string tmpSub = CpuTemp.HasValue && GpuTemp.HasValue ? "CPU " + CpuTemp.Value.ToString("0") + "°C · GPU " + GpuTemp.Value.ToString("0") + "°C"
+                : (GpuTemp.HasValue ? "GPU " + GpuTemp.Value.ToString("0") + "°C" : "Faixa térmica");
+
+            Meter(g, new Rectangle(0, y, tw, h2), "Processador", cpuSub, Live ? (double?)Cpu : null, "%", UsageMath.LoadLevel(Cpu), 8, "Abrir Desempenho");
+            Meter(g, new Rectangle(tw + gap, y, tw, h2), "Memória RAM", ramSub, Live ? (double?)Ram : null, "%", UsageMath.LoadLevel(Ram), 5, "Ver processos usando RAM");
+            Meter(g, new Rectangle((tw + gap) * 2, y, tw, h2), "Placa de vídeo", gpuSub, Gpu, "%", UsageMath.LoadLevel(Gpu ?? 0), 4, "Abrir GPU e VRAM");
+            Meter(g, new Rectangle((tw + gap) * 3, y, w - (tw + gap) * 3, h2), "Temperatura", tmpSub, Temp, " °C", Temp.HasValue ? UsageMath.TempLevel(Temp.Value) : 0, 10, "Abrir Saúde & Diagnóstico");
+
+            y += h2 + gap;
+            int wActions = (w - gap) * 58 / 100;
+            PaintQuickActions(g, new Rectangle(0, y, wActions, h3));
+            PaintDisks(g, new Rectangle(wActions + gap, y, w - wActions - gap, h3));
+
+            y += h3 + gap;
+            int wDev = (w - gap) * 46 / 100;
+            PaintDevice(g, new Rectangle(0, y, wDev, h4));
+            PaintHistory(g, new Rectangle(wDev + gap, y, w - wDev - gap, h4));
         }
 
-        void PaintStatus(Graphics g, Rectangle r)
+        static void Line(Graphics g, string t, Font f, Color c, int x, int y, int w, int h)
         {
-            Card(g, r, "Estado do PC");
-            string verdict; Color vc;
-            if (!Live) { verdict = "Lendo os sensores..."; vc = Theme.Muted; }
-            else if (UsageMath.LoadLevel(Ram) >= 2) { verdict = "Memória quase cheia"; vc = Theme.Red; }
-            else if (UsageMath.LoadLevel(Cpu) >= 2) { verdict = "Processador no limite"; vc = Theme.Red; }
-            else if (Temp.HasValue && UsageMath.TempLevel(Temp.Value) >= 2) { verdict = "Temperatura alta"; vc = Theme.Red; }
-            else if (UsageMath.LoadLevel(Ram) == 1 || UsageMath.LoadLevel(Cpu) == 1) { verdict = "Em uso, mas tranquilo"; vc = Theme.Amber; }
-            else { verdict = "Tudo certo agora"; vc = Theme.Green; }
-            int dot = Theme.Px(9);
-            Font vf = Theme.F(9.4f, FontStyle.Regular);
-            int vw = (int)Math.Ceiling(g.MeasureString(verdict, vf, 10000, StringFormat.GenericTypographic).Width);
-            int vx = r.Right - Theme.Px(18) - vw;
-            using (SolidBrush b = new SolidBrush(vc)) g.FillEllipse(b, vx - dot - Theme.Px(8), r.Y + Theme.Px(12) + (Theme.Px(22) - dot) / 2, dot, dot);
-            Theme.Draw(g, verdict, vf, Theme.Muted, new Rectangle(vx - 2, r.Y + Theme.Px(12), vw + 8, Theme.Px(22)), StringAlignment.Near, StringAlignment.Center);
-
-            int n = 4, availH = r.Height - Theme.Px(44) - Theme.Px(34), ringW = Math.Min(Math.Min(Theme.Px(170), (r.Width - Theme.Px(36)) / n), availH + Theme.Px(16));
-            int totalW = ringW * n, x0 = r.X + (r.Width - totalW) / 2;
-            int ry = r.Y + Theme.Px(40) + Math.Max(0, (availH - (ringW - Theme.Px(16))) / 2);
-            Ring(g, new Rectangle(x0 + Theme.Px(8), ry, ringW - Theme.Px(16), ringW - Theme.Px(16)), "Processador", Live ? (double?)Cpu : null, Live ? Cpu.ToString("0") + "%" : "…", Theme.Level(UsageMath.LoadLevel(Cpu)));
-            Ring(g, new Rectangle(x0 + ringW + Theme.Px(8), ry, ringW - Theme.Px(16), ringW - Theme.Px(16)), "Memória", Live ? (double?)Ram : null, Live ? Ram.ToString("0") + "%" : "…", Theme.Level(UsageMath.LoadLevel(Ram)));
-            Ring(g, new Rectangle(x0 + ringW * 2 + Theme.Px(8), ry, ringW - Theme.Px(16), ringW - Theme.Px(16)), "Placa de vídeo", Gpu, Gpu.HasValue ? Gpu.Value.ToString("0") + "%" : "N/D", Theme.Level(UsageMath.LoadLevel(Gpu ?? 0)));
-            Ring(g, new Rectangle(x0 + ringW * 3 + Theme.Px(8), ry, ringW - Theme.Px(16), ringW - Theme.Px(16)), "Temperatura", Temp.HasValue ? (double?)Math.Min(100, Temp.Value) : null, Temp.HasValue ? Temp.Value.ToString("0") + "°" : "N/D", Theme.Level(Temp.HasValue ? UsageMath.TempLevel(Temp.Value) : 0));
+            Theme.DrawTrim(g, t, f, c, new Rectangle(x, y, w, h), StringAlignment.Near, StringAlignment.Center, StringTrimming.EllipsisCharacter);
         }
 
-        void PaintDevice(Graphics g, Rectangle r)
+        void PaintHero(Graphics g, Rectangle r)
         {
-            Card(g, r, "Seu computador");
-            string[][] rows = {
-                new string[] { "Nome", Device.Name }, new string[] { "Processador", Device.Cpu }, new string[] { "Memória", Device.Ram },
-                new string[] { "Vídeo", Device.Gpu }, new string[] { "Sistema", Device.Os }, new string[] { "Ligado há", Device.Uptime } };
-            int y = r.Y + Theme.Px(46), rh = Math.Max(Theme.Px(22), (r.Bottom - Theme.Px(14) - y) / rows.Length);
-            int lx = r.X + Theme.Px(18), vx = lx + Theme.Px(92), vw = r.Right - Theme.Px(18) - vx;
-            foreach (string[] row in rows)
+            Card(g, r, "");
+            string title, hint; Color c = Theme.Green;
+            if (!Live) { title = "Analisando o PC…"; hint = "Lendo sensores e recursos disponíveis."; c = Theme.Muted; }
+            else if (UsageMath.LoadLevel(Ram) >= 2) { title = "Memória quase cheia"; hint = "Use \"Liberar RAM\" ao lado ou feche apps pesados em Processos."; c = Theme.Red; }
+            else if (UsageMath.LoadLevel(Cpu) >= 2) { title = "Processador em carga alta"; hint = "Veja em Processos o que está usando mais CPU."; c = Theme.Red; }
+            else if (Temp.HasValue && UsageMath.TempLevel(Temp.Value) >= 2) { title = "Temperatura elevada"; hint = "Confira refrigeração, ventoinhas e alertas em Saúde."; c = Theme.Red; }
+            else if (HealthScore >= 0 && HealthScore < 75) { title = "Há pontos de atenção"; hint = "Nota de saúde " + HealthScore + "/100 (" + HealthGrade + "). Clique em Saúde para ver."; c = Theme.Amber; }
+            else { title = "Seu PC está saudável"; hint = (HealthScore >= 0 ? "Nota " + HealthScore + "/100 · " : "") + "Sensores e recursos operando normalmente."; }
+
+            int pad = Theme.Px(20), bw1 = Theme.Px(162), bw2 = Theme.Px(134), rw = Theme.Px(38), bh = Theme.Px(38);
+            int rightCluster = bw1 + Theme.Px(8) + bw2 + Theme.Px(8) + rw + pad;
+            if (r.Width < Theme.Px(760)) { bw1 = Theme.Px(142); bw2 = Theme.Px(118); rightCluster = bw1 + Theme.Px(6) + bw2 + Theme.Px(6) + rw + pad; }
+
+            // badge lateral de nota ou barra de status
+            using (SolidBrush b = new SolidBrush(c)) g.FillRectangle(b, r.X + Theme.Px(1), r.Y + Theme.Px(18), Theme.Px(4), r.Height - Theme.Px(36));
+            int tx = r.X + pad;
+            if (HealthScore >= 0)
             {
-                Theme.Draw(g, row[0], Theme.F(9.2f, FontStyle.Regular), Theme.Muted, new Rectangle(lx, y, Theme.Px(90), rh), StringAlignment.Near, StringAlignment.Center);
-                Theme.DrawTrim(g, string.IsNullOrEmpty(row[1]) ? "—" : row[1], Theme.F(9.4f, FontStyle.Regular), Theme.Text, new Rectangle(vx, y, vw, rh), StringAlignment.Near, StringAlignment.Center, StringTrimming.EllipsisCharacter);
-                y += rh;
+                int rg = Math.Min(Theme.Px(54), r.Height - Theme.Px(26));
+                Rectangle gr = new Rectangle(tx, r.Y + (r.Height - rg) / 2, rg, rg);
+                using (Pen bgP = new Pen(Theme.Blend(Theme.Text, 24, Theme.Panel), Theme.Px(4))) g.DrawEllipse(bgP, gr);
+                using (Pen fgP = new Pen(c, Theme.Px(4)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    g.DrawArc(fgP, gr, -90f, (float)(360.0 * HealthScore / 100.0));
+                Theme.Draw(g, HealthScore.ToString(), Theme.FSU(12f), Theme.Text, gr, StringAlignment.Center, StringAlignment.Center);
+                tx += rg + Theme.Px(14);
             }
+
+            int textW = Math.Max(80, r.Right - rightCluster - tx - Theme.Px(10));
+            Line(g, title, Theme.Display(17.5f), Theme.Text, tx, r.Y + Theme.Px(14), textW, Theme.Px(30));
+            Line(g, hint, Theme.F(9.0f, FontStyle.Regular), Theme.Muted, tx, r.Y + Theme.Px(45), textW, Theme.Px(20));
+            string clean = CleanBytes < 0 ? "Calculando caches e lixeira…"
+                : (CleanBytes == 0 ? "Nenhum cache acumulado agora" : Fmt.Size(CleanBytes) + " prontos para liberar (lixeira, temporários e shaders)");
+            Line(g, clean, Theme.FSU(9.0f), CleanBytes > 0 ? Theme.Accent : Theme.Muted, tx, r.Y + Theme.Px(68), textW, Theme.Px(20));
+
+            int by = r.Y + (r.Height - bh) / 2;
+            int bx1 = r.Right - pad - rw - Theme.Px(8) - bw2 - Theme.Px(8) - bw1;
+            int bx2 = bx1 + bw1 + Theme.Px(8);
+            Btn(g, new Rectangle(bx1, by, bw1, bh), "Revisar e limpar", 1, Ico.Sparkle, 2, null, "Abre a aba Limpeza para escolher o que apagar");
+            Btn(g, new Rectangle(bx2, by, bw2, bh), RamBoosting ? "Otimizando..." : "Liberar RAM", 4, Ico.Activity, 0, delegate { if (BoostRam != null) BoostRam(); }, "Reduz memória ociosa de apps em 2º plano sem fechá-los");
+            Btn(g, new Rectangle(r.Right - pad - rw, by, rw, bh), "", 0, Ico.Refresh, 0, delegate { if (RefreshClean != null) RefreshClean(); }, "Recalcular limpeza recomendada");
         }
 
-        void PaintClean(Graphics g, Rectangle r)
+        void Meter(Graphics g, Rectangle r, string label, string sub, double? v, string unit, int level, int tab, string tip)
         {
-            Card(g, r, "Limpeza recomendada");
-            int pad = Theme.Px(18);
-            // ícone redondo, só como enfeite suave
-            int isz = Theme.Px(54); Rectangle ic = new Rectangle(r.Right - pad - isz, r.Y + Theme.Px(46), isz, isz);
-            using (SolidBrush b = new SolidBrush(Theme.Blend(Theme.Accent, 30, Theme.Panel))) g.FillEllipse(b, ic);
-            Ico.Draw(g, Ico.Sparkle, new Rectangle(ic.X + Theme.Px(14), ic.Y + Theme.Px(14), isz - Theme.Px(28), isz - Theme.Px(28)), Theme.Accent);
-            Theme.Draw(g, "Dá para liberar", Theme.F(9.4f, FontStyle.Regular), Theme.Muted, new Rectangle(r.X + pad, r.Y + Theme.Px(42), r.Width - pad * 2 - isz, Theme.Px(20)), StringAlignment.Near, StringAlignment.Center);
-            string big = CleanBytes < 0 ? "Calculando…" : Fmt.Size(CleanBytes);
-            Theme.Draw(g, big, Theme.Display(CleanBytes < 0 ? 20f : 28f), CleanBytes > 0 ? Theme.Accent : Theme.Text, new Rectangle(r.X + pad, r.Y + Theme.Px(62), r.Width - pad * 2 - isz, Theme.Px(50)), StringAlignment.Near, StringAlignment.Center);
-            string cap = CleanBytes < 0 ? "Somando lixeira, temporários e cache de vídeo" : (CleanBytes == 0 ? "Nada para limpar agora" : "Lixeira, temporários e cache de vídeo · verificado às " + CleanAt.ToString("HH:mm"));
-            Theme.DrawTrim(g, cap, Theme.F(8.8f, FontStyle.Regular), Theme.Muted, new Rectangle(r.X + pad, r.Y + Theme.Px(114), r.Width - pad * 2, Theme.Px(20)), StringAlignment.Near, StringAlignment.Center, StringTrimming.EllipsisCharacter);
-            int bh = Theme.Px(36), by = r.Bottom - pad - bh;
-            int rw = Theme.Px(42);
-            Btn(g, new Rectangle(r.X + pad, by, r.Width - pad * 2 - rw - Theme.Px(8), bh), "Revisar e limpar", true, Ico.Sparkle, 2, null, "Abre a aba Limpeza para escolher o que apagar");
-            Btn(g, new Rectangle(r.Right - pad - rw, by, rw, bh), "", false, Ico.Refresh, 0, delegate { if (RefreshClean != null) RefreshClean(); }, "Calcular de novo");
+            hits.Add(new Hit { R = r, Tip = tip, Act = delegate { if (Go != null) Go(tab); } });
+            bool hov = hover == hits.Count - 1;
+            Theme.FillRound(g, r, Theme.RadiusCard, hov ? Theme.Blend(Theme.Hover, 120, Theme.Panel) : Theme.Panel, hov ? Theme.Accent : Theme.Border);
+            int pad = Theme.Px(14), iw = r.Width - pad * 2;
+            Line(g, label, Theme.F(9.0f, FontStyle.Regular), Theme.Muted, r.X + pad, r.Y + Theme.Px(9), iw - Theme.Px(14), Theme.Px(18));
+            Theme.Draw(g, "›", Theme.F(10f, FontStyle.Regular), hov ? Theme.Accent : Theme.Muted, new Rectangle(r.Right - pad - Theme.Px(14), r.Y + Theme.Px(8), Theme.Px(14), Theme.Px(18)), StringAlignment.Far, StringAlignment.Center);
+            Line(g, v.HasValue ? v.Value.ToString("0") + unit : "N/D", Theme.Display(v.HasValue ? 18f : 13f), v.HasValue ? Theme.Text : Theme.Muted, r.X + pad, r.Y + Theme.Px(27), iw, Theme.Px(28));
+            Line(g, sub, Theme.F(8.2f, FontStyle.Regular), Theme.Muted, r.X + pad, r.Bottom - Theme.Px(32), iw, Theme.Px(16));
+            Rectangle tr = new Rectangle(r.X + pad, r.Bottom - Theme.Px(13), iw, Theme.Px(5));
+            Theme.FillRound(g, tr, tr.Height / 2, Theme.Blend(Theme.Text, 16, Theme.Panel), null);
+            if (v.HasValue) Theme.FillRound(g, new Rectangle(tr.X, tr.Y, Math.Max(tr.Height, (int)(tr.Width * Math.Min(100, Math.Max(0, v.Value)) / 100)), tr.Height), tr.Height / 2, Theme.Level(level), null);
+        }
+
+        void PaintQuickActions(Graphics g, Rectangle r)
+        {
+            Card(g, r, "Ações úteis e atalhos");
+            int pad = Theme.Px(14), top = r.Y + Theme.Px(38), gap = Theme.Px(8);
+            bool narrow = r.Width < Theme.Px(440);
+            int cols = narrow ? 2 : 3, rows = narrow ? 3 : 2;
+            int cw = Math.Max(60, (r.Width - pad * 2 - gap * (cols - 1)) / cols);
+            int ch = Math.Max(34, (r.Bottom - Theme.Px(10) - top - gap * (rows - 1)) / rows);
+
+            string cleanSub = CleanBytes > 0 ? Fmt.Size(CleanBytes) + " recuperáveis" : (CleanBytes == 0 ? "Tudo limpo" : "Calculando…");
+            string hudSub = HudOn ? "Ligada agora na tela" : "Desligada · abrir editor";
+            string healthSub = HealthScore >= 0 ? "Nota " + HealthScore + "/100 (" + HealthGrade + ")" : "Diagnóstico do PC";
+
+            var tiles = new[] {
+                new { T = "Limpar caches", S = cleanSub, I = Ico.Sparkle, Hot = CleanBytes > (512L << 20), C = Theme.Accent, Tab = 2, Tip = "Apagar temporários, Lixeira e caches de shaders" },
+                new { T = "Otimizar & Gamer", S = "Ajustes e drivers", I = Ico.Sliders, Hot = false, C = Theme.Accent, Tab = 7, Tip = "Ajustes seguros, Modo Gamer, teste de rede e auditoria de drivers" },
+                new { T = "O que mais pesa", S = "Pastas grandes paradas", I = Ico.Search, Hot = false, C = Theme.Accent, Tab = 1, Tip = "Scanner de pastas e arquivos esquecidos" },
+                new { T = "Mapa de espaço", S = "Treemap e arquivos", I = Ico.Layers, Hot = false, C = Theme.Accent, Tab = 12, Tip = "Explore visualmente o que ocupa seus discos" },
+                new { T = "HUD em jogos", S = hudSub, I = Ico.Monitor, Hot = HudOn, C = Theme.Green, Tab = 9, Tip = "Overlay em tempo real (FPS, 1% low, CPU, GPU, VRAM)" },
+                new { T = "Saúde & drivers", S = healthSub, I = Ico.Shield, Hot = HealthScore >= 0 && HealthScore < 75, C = Theme.Amber, Tab = 10, Tip = "Ver diagnóstico completo e drivers" }
+            };
+
+            for (int i = 0; i < tiles.Length; i++)
+            {
+                int col = i % cols, row = i / cols;
+                int x = r.X + pad + col * (cw + gap), y = top + row * (ch + gap);
+                int w0 = col == cols - 1 ? Math.Max(40, r.Right - pad - x) : cw;
+                Rectangle tr = new Rectangle(x, y, w0, ch);
+                int targetTab = tiles[i].Tab;
+                hits.Add(new Hit { R = tr, Tip = tiles[i].Tip, Act = delegate { if (Go != null) Go(targetTab); } });
+                bool hov = hover == hits.Count - 1;
+                Color activeCol = tiles[i].Hot ? tiles[i].C : Theme.Accent;
+                Theme.FillRound(g, tr, Theme.RadiusControl, hov ? Theme.Hover : Theme.Panel2, hov ? activeCol : Theme.Blend(Theme.Border, 180, Theme.Panel));
+
+                int ib = Math.Min(Theme.Px(28), ch - Theme.Px(8)), ix = tr.X + Theme.Px(8), iy = tr.Y + (tr.Height - ib) / 2;
+                Rectangle iconBox = new Rectangle(ix, iy, ib, ib);
+                Color iconTint = tiles[i].Hot ? activeCol : (hov ? Theme.Accent : Theme.Muted);
+                Theme.FillRound(g, iconBox, Theme.RadiusSmall, Theme.Blend(tiles[i].Hot || hov ? activeCol : Theme.Text, Theme.IsLight ? 14 : 16, Theme.Panel2), null);
+                int isz = Math.Max(Theme.Px(12), ib - Theme.Px(12));
+                Ico.Draw(g, tiles[i].I, new Rectangle(ix + (ib - isz) / 2, iy + (ib - isz) / 2, isz, isz), iconTint);
+
+                int tx = ix + ib + Theme.Px(8), tw = Math.Max(20, tr.Right - Theme.Px(6) - tx);
+                if (ch < Theme.Px(44))
+                {
+                    Line(g, tiles[i].T, Theme.FSU(8.8f), Theme.Text, tx, tr.Y, tw, tr.Height);
+                }
+                else
+                {
+                    Line(g, tiles[i].T, Theme.FSU(9.1f), Theme.Text, tx, tr.Y + Math.Max(Theme.Px(4), tr.Height / 2 - Theme.Px(16)), tw, Theme.Px(17));
+                    Line(g, tiles[i].S, Theme.F(8.2f, FontStyle.Regular), tiles[i].I == Ico.Monitor && HudOn ? Theme.Green : Theme.Muted, tx, tr.Y + Math.Max(Theme.Px(21), tr.Height / 2), tw, Theme.Px(16));
+                }
+            }
         }
 
         void PaintDisks(Graphics g, Rectangle r)
         {
             Card(g, r, "Espaço em disco");
-            int pad = Theme.Px(18);
-            Btn(g, new Rectangle(r.Right - pad - Theme.Px(128), r.Y + Theme.Px(10), Theme.Px(128), Theme.Px(28)), "Analisar espaço", false, 0, 12, null, "Abre o mapa de armazenamento");
-            int y = r.Y + Theme.Px(50), avail = r.Bottom - Theme.Px(12) - y;
+            int pad = Theme.Px(16);
+            Btn(g, new Rectangle(r.Right - pad - Theme.Px(102), r.Y + Theme.Px(8), Theme.Px(102), Theme.Px(26)), "Ver discos ›", 0, 0, 14, null, "Abre a aba Discos (saúde S.M.A.R.T. e detalhes)");
+            int y = r.Y + Theme.Px(44), avail = r.Bottom - Theme.Px(10) - y;
             int n = Math.Max(1, Math.Min(4, Drives.Count));
-            int rh = Math.Min(Theme.Px(52), avail / n);
-            if (Drives.Count == 0) { Theme.Draw(g, "Nenhuma unidade encontrada.", Theme.F(9.4f, FontStyle.Regular), Theme.Muted, new Rectangle(r.X + pad, y, r.Width - pad * 2, Theme.Px(24)), StringAlignment.Near, StringAlignment.Center); return; }
+            int rh = Math.Min(Theme.Px(48), avail / n);
+            if (Drives.Count == 0) { Theme.Draw(g, "Nenhuma unidade encontrada.", Theme.F(9.2f, FontStyle.Regular), Theme.Muted, new Rectangle(r.X + pad, y, r.Width - pad * 2, Theme.Px(24)), StringAlignment.Near, StringAlignment.Center); return; }
             for (int i = 0; i < Math.Min(4, Drives.Count); i++)
             {
                 DriveCard d = Drives[i];
                 double used = d.UsedFraction; int lv = UsageMath.DiskLevel(used); Color c = Theme.Level(lv);
-                int line = Theme.Px(20);
-                Theme.DrawTrim(g, d.Title, Theme.FSU(9.4f), Theme.Text, new Rectangle(r.X + pad, y, r.Width / 2 - pad, line), StringAlignment.Near, StringAlignment.Center, StringTrimming.EllipsisCharacter);
-                Theme.Draw(g, Fmt.Size(d.Free) + " livres de " + Fmt.Size(d.Total), Theme.F(9f, FontStyle.Regular), Theme.Muted, new Rectangle(r.X + r.Width / 2, y, r.Width / 2 - pad, line), StringAlignment.Far, StringAlignment.Center);
-                Rectangle tr = new Rectangle(r.X + pad, y + line + Theme.Px(4), r.Width - pad * 2, Theme.Px(10));
+                Rectangle dr = new Rectangle(r.X + pad - Theme.Px(4), y, r.Width - pad * 2 + Theme.Px(8), rh - Theme.Px(2));
+                hits.Add(new Hit { R = dr, Tip = "Clique para abrir " + d.Title + " no mapa de armazenamento", Act = delegate { if (Go != null) Go(12); } });
+                bool hov = hover == hits.Count - 1;
+                if (hov) Theme.FillRound(g, dr, Theme.RadiusSmall, Theme.Hover, null);
+
+                int line = Theme.Px(18);
+                Theme.DrawTrim(g, d.Title, Theme.FSU(9.2f), Theme.Text, new Rectangle(r.X + pad, y + Theme.Px(2), r.Width / 2 - pad, line), StringAlignment.Near, StringAlignment.Center, StringTrimming.EllipsisCharacter);
+                Theme.Draw(g, Fmt.Size(d.Free) + " livres (" + (used * 100).ToString("0") + "%)", Theme.F(8.6f, FontStyle.Regular), Theme.Muted, new Rectangle(r.X + r.Width / 2, y + Theme.Px(2), r.Width / 2 - pad, line), StringAlignment.Far, StringAlignment.Center);
+                Rectangle tr = new Rectangle(r.X + pad, y + line + Theme.Px(6), r.Width - pad * 2, Theme.Px(8));
                 Theme.FillRound(g, tr, tr.Height / 2, Theme.Blend(Theme.Text, 16, Theme.Panel), null);
                 Theme.FillRound(g, new Rectangle(tr.X, tr.Y, Math.Max(tr.Height, (int)(tr.Width * Math.Max(0.02, used))), tr.Height), tr.Height / 2, c, null);
                 y += rh;
             }
         }
 
+        void PaintDevice(Graphics g, Rectangle r)
+        {
+            Card(g, r, "Seu computador");
+            int pad = Theme.Px(16);
+            Btn(g, new Rectangle(r.Right - pad - Theme.Px(92), r.Y + Theme.Px(8), Theme.Px(92), Theme.Px(26)), "Meu PC ›", 0, 0, 6, null, "Ver especificações completas do hardware e placa-mãe");
+            string[][] rows = {
+                new string[] { "Nome", Device.Name }, new string[] { "CPU", Device.Cpu }, new string[] { "Memória", Device.Ram },
+                new string[] { "GPU", Device.Gpu }, new string[] { "Sistema", Device.Os }, new string[] { "Ligado", Device.Uptime } };
+            int y = r.Y + Theme.Px(38), endY = r.Bottom - Theme.Px(12);
+            int rh = Math.Max(Theme.Px(16), (endY - y) / rows.Length);
+            int lx = r.X + pad, vx = lx + Theme.Px(74), vw = Math.Max(40, r.Right - pad - vx);
+            g.SetClip(new Rectangle(r.X + Theme.Px(4), r.Y + Theme.Px(36), Math.Max(10, r.Width - Theme.Px(8)), Math.Max(10, endY - (r.Y + Theme.Px(36)))));
+            Font rf = Theme.F(rh < Theme.Px(20) ? 8.3f : 8.9f, FontStyle.Regular);
+            foreach (string[] row in rows)
+            {
+                if (y + rh > endY + Theme.Px(2)) break;
+                Theme.Draw(g, row[0], rf, Theme.Muted, new Rectangle(lx, y, Theme.Px(72), rh), StringAlignment.Near, StringAlignment.Center);
+                Theme.DrawTrim(g, string.IsNullOrEmpty(row[1]) ? "—" : row[1], rf, Theme.Text, new Rectangle(vx, y, vw, rh), StringAlignment.Near, StringAlignment.Center, StringTrimming.EllipsisCharacter);
+                y += rh;
+            }
+            g.ResetClip();
+        }
+
         void PaintHistory(Graphics g, Rectangle r)
         {
             Card(g, r, "Limpezas recentes");
-            int pad = Theme.Px(18);
+            int pad = Theme.Px(16);
             long sum = 0, max = 0; int count = 0;
             foreach (long v in Freed) { sum += v; if (v > max) max = v; if (v > 0) count++; }
-            // períodos à direita
             int[] opts = { 7, 30, 90 }; string[] names = { "7 dias", "30 dias", "90 dias" };
             int x = r.Right - pad;
             for (int i = opts.Length - 1; i >= 0; i--)
             {
-                int tw = Theme.Px(66); x -= tw;
-                Rectangle tr = new Rectangle(x, r.Y + Theme.Px(10), tw, Theme.Px(28));
+                int tw = Theme.Px(58); x -= tw;
+                Rectangle tr = new Rectangle(x, r.Y + Theme.Px(8), tw, Theme.Px(26));
                 int days = opts[i]; bool on = RangeDays == days;
                 hits.Add(new Hit { R = tr, Act = delegate { RangeDays = days; if (RangeChanged != null) RangeChanged(); Invalidate(); } });
                 bool hov = hover == hits.Count - 1;
-                if (on) Theme.FillRound(g, tr, Theme.Px(8), Theme.Blend(Theme.Accent, 34, Theme.Panel), null);
-                else if (hov) Theme.FillRound(g, tr, Theme.Px(8), Theme.Hover, null);
-                Theme.Draw(g, names[i], Theme.F(9f, FontStyle.Regular), on ? Theme.Text : Theme.Muted, tr, StringAlignment.Center, StringAlignment.Center);
+                if (on) Theme.FillRound(g, tr, Theme.RadiusControl, Theme.Blend(Theme.Accent, 34, Theme.Panel), null);
+                else if (hov) Theme.FillRound(g, tr, Theme.RadiusControl, Theme.Hover, null);
+                Theme.Draw(g, names[i], Theme.F(8.6f, FontStyle.Regular), on ? Theme.Text : Theme.Muted, tr, StringAlignment.Center, StringAlignment.Center);
                 x -= Theme.Px(4);
             }
-            Theme.Draw(g, sum > 0 ? "Liberado: " + Fmt.Size(sum) + " em " + count + (count == 1 ? " dia" : " dias") : "Nada limpo neste período ainda", Theme.F(9.4f, FontStyle.Regular), sum > 0 ? Theme.Accent : Theme.Muted,
-                new Rectangle(r.X + pad + Theme.Px(150), r.Y + Theme.Px(12), Math.Max(50, x - r.X - pad - Theme.Px(160)), Theme.Px(22)), StringAlignment.Near, StringAlignment.Center);
+            int sumW = x - r.X - pad - Theme.Px(142);
+            if (sumW >= Theme.Px(90))
+                Theme.DrawTrim(g, sum > 0 ? Fmt.Size(sum) + " em " + count + (count == 1 ? " dia" : " dias") : "Sem limpezas neste período",
+                    Theme.F(8.8f, FontStyle.Regular), sum > 0 ? Theme.Accent : Theme.Muted,
+                    new Rectangle(r.X + pad + Theme.Px(136), r.Y + Theme.Px(10), sumW, Theme.Px(22)), StringAlignment.Near, StringAlignment.Center, StringTrimming.EllipsisCharacter);
 
-            Rectangle plot = new Rectangle(r.X + pad + Theme.Px(52), r.Y + Theme.Px(52), r.Width - pad * 2 - Theme.Px(52), r.Height - Theme.Px(52) - Theme.Px(34));
-            if (plot.Width < 40 || plot.Height < 30) return;
+            Rectangle plot = new Rectangle(r.X + pad + Theme.Px(46), r.Y + Theme.Px(44), r.Width - pad * 2 - Theme.Px(46), Math.Max(28, r.Height - Theme.Px(44) - Theme.Px(28)));
+            if (plot.Width < 40 || plot.Height < 24) return;
             double top = Math.Max(1.0, max);
-            // grade com 3 linhas e rótulos legíveis
             using (Pen grid = new Pen(Theme.Blend(Theme.Text, 14, Theme.Panel)))
                 for (int k = 0; k <= 2; k++)
                 {
                     int gy = plot.Bottom - plot.Height * k / 2;
                     g.DrawLine(grid, plot.X, gy, plot.Right, gy);
-                    Theme.Draw(g, k == 0 ? "0" : (max <= 0 ? "" : Fmt.Size((long)(top * k / 2))), Theme.F(8.4f, FontStyle.Regular), Theme.Muted, new Rectangle(r.X + pad, gy - Theme.Px(9), Theme.Px(48), Theme.Px(18)), StringAlignment.Far, StringAlignment.Center);
+                    Theme.Draw(g, k == 0 ? "0" : (max <= 0 ? "" : Fmt.Size((long)(top * k / 2))), Theme.F(8.0f, FontStyle.Regular), Theme.Muted, new Rectangle(r.X + pad, gy - Theme.Px(8), Theme.Px(42), Theme.Px(16)), StringAlignment.Far, StringAlignment.Center);
                 }
             int nb = Freed.Length; if (nb == 0) return;
             double slot = (double)plot.Width / nb; int bw = Math.Max(2, (int)(slot * 0.62));
@@ -408,19 +625,18 @@ namespace WinFolderCleanerApp
                 else using (SolidBrush b = new SolidBrush(Theme.Blend(Theme.Text, 18, Theme.Panel))) g.FillRectangle(b, bx, plot.Bottom - Theme.Px(2), bw, Theme.Px(2));
             }
             DateTime today = DateTime.Now.Date;
-            Font lf = Theme.F(8.6f, FontStyle.Regular);
+            Font lf = Theme.F(8.2f, FontStyle.Regular);
             int[] marks = { 0, nb / 2, nb - 1 };
             for (int m = 0; m < marks.Length; m++)
             {
                 string t = today.AddDays(-(nb - 1 - marks[m])).ToString("dd/MM");
                 int cx = plot.X + (int)(slot * marks[m] + slot / 2);
                 StringAlignment al = m == 0 ? StringAlignment.Near : (m == 2 ? StringAlignment.Far : StringAlignment.Center);
-                int rx = al == StringAlignment.Near ? cx - bw / 2 : (al == StringAlignment.Far ? cx + bw / 2 - Theme.Px(60) : cx - Theme.Px(30));
-                Theme.Draw(g, t, lf, Theme.Muted, new Rectangle(rx, plot.Bottom + Theme.Px(6), Theme.Px(60), Theme.Px(18)), al, StringAlignment.Center);
+                int rx = al == StringAlignment.Near ? cx - bw / 2 : (al == StringAlignment.Far ? cx + bw / 2 - Theme.Px(54) : cx - Theme.Px(27));
+                Theme.Draw(g, t, lf, Theme.Muted, new Rectangle(rx, plot.Bottom + Theme.Px(4), Theme.Px(54), Theme.Px(16)), al, StringAlignment.Center);
             }
         }
 
-        // ---------------------------------------------------------------- mouse
         int HitAt(Point p) { for (int i = 0; i < hits.Count; i++) if (hits[i].R.Contains(p)) return i; return -1; }
         protected override void OnMouseMove(MouseEventArgs e)
         {

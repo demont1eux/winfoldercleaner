@@ -63,9 +63,9 @@ namespace WinFolderCleanerApp
         void KillSelected()
         {
             Locker k = Sel(); if (k == null || k.Critical) return;
-            if (MessageBox.Show(this, "Encerrar \"" + k.Name + "\" (PID " + k.Pid + ")?\n\nO que não foi salvo nele será perdido.", "Encerrar programa", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (!AppDialog.Ask(this, "Encerrar \"" + k.Name + "\" (PID " + k.Pid + ")?\n\nO que não foi salvo nele será perdido.", "Encerrar programa", "Encerrar", "Cancelar", true)) return;
             try { using (Process p = Process.GetProcessById(k.Pid)) p.Kill(); lockers.Remove(k); list.SetItems(list.Items.Where(x => x.Tag != k).ToList(), true); Sync(); }
-            catch (Exception ex) { MessageBox.Show(this, "Não consegui encerrar: " + ex.Message, "WinFolderCleaner"); }
+            catch (Exception ex) { AppDialog.Info(this, "Não consegui encerrar: " + ex.Message, "Erro ao encerrar", Ico.Close, Theme.Red); }
         }
     }
 }

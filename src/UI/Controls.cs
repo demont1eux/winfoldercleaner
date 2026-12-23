@@ -36,9 +36,11 @@ namespace WinFolderCleanerApp
         protected override void OnPaint(PaintEventArgs pe)
         {
             Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            if (Parent != null) g.Clear(Parent.BackColor);
+            Color bgc = (Parent is InspectorBar || (Parent != null && string.Equals(Parent.Tag as string, "panel", StringComparison.OrdinalIgnoreCase)))
+                ? Theme.Panel
+                : (Parent != null && Parent.BackColor != Color.Transparent ? Parent.BackColor : Theme.Bg);
+            g.Clear(bgc);
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
-            Color bgc = Parent != null ? Parent.BackColor : Theme.Bg;
             Color fill, txt = Theme.Text; Color? border = null;
             switch (Style)
             {
@@ -47,11 +49,17 @@ namespace WinFolderCleanerApp
                 case 4: fill = hover ? ControlPaint.Light(Theme.Green, 0.12f) : Theme.Green; txt = Theme.OnColor(Theme.Green); break;
                 case 3: fill = Active ? Theme.Blend(Theme.Accent, 34, bgc) : (hover ? Theme.Hover : Color.Transparent); border = Active ? Theme.Alpha(Theme.Accent, 170) : (Color?)Theme.Border; txt = Active ? Theme.Text : Theme.Muted; break;
                 case 5: fill = Active ? Theme.Panel2 : (hover ? Theme.Hover : Color.Transparent); txt = Active ? Theme.Text : Theme.Muted; break;
-                default: fill = hover ? Theme.Hover : Theme.Panel2; border = hover ? Theme.Muted : Theme.Border; break;
+                default: fill = hover ? Theme.Hover : Theme.Panel2; border = hover ? Theme.Muted : Theme.Blend(Theme.Border, 220, bgc); break;
             }
             if (down) fill = fill == Color.Transparent ? Theme.Panel2 : ControlPaint.Dark(fill, 0.06f);
-            if (!Enabled) { fill = Style == 5 || Style == 3 ? Color.Transparent : Theme.Blend(Theme.Panel2, 255, bgc); txt = Theme.Blend(Theme.Muted, 110, bgc); border = Style == 3 || Style == 0 ? Theme.Blend(Theme.Border, 255, bgc) : (Color?)null; if (Style == 1 || Style == 2 || Style == 4) fill = Theme.Blend(Theme.Panel2, 255, bgc); }
-            if (fill != Color.Transparent || border.HasValue) Theme.FillRound(g, r, Theme.Px(9), fill, border);
+            if (!Enabled)
+            {
+                bool chipOrTab = (Style == 5 || Style == 3);
+                fill = chipOrTab ? Color.Transparent : Theme.Blend(Theme.Panel2, 160, bgc);
+                txt = Theme.Blend(Theme.Muted, 170, bgc);
+                border = chipOrTab ? Theme.Blend(Theme.Border, 140, bgc) : (Color?)Theme.Blend(Theme.Border, 165, bgc);
+            }
+            if (fill != Color.Transparent || border.HasValue) Theme.FillRound(g, r, Theme.RadiusControl, fill, border);
             if (Style == 5 && Active) using (SolidBrush b = new SolidBrush(Theme.Accent)) g.FillRectangle(b, Theme.Px(12), Height - Theme.Px(3), Width - Theme.Px(24), Theme.Px(2));
 
             Font f = Style == 5 ? Theme.F(9.6f, Active ? FontStyle.Bold : FontStyle.Regular) : (Style == 1 || Style == 2 || Style == 4 ? Theme.FSU(9.2f) : Font);
@@ -115,9 +123,9 @@ namespace WinFolderCleanerApp
 
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             Color bgc = Parent != null ? Parent.BackColor : Theme.Panel;
-            // plano: item ativo = fundo suave + barra fina à esquerda; sem contorno, sem cantos arredondados grandes
-            Color fill = Active ? Theme.Blend(Theme.Accent, 22, bgc) : (down ? Theme.Panel2 : (hover ? Theme.Hover : Color.Transparent));
-            if (fill != Color.Transparent) Theme.FillRound(g, r, Theme.Px(9), fill, null);   // v4.0.1: item ativo em pílula suave, sem barra lateral
+            Color fill = Active ? Theme.Blend(Theme.Accent, Theme.IsLight ? 20 : 24, bgc) : (down ? Theme.Panel2 : (hover ? Theme.Blend(Theme.Hover, 200, bgc) : Color.Transparent));
+            if (fill != Color.Transparent) Theme.FillRound(g, r, Theme.RadiusControl, fill, null);
+            if (Active) Theme.FillRound(g, new Rectangle(Theme.Px(3), Theme.Px(6), Theme.Px(3), Height - Theme.Px(12)), Theme.Px(2), Theme.Accent, null);
 
             int isz = Theme.Px(16);
             int ix = Theme.Px(14);
@@ -195,14 +203,15 @@ namespace WinFolderCleanerApp
             Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             if (Parent != null) g.Clear(Parent.BackColor);
             Color c = Theme.BucketColor(B);
-            Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.Px(10), Active ? Color.FromArgb(30, c) : (hover ? Theme.Panel2 : Theme.Panel), Active ? c : Theme.Border);
+            Color fill = Active ? Theme.Blend(c, Theme.IsLight ? 24 : 28, Theme.Panel) : (hover ? Theme.Panel2 : Theme.Panel);
+            Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.RadiusCard, fill, Active ? c : (hover ? Theme.Muted : Theme.Border));
             int pad = Theme.Px(14), ds = Theme.Px(8);
             using (SolidBrush b = new SolidBrush(c)) g.FillEllipse(b, pad, Theme.Px(14), ds, ds);
-            Theme.Draw(g, Theme.BucketName(B), Theme.F(9.5f, FontStyle.Bold), Theme.Text, new Rectangle(pad + ds + Theme.Px(8), Theme.Px(8), Width - pad * 2 - ds - Theme.Px(8), Theme.Px(20)), StringAlignment.Near, StringAlignment.Center);
-            Theme.Draw(g, Fmt.Size(Bytes), Theme.F(15.5f, FontStyle.Bold), c, new Rectangle(pad, Theme.Px(28), Width - pad * 2, Theme.Px(28)), StringAlignment.Near, StringAlignment.Center);
+            Theme.Draw(g, Theme.BucketName(B), Theme.FSU(9.5f), Theme.Text, new Rectangle(pad + ds + Theme.Px(8), Theme.Px(8), Width - pad * 2 - ds - Theme.Px(8), Theme.Px(20)), StringAlignment.Near, StringAlignment.Center);
+            Theme.Draw(g, Fmt.Size(Bytes), Theme.Display(15f), c, new Rectangle(pad, Theme.Px(28), Width - pad * 2, Theme.Px(28)), StringAlignment.Near, StringAlignment.Center);
             Theme.Draw(g, Fmt.Num(Count) + (Count == 1 ? " item" : " itens") + " · " + Theme.BucketHint(B), Theme.F(8.3f, FontStyle.Regular), Theme.Muted, new Rectangle(pad, Theme.Px(54), Width - pad * 2, Theme.Px(20)), StringAlignment.Near, StringAlignment.Center);
             Rectangle tr = new Rectangle(pad, Height - Theme.Px(11), Width - pad * 2, Theme.Px(3));
-            Theme.FillRound(g, tr, 1, Theme.Panel2, null);
+            Theme.FillRound(g, tr, 1, Theme.Blend(Theme.Text, 16, fill), null);
             if (Frac > 0) Theme.FillRound(g, new Rectangle(tr.X, tr.Y, Math.Max(3, (int)(tr.Width * Math.Min(1.0, Frac))), tr.Height), 1, c, null);
         }
     }
@@ -249,11 +258,11 @@ namespace WinFolderCleanerApp
             Rectangle box = new Rectangle(1, y, s, s);
             if (Checked)
             {
-                Theme.FillRound(g, box, Theme.Px(4), Enabled ? Theme.Accent : Theme.Border, null);
-                using (Pen p = new Pen(Color.White, Math.Max(1.6f, Theme.Px(2))) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                Theme.FillRound(g, box, Theme.RadiusSmall, Enabled ? Theme.Accent : Theme.Border, null);
+                using (Pen p = new Pen(Theme.OnAccent, Math.Max(1.6f, Theme.Px(2))) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                     g.DrawLines(p, new PointF[] { new PointF(box.X + s * 0.24f, box.Y + s * 0.52f), new PointF(box.X + s * 0.43f, box.Y + s * 0.71f), new PointF(box.X + s * 0.77f, box.Y + s * 0.30f) });
             }
-            else Theme.FillRound(g, box, Theme.Px(4), hover ? Theme.Hover : Theme.Panel2, hover ? Theme.Muted : Theme.Border);
+            else Theme.FillRound(g, box, Theme.RadiusSmall, hover ? Theme.Hover : Theme.Panel2, hover ? Theme.Muted : Theme.Border);
             Theme.Draw(g, Text, Font, Enabled ? Theme.Text : Theme.Muted, new Rectangle(s + Theme.Px(9), 0, Width - s - Theme.Px(9), Height), StringAlignment.Near, StringAlignment.Center);
         }
     }
@@ -329,6 +338,75 @@ namespace WinFolderCleanerApp
             int cx = Width - Theme.Px(16), cy = Height / 2, a = Theme.Px(4);
             using (Pen p = new Pen(Theme.Muted, 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 g.DrawLines(p, new PointF[] { new PointF(cx - a, cy - a / 2f), new PointF(cx, cy + a / 2f), new PointF(cx + a, cy - a / 2f) });
+        }
+    }
+
+    // ------------------------------------------------------------------ notificação discreta (Toast) para feedback imediato
+    public enum ToastKind { Info, Success, Warning, Error }
+
+    public class ToastBar : Control
+    {
+        public static ToastBar Instance;
+        readonly Timer timer = new Timer();
+        string msg = "";
+        ToastKind kind = ToastKind.Info;
+
+        public ToastBar()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            Visible = false;
+            Cursor = Cursors.Hand;
+            timer.Interval = 3400;
+            timer.Tick += delegate { timer.Stop(); Visible = false; };
+            Instance = this;
+        }
+
+        public static void Show(string text, ToastKind k = ToastKind.Success)
+        {
+            ToastBar t = Instance;
+            if (t == null || t.IsDisposed || string.IsNullOrWhiteSpace(text)) return;
+            t.Display(text, k);
+        }
+
+        void Display(string text, ToastKind k)
+        {
+            msg = text.Trim(); kind = k;
+            int w = Theme.Px(380);
+            try
+            {
+                using (Graphics g = CreateGraphics())
+                    w = Math.Max(Theme.Px(220), Math.Min(Theme.Px(540), (int)Math.Ceiling(g.MeasureString(msg, Theme.FSU(9.3f)).Width) + Theme.Px(68)));
+            }
+            catch { }
+            int h = Theme.Px(38);
+            if (Parent != null)
+            {
+                int leftSide = Theme.Px(232);
+                int availW = Math.Max(w, Parent.ClientSize.Width - leftSide);
+                SetBounds(leftSide + (availW - w) / 2, Math.Max(Theme.Px(12), Parent.ClientSize.Height - h - Theme.Px(18)), w, h);
+            }
+            Visible = true;
+            BringToFront();
+            Invalidate();
+            timer.Stop();
+            timer.Start();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e) { timer.Stop(); Visible = false; base.OnMouseDown(e); }
+        protected override void Dispose(bool disposing) { if (disposing) timer.Dispose(); base.Dispose(disposing); }
+
+        protected override void OnPaint(PaintEventArgs pe)
+        {
+            Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            if (Parent != null) g.Clear(Parent.BackColor);
+            Color c = kind == ToastKind.Success ? Theme.Green : (kind == ToastKind.Warning ? Theme.Amber : (kind == ToastKind.Error ? Theme.Red : Theme.Accent));
+            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+            Theme.FillRound(g, r, Theme.RadiusControl, Theme.Panel2, Theme.Alpha(c, 160));
+            using (SolidBrush b = new SolidBrush(c)) g.FillRectangle(b, Theme.Px(2), Theme.Px(8), Theme.Px(3), Height - Theme.Px(16));
+            int ico = kind == ToastKind.Success ? Ico.Check : (kind == ToastKind.Error ? Ico.Close : Ico.Shield);
+            int isz = Theme.Px(15);
+            Ico.Draw(g, ico, new Rectangle(Theme.Px(14), (Height - isz) / 2, isz, isz), c);
+            Theme.Draw(g, msg, Theme.FSU(9.2f), Theme.Text, new Rectangle(Theme.Px(38), 0, Width - Theme.Px(52), Height), StringAlignment.Near, StringAlignment.Center);
         }
     }
 }

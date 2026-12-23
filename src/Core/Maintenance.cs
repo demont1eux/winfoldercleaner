@@ -53,7 +53,13 @@ namespace WinFolderCleanerApp
         static void StartExplorer(Op op)
         {
             op.Step = "Abrindo o Explorer de novo..."; op.Current = "";
-            try { Process.Start("explorer.exe"); } catch { }
+            try
+            {
+                string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                string exp = string.IsNullOrEmpty(win) ? "explorer.exe" : Path.Combine(win, "explorer.exe");
+                Process.Start(exp);
+            }
+            catch { }
         }
 
         public static List<MaintTask> All()

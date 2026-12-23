@@ -16,15 +16,20 @@ namespace WinFolderCleanerApp
         static string Roaming() { return F(Environment.SpecialFolder.ApplicationData); }
         static string LocalLow() { string l = Local(); int i = l.LastIndexOf('\\'); return i > 0 ? l.Substring(0, i) + "\\LocalLow" : ""; }
 
-        // pastas do sistema: nem elas nem nada dentro delas pode ser apagado pela análise de pastas
+        // pastas do sistema e dados críticos: nem elas nem nada dentro delas pode ser apagado pela análise de pastas
         public static bool IsSystem(string path)
         {
             string p = Norm(path);
+            if (p == "") return false;
             if (Under(p, Join(Local(), "Packages")) || Under(p, Join(Local(), "Microsoft")) || Under(p, Join(Roaming(), "Microsoft")) || Under(p, Join(LocalLow(), "Microsoft"))) return true;
+            if (Under(p, Join(F(Environment.SpecialFolder.UserProfile), ".ssh"))) return true;
             if (Under(p, Norm(Environment.GetEnvironmentVariable("ProgramFiles"))) || Under(p, Norm(Environment.GetEnvironmentVariable("ProgramFiles(x86)")))) return true;
-            if (Under(p, Join(Norm(Environment.GetEnvironmentVariable("ProgramData")), "Microsoft"))) return true;
+            string pd = Norm(Environment.GetEnvironmentVariable("ProgramData"));
+            if (Under(p, Join(pd, "Microsoft")) || Under(p, Join(pd, "Package Cache"))) return true;
             string win = Norm(Environment.GetEnvironmentVariable("SystemRoot"));
             if (Under(p, win) && !Under(p, Join(win, "Temp"))) return true;
+            string sysDrive = win.Length >= 2 ? win.Substring(0, 2) : "C:";
+            if (Under(p, sysDrive + "\\Recovery") || Under(p, sysDrive + "\\$Recycle.Bin") || Under(p, sysDrive + "\\System Volume Information") || Under(p, sysDrive + "\\Boot") || Under(p, sysDrive + "\\Users\\Default")) return true;
             return false;
         }
 
@@ -33,11 +38,15 @@ namespace WinFolderCleanerApp
         {
             string p = Norm(path);
             if (p.Length <= 2) return true; // raiz de disco
+            string win = Norm(Environment.GetEnvironmentVariable("SystemRoot"));
+            string sysDrive = win.Length >= 2 ? win.Substring(0, 2) : "C:";
             string[] roots = {
-                Norm(Path.GetTempPath()), Join(Local(), "Temp"), Join(Norm(Environment.GetEnvironmentVariable("SystemRoot")), "Temp"),
+                Norm(Path.GetTempPath()), Join(Local(), "Temp"), Join(win, "Temp"),
                 Local(), Roaming(), LocalLow(), F(Environment.SpecialFolder.UserProfile), F(Environment.SpecialFolder.DesktopDirectory),
                 F(Environment.SpecialFolder.MyDocuments), F(Environment.SpecialFolder.MyPictures), F(Environment.SpecialFolder.MyVideos),
-                F(Environment.SpecialFolder.MyMusic), F(Environment.SpecialFolder.Recent) };
+                F(Environment.SpecialFolder.MyMusic), F(Environment.SpecialFolder.Recent),
+                sysDrive + "\\Users", Norm(Environment.GetEnvironmentVariable("ProgramData")),
+                Norm(Environment.GetEnvironmentVariable("ProgramFiles")), Norm(Environment.GetEnvironmentVariable("ProgramFiles(x86)")), win };
             foreach (string r in roots) if (Same(p, r)) return true;
             return false;
         }

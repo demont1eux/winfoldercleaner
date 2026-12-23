@@ -155,11 +155,14 @@ namespace WinFolderCleanerApp
                 return "Papel de parede animado mantém shaders/vídeo rodando na GPU o tempo todo.\n\nComo reduzir:\n" +
                     "• Configure para pausar automaticamente quando qualquer aplicativo estiver em tela cheia ou focado.";
             }
-            if (n.Contains("nvidia overlay"))
+            if (n.Contains("nvidia overlay") || n.Contains("nvidia share"))
             {
-                return "O NVIDIA Overlay usa interface Chromium (CEF) + captura contínua (Replay Instantâneo), o que pode reservar vários GB de VRAM e RAM.\n\nComo reduzir:\n" +
-                    "• No NVIDIA App › Configurações › Recursos, desative 'Sobreposição da NVIDIA' ou desligue o 'Replay Instantâneo' (Alt+Z).\n" +
-                    "• Use a HUD leve deste programa no lugar se quiser apenas FPS, temperaturas e uso.";
+                return "Por que consome tanta VRAM (" + (vram > 0 ? Fmt.Size(vram) : "1,5–2,5 GB") + ")?\n" +
+                    "O novo NVIDIA App roda uma interface Chromium (CEF) e, com o 'Replay Instantâneo' (ShadowPlay) ligado, mantém um buffer circular contínuo de vídeo na VRAM e na RAM.\n\n" +
+                    "Como reduzir agora (seguro e reversível):\n" +
+                    "1. Pressione Alt+Z e desligue 'Replay Instantâneo' quando não estiver gravando clipes.\n" +
+                    "2. Ou abra NVIDIA App › Configurações › Recursos e desative 'Sobreposição da NVIDIA'.\n" +
+                    "3. Para ver FPS, temperaturas e uso sem gastar VRAM/RAM, use a HUD leve deste programa.";
             }
             if (n.StartsWith("obs"))
             {

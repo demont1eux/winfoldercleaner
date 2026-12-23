@@ -49,6 +49,11 @@ namespace WinFolderCleanerApp
         public bool ShowHeader = true, ShowDots = true, ShowLoadBars = true;
         public bool ShowSparklines = true;         // mini-gráfico do histórico recente de CPU/GPU/VRAM/RAM (modo vertical)
         public int Smoothing = 1;                  // 0 = valores crus, 1 = leve, 2 = média (só percentuais de uso; FPS e temperaturas nunca são suavizados)
+        // v4.2: personalização estilo Afterburner / contorno no modo Sem fundo / métricas extras
+        public bool ShowAccentBar = true;
+        public bool ShowGpuMemClock, ShowVramPct;
+        public int TextShadow = 1;                 // 0 = sem sombra, 1 = sombra simples, 2 = contorno nítido (ideal para Sem fundo)
+        public int TempWarnC = 72, TempCritC = 85;
         public float Fs() { return Math.Max(8f, Math.Min(26f, FontSize * Math.Max(70, Math.Min(200, ScalePct)) / 100f)); }
         public bool NeedsDetail() { return ShowCoreBars || ShowCoreList || ShowCoreTemp || ShowGpuPower || ShowGpuFan || ShowNet || ShowDiskActivity; }
 
@@ -77,6 +82,7 @@ namespace WinFolderCleanerApp
                 string f = FilePath();
                 Directory.CreateDirectory(Path.GetDirectoryName(f));
                 WriteAtomic(f, new JavaScriptSerializer().Serialize(this));
+                HudHost.SignalReload();
             }
             catch (Exception ex) { Crash.Log("HUD", "SaveConfig", ex); }
         }
@@ -138,6 +144,9 @@ namespace WinFolderCleanerApp
             ScalePct = Math.Max(70, Math.Min(200, ScalePct));
             if (BgStyle != "Vidro" && BgStyle != "Solido" && BgStyle != "SemFundo") BgStyle = "Vidro";
             if (AccentHex == null) AccentHex = "";
+            TextShadow = Math.Max(0, Math.Min(2, TextShadow));
+            TempWarnC = Math.Max(50, Math.Min(90, TempWarnC));
+            TempCritC = Math.Max(TempWarnC + 5, Math.Min(105, TempCritC));
         }
 
         public static Dictionary<string, OverlayConfig> LoadProfiles()
@@ -178,14 +187,30 @@ namespace WinFolderCleanerApp
             FontFamily = "Consolas"; AccentName = "Ciano";
             BgStyle = "Vidro"; CornerRadius = 8; ShowBorder = true; ScalePct = 100; AccentHex = "";
             ColorByLoad = true; ShowHeader = true; ShowDots = true; ShowLoadBars = true; ShowSparklines = true; Smoothing = 1;
+            ShowAccentBar = true; ShowGpuMemClock = false; ShowVramPct = false; TextShadow = 1; TempWarnC = 72; TempCritC = 85;
             ApplyPreset("Completa");
         }
 
         public void ApplyPreset(string name)
         {
             Preset = name;
-            ShowHeader = true;
-            ShowCoreBars = ShowCoreList = ShowCoreTemp = ShowGpuPower = ShowGpuFan = ShowNet = ShowDiskActivity = false;
+            BgStyle = "Vidro"; TextShadow = 1;
+            if (AccentName != "Personalizada" || string.IsNullOrEmpty(AccentHex)) AccentName = "Ciano";
+            FontFamily = "Consolas"; FontSize = 10f; Spacing = 4; Padding = 10;
+            ShowBorder = true; ColorByLoad = true;
+            ShowHeader = true; ShowAccentBar = true; ShowDots = true; ShowLoadBars = true; ShowSparklines = true;
+            ShowCoreBars = ShowCoreList = ShowCoreTemp = ShowGpuPower = ShowGpuFan = ShowNet = ShowDiskActivity = ShowGpuMemClock = ShowVramPct = false;
+            if (name == "Afterburner")
+            {
+                Horizontal = false; Spacing = 2; Padding = 8; FontSize = 10.5f; FontFamily = "Consolas";
+                BgStyle = "SemFundo"; AccentName = "Laranja"; TextShadow = 2;
+                ShowHeader = false; ShowAccentBar = false; ShowDots = false; ShowLoadBars = false; ShowSparklines = false;
+                ShowFps = true; ShowFpsLow = true; ShowFrameTime = true; ShowFrameGraph = false; ShowRefreshFps = false; ShowTarget = false;
+                ShowCpu = true; ShowCpuTemp = true; ShowCpuClock = true;
+                ShowGpu = true; ShowGpuTemp = true; ShowGpuClock = true; ShowGpuPower = true; ShowVram = true; ShowVramPct = true;
+                ShowRam = true; ShowDiskTemp = false; ShowUptime = false; ShowClock = false;
+                return;
+            }
             if (name == "Compacta")
             {
                 Horizontal = true; Spacing = 6; Padding = 8; FontSize = 9.5f;

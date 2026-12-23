@@ -27,7 +27,7 @@ namespace WinFolderCleanerApp
             g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
 
             Rectangle card = new Rectangle(0, 0, Width - 1, Height - 1);
-            Theme.FillRound(g, card, Theme.Px(10), Theme.Panel, Theme.Border);
+            Theme.FillRound(g, card, Theme.RadiusCard, Theme.Panel, Theme.Border);
 
             int pad = Theme.Px(14);
             int sz = Math.Min(Width - pad * 2, Height - Theme.Px(54));
@@ -38,7 +38,7 @@ namespace WinFolderCleanerApp
             float thick = Math.Max(6f, sz * 0.11f);
             RectangleF arcf = new RectangleF(arc.X + thick / 2f, arc.Y + thick / 2f, arc.Width - thick, arc.Height - thick);
 
-            using (Pen bgPen = new Pen(Theme.Panel2, thick) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            using (Pen bgPen = new Pen(Theme.Blend(Theme.Text, 18, Theme.Panel), thick) { StartCap = LineCap.Round, EndCap = LineCap.Round })
             using (Pen fgPen = new Pen(col, thick) { StartCap = LineCap.Round, EndCap = LineCap.Round })
             {
                 g.DrawArc(bgPen, arcf, 135f, 270f);
@@ -46,8 +46,8 @@ namespace WinFolderCleanerApp
                 if (sweep > 0.5f) g.DrawArc(fgPen, arcf, 135f, sweep);
             }
 
-            Theme.Draw(g, Score.ToString(), Theme.F(22f, FontStyle.Bold), col, arc, StringAlignment.Center, StringAlignment.Center);
-            Theme.Draw(g, GradeText, Theme.F(9.5f, FontStyle.Bold), Theme.Text, new Rectangle(pad, arc.Bottom - Theme.Px(6), Width - pad * 2, Theme.Px(20)), StringAlignment.Center, StringAlignment.Center);
+            Theme.Draw(g, Score.ToString(), Theme.Display(21f), col, arc, StringAlignment.Center, StringAlignment.Center);
+            Theme.Draw(g, GradeText, Theme.FSU(9.6f), Theme.Text, new Rectangle(pad, arc.Bottom - Theme.Px(6), Width - pad * 2, Theme.Px(20)), StringAlignment.Center, StringAlignment.Center);
             Theme.Draw(g, LabelText, Theme.F(8.5f, FontStyle.Regular), Theme.Muted, new Rectangle(pad, arc.Bottom + Theme.Px(14), Width - pad * 2, Theme.Px(18)), StringAlignment.Center, StringAlignment.Center);
         }
     }
@@ -87,14 +87,14 @@ namespace WinFolderCleanerApp
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
 
-            Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.Px(10), Theme.Panel, Theme.Border);
+            Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.RadiusCard, Theme.Panel, Theme.Border);
 
-            int pad = Theme.Px(12);
-            Theme.Draw(g, Title, Theme.F(9f, FontStyle.Bold), Theme.Text, new Rectangle(pad, Theme.Px(8), Width / 2, Theme.Px(20)), StringAlignment.Near, StringAlignment.Center);
-            Theme.Draw(g, RightText, Theme.F(9f, FontStyle.Bold), LineColor, new Rectangle(Width / 2, Theme.Px(8), Width / 2 - pad, Theme.Px(20)), StringAlignment.Far, StringAlignment.Center);
+            int pad = Theme.Px(14);
+            Theme.Draw(g, Title, Theme.FSU(9.4f), Theme.Text, new Rectangle(pad, Theme.Px(8), Width * 60 / 100, Theme.Px(20)), StringAlignment.Near, StringAlignment.Center);
+            Theme.Draw(g, RightText, Theme.FSU(9.4f), LineColor, new Rectangle(Width * 55 / 100, Theme.Px(8), Width * 45 / 100 - pad, Theme.Px(20)), StringAlignment.Far, StringAlignment.Center);
 
             Rectangle plot = new Rectangle(pad, Theme.Px(32), Math.Max(20, Width - pad * 2), Math.Max(20, Height - Theme.Px(42)));
-            using (Pen grid = new Pen(Color.FromArgb(30, 255, 255, 255), 1f))
+            using (Pen grid = new Pen(Theme.Blend(Theme.Text, 16, Theme.Panel), 1f))
             {
                 g.DrawLine(grid, plot.Left, plot.Top + plot.Height / 2, plot.Right, plot.Top + plot.Height / 2);
                 g.DrawLine(grid, plot.Left, plot.Bottom, plot.Right, plot.Bottom);
@@ -116,8 +116,11 @@ namespace WinFolderCleanerApp
             Array.Copy(pts, 0, area, 1, pts.Length);
             area[area.Length - 1] = new PointF(pts[pts.Length - 1].X, plot.Bottom);
 
-            using (SolidBrush br = new SolidBrush(Color.FromArgb(40, LineColor))) g.FillPolygon(br, area);
+            using (SolidBrush br = new SolidBrush(Theme.Blend(LineColor, 34, Theme.Panel))) g.FillPolygon(br, area);
             using (Pen pen = new Pen(LineColor, 2f) { LineJoin = LineJoin.Round }) g.DrawLines(pen, pts);
+            PointF lastPt = pts[pts.Length - 1];
+            int dr = Theme.Px(3);
+            using (SolidBrush dotBr = new SolidBrush(LineColor)) g.FillEllipse(dotBr, lastPt.X - dr, lastPt.Y - dr, dr * 2, dr * 2);
         }
     }
 }

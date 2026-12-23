@@ -16,10 +16,11 @@ namespace WinFolderCleanerApp
         int filter; FlatBtn btnToggle, btnRemove, btnOpen;
         HashSet<string> runningNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool loading;
+        string chipSig = "";
 
         public StartupPage() : base("Inicialização", "Programas que abrem sozinhos quando o Windows liga")
         {
-            List.ColTitle = "PROGRAMA"; List.ColM1 = "TIPO"; List.ColM2 = "FABRICANTE"; List.ColSize = "ESTADO"; List.ColPill = "INICIALIZAÇÃO";
+            List.ColTitle = "PROGRAMA"; List.ColM1 = ""; List.ColM2 = ""; List.ColSize = "ESTADO"; List.ColPill = "INICIALIZAÇÃO";
             btnToggle = new FlatBtn("Desativar", 1, Ico.Power); btnToggle.Click += delegate { Toggle(); };
             btnRemove = new FlatBtn("Remover", 2, Ico.Trash); btnRemove.Click += delegate { Remove(); };
             btnOpen = new FlatBtn("Abrir local", 0, Ico.External); btnOpen.Click += delegate { StartupItem s = Sel(); if (s != null && s.Exe != "" && (File.Exists(s.Exe) || Directory.Exists(s.Exe))) OpenInExplorer(s.Exe); };
@@ -70,17 +71,22 @@ namespace WinFolderCleanerApp
             int en = items.Count(x => x.Enabled);
             int run = items.Count(x => IsRunning(x));
             Sub.Text = items.Count + " programas na inicialização  ·  " + en + " ativados  ·  " + run + " rodando agora";
-            ClearChips();
-            Chip("Todos (" + items.Count + ")", filter == 0, delegate { filter = 0; Rebuild(); });
-            Chip("Ativados (" + en + ")", filter == 1, delegate { filter = 1; Rebuild(); });
-            Chip("Desativados (" + (items.Count - en) + ")", filter == 2, delegate { filter = 2; Rebuild(); });
-            Chip("Abertos (" + run + ")", filter == 7, delegate { filter = 7; Rebuild(); });
-            Chip("Fechados (" + (items.Count - run) + ")", filter == 8, delegate { filter = 8; Rebuild(); });
-            Chip("Softwares", filter == 3, delegate { filter = 3; Rebuild(); });
-            Chip("Drivers", filter == 4, delegate { filter = 4; Rebuild(); });
-            Chip("Jogos", filter == 5, delegate { filter = 5; Rebuild(); });
-            Chip("Windows", filter == 6, delegate { filter = 6; Rebuild(); });
-            DoLayout();
+            string sig = filter + "|" + items.Count + "," + en + "," + run;
+            if (sig != chipSig)
+            {
+                chipSig = sig;
+                ClearChips();
+                Chip("Todos (" + items.Count + ")", filter == 0, delegate { filter = 0; Rebuild(); });
+                Chip("Ativados (" + en + ")", filter == 1, delegate { filter = 1; Rebuild(); });
+                Chip("Desativados (" + (items.Count - en) + ")", filter == 2, delegate { filter = 2; Rebuild(); });
+                Chip("Abertos (" + run + ")", filter == 7, delegate { filter = 7; Rebuild(); });
+                Chip("Fechados (" + (items.Count - run) + ")", filter == 8, delegate { filter = 8; Rebuild(); });
+                Chip("Softwares", filter == 3, delegate { filter = 3; Rebuild(); });
+                Chip("Drivers", filter == 4, delegate { filter = 4; Rebuild(); });
+                Chip("Jogos", filter == 5, delegate { filter = 5; Rebuild(); });
+                Chip("Windows", filter == 6, delegate { filter = 6; Rebuild(); });
+                DoLayout();
+            }
 
             string q = Search.Text.Trim().ToLowerInvariant();
             IEnumerable<StartupItem> v = items;
@@ -98,10 +104,11 @@ namespace WinFolderCleanerApp
             foreach (StartupItem s in v.OrderByDescending(x => IsRunning(x)).ThenByDescending(x => x.Enabled).ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase))
             {
                 StartupItem it = s;
-                Row r = new Row(); r.Title = s.Name; r.Sub = s.Source + (s.Exe != "" ? "  ·  " + Path.GetFileName(s.Exe) : ""); r.Icon = 3; r.IconPath = s.Exe; r.Tag = s;
-                r.M1 = SysInfo.CategoryLabel(s.Category); r.M1Sub = "categoria"; r.M1Color = Theme.CatColor(s.Category);
-                r.M2 = s.Publisher != "" ? s.Publisher : "—"; r.M2Sub = "fabricante"; r.M2Color = Theme.Muted;
-                r.SizeText = IsRunning(s) ? "rodando" : "fechado";
+                Row r = new Row(); r.Title = s.Name;
+                string extraPub = s.Publisher != "" ? s.Publisher + "  ·  " : "";
+                r.Sub = SysInfo.CategoryLabel(s.Category) + "  ·  " + extraPub + s.Source;
+                r.Icon = 3; r.IconPath = s.Exe; r.Tag = s;
+                r.SizeText = IsRunning(s) ? "Rodando" : "Fechado";
                 r.Pill = s.Enabled ? "Ativado" : "Desativado"; r.PillColor = s.Enabled ? Theme.Green : Theme.Muted;
                 r.StripeColor = s.Enabled ? Theme.Green : Color.Empty;
                 r.DetailFn = delegate { return Build(it); };
@@ -134,22 +141,26 @@ namespace WinFolderCleanerApp
         }
         protected override void OnSelected() { ShowDetail(); UpdateBtns(); }
 
+        public override void RefreshTheme() { Rebuild(); base.RefreshTheme(); }
+
         void Toggle()
         {
             StartupItem s = Sel(); if (s == null) return;
             string err = SysInfo.SetStartup(s, !s.Enabled);
-            if (err != null) MessageBox.Show(this, err, "WinFolderCleaner", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (err != null) { AppDialog.Info(this, err, "Inicialização", Ico.Close, Theme.Amber); return; }
             if (!Ctx.IsWindows) s.Enabled = !s.Enabled;
+            Toast(s.Name + (s.Enabled ? " ativado na inicialização" : " desativado (reversível a qualquer momento)"), ToastKind.Success);
             Rebuild();
         }
 
         void Remove()
         {
             StartupItem s = Sel(); if (s == null) return;
-            if (MessageBox.Show(this, "Remover \"" + s.Name + "\" da inicialização do Windows?\n\nIsso apaga apenas o atalho/entrada de inicialização; o programa continua instalado.", "Remover da inicialização", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (!Confirm(this, "Remover \"" + s.Name + "\" da inicialização do Windows?\n\nIsso apaga apenas o atalho/entrada de inicialização; o programa continua instalado.", "Remover da inicialização", true, "Remover", "Cancelar")) return;
             string err = SysInfo.RemoveStartup(s);
-            if (err != null) { MessageBox.Show(this, err, "WinFolderCleaner", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            if (err != null) { AppDialog.Info(this, err, "Inicialização", Ico.Close, Theme.Amber); return; }
             items.Remove(s);
+            Toast(s.Name + " removido da inicialização", ToastKind.Info);
             Rebuild();
         }
 
@@ -159,9 +170,9 @@ namespace WinFolderCleanerApp
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 string name = dlg.NameBox.Text.Trim(), path = dlg.PathBox.Text.Trim().Trim(new[] { '"' });
-                if (!File.Exists(path)) { MessageBox.Show(this, "Arquivo não encontrado:\n" + path, "WinFolderCleaner", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                if (!File.Exists(path)) { AppDialog.Info(this, "Arquivo não encontrado:\n" + path, "Arquivo não encontrado", Ico.Close, Theme.Amber); return; }
                 string err = SysInfo.AddStartup(name, path);
-                if (err != null) { MessageBox.Show(this, err, "WinFolderCleaner", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                if (err != null) { AppDialog.Info(this, err, "Inicialização", Ico.Close, Theme.Amber); return; }
                 Load();
             }
         }

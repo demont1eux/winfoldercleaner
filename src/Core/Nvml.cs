@@ -30,7 +30,7 @@ namespace WinFolderCleanerApp
 
         public class Reading
         {
-            public double? UsePct, TempC, PowerW, FanPct; public int ClockMhz; public long MemUsed, MemTotal;
+            public double? UsePct, TempC, PowerW, FanPct; public int ClockMhz, MemClockMhz; public long MemUsed, MemTotal;
         }
 
         public static bool Available { get { Init(); return ok; } }
@@ -80,6 +80,7 @@ namespace WinFolderCleanerApp
                 if (util(dev, out u) == 0) r.UsePct = Math.Min(100, u.Gpu);
                 if (temp != null && temp(dev, 0, out v) == 0 && v > 5 && v < 130) r.TempC = v;
                 if (clock != null && clock(dev, 0, out v) == 0) r.ClockMhz = (int)v;
+                if (clock != null && clock(dev, 2, out v) == 0) r.MemClockMhz = (int)v; // NVML_CLOCK_MEM = 2
                 if (power != null && power(dev, out v) == 0) r.PowerW = v / 1000.0;
                 if (fan != null && fan(dev, out v) == 0 && v <= 100) r.FanPct = v;
                 if (mem != null && mem(dev, out m) == 0) { r.MemUsed = (long)m.Used; r.MemTotal = (long)m.Total; }

@@ -89,7 +89,7 @@ namespace WinFolderCleanerApp
 
             inspector.BtnOpen.Click += delegate { MapItem m = Sel(); if (m != null && m.IsDir) ScanDir(m.Path, true); };
             inspector.BtnExplorer.Click += delegate { MapItem m = Sel(); if (m != null) OpenInExplorer(m.Path); };
-            inspector.BtnCopy.Click += delegate { MapItem m = Sel(); if (m != null) { try { Clipboard.SetText(m.Path); inspector.BtnCopy.Text = "Copiado"; } catch { } } };
+            inspector.BtnCopy.Click += delegate { MapItem m = Sel(); if (m != null) { try { Clipboard.SetText(m.Path); inspector.BtnCopy.Text = "Copiado"; Toast("Caminho copiado", ToastKind.Info); } catch { } } };
             inspector.BtnTrash.Click += delegate { TrashSelected(); };
             UpdateBtns();
         }
@@ -102,7 +102,7 @@ namespace WinFolderCleanerApp
             Chips.Visible = false; Detail.Visible = false;
             int pad = Theme.Px(22), w = Width, h = Height;
             if (w < 100 || h < 100) return;
-            int top = Theme.Px(68) + Theme.Px(14), bottom = h - Theme.Px(14);
+            int top = Theme.Px(78) + Theme.Px(10), bottom = h - Theme.Px(14);
             int cw = Math.Max(200, w - pad * 2), y = top;
             crumb.SetBounds(pad, y, cw, Theme.Sx(22)); y += Theme.Sx(22) + Theme.Px(8);
             int sh = summary.PreferredHeight, gap = Theme.Px(14);
@@ -502,12 +502,14 @@ namespace WinFolderCleanerApp
             }
         }
 
+        public override void RefreshTheme() { Rebuild(); base.RefreshTheme(); }
+
         void TrashSelected()
         {
             MapItem m = Sel();
             if (m == null) return;
             if (Protected(m)) { Info(this, "Este item é protegido ou faz parte do sistema."); return; }
-            if (MessageBox.Show(this, "Mover para a Lixeira?\n\n" + m.Path + "\n(" + Fmt.Size(m.Size) + ")", "Confirmar Lixeira", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            if (!Confirm(this, "Mover para a Lixeira?\n\n" + m.Path + "\n(" + Fmt.Size(m.Size) + ")", "Confirmar Lixeira", true, "Mover para Lixeira", "Cancelar")) return;
             string err = Recycle.Trash(m.Path);
             if (err != null) { Info(this, err); return; }
             HistoryLog.Add("Limpeza", "Mapa de Armazenamento", m.Name, "Sucesso", Fmt.Size(m.Size), "Movido para Lixeira", true, "", "recycle_bin");

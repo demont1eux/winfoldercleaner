@@ -28,14 +28,14 @@ namespace WinFolderCleanerApp
             bool createdNew;
             using (System.Threading.Mutex mutex = new System.Threading.Mutex(true, "WinFolderCleaner_SingleInstance_Mutex", out createdNew))
             {
-                if (!createdNew)
-                {
-                    MessageBox.Show("O WinFolderCleaner já está aberto.", "WinFolderCleaner", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
-                }
                 if (Ctx.IsWindows) { try { SetProcessDPIAware(); } catch { } }
                 Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
                 try { using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Theme.S = Math.Max(1f, g.DpiX / 96f); } catch { }
+                if (!createdNew)
+                {
+                    AppDialog.Info(null, "O WinFolderCleaner já está em execução em outra janela.", "WinFolderCleaner");
+                    return;
+                }
                 int tab = -1; List<string> roots = new List<string>();
                 for (int i = 0; i < args.Length; i++)
                 {

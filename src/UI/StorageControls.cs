@@ -41,7 +41,7 @@ namespace WinFolderCleanerApp
             try
             {
                 using (Graphics g = CreateGraphics())
-                    foreach (string s in Items) w += (int)Math.Ceiling(g.MeasureString(s, TabFont, 10000, StringFormat.GenericTypographic).Width) + Gap;
+                    foreach (string s in Items) w += (int)Math.Ceiling(g.MeasureString(s, TabFont).Width) + Theme.Px(4) + Gap;
             }
             catch { w = Items.Length * Theme.Px(110); }
             return Math.Max(0, w - Gap);
@@ -57,12 +57,12 @@ namespace WinFolderCleanerApp
             Font f = TabFont;
             for (int i = 0; i < Items.Length; i++)
             {
-                int tw = (int)Math.Ceiling(g.MeasureString(Items[i], f, 10000, StringFormat.GenericTypographic).Width);
+                int tw = (int)Math.Ceiling(g.MeasureString(Items[i], f).Width) + Theme.Px(4);
                 Rectangle r = new Rectangle(x, 0, tw, Height);
                 rects.Add(r);
                 bool on = i == Active;
-                Theme.Draw(g, Items[i], f, on ? Theme.Text : (i == hover ? Theme.Text : Theme.Muted), new Rectangle(r.X, 0, r.Width + 4, Height - Theme.Px(2)), StringAlignment.Near, StringAlignment.Center);
-                if (on) using (SolidBrush b = new SolidBrush(Theme.Accent)) g.FillRectangle(b, r.X, lineY, r.Width, Theme.Px(2));
+                Theme.Draw(g, Items[i], f, on ? Theme.Text : (i == hover ? Theme.Text : Theme.Muted), new Rectangle(r.X, 0, r.Width + Theme.Px(4), Height - Theme.Px(2)), StringAlignment.Near, StringAlignment.Center);
+                if (on) using (SolidBrush b = new SolidBrush(Theme.Accent)) g.FillRectangle(b, r.X, lineY, tw - Theme.Px(4), Theme.Px(2));
                 x += tw + Gap;
             }
         }
@@ -201,7 +201,7 @@ namespace WinFolderCleanerApp
             Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
             chips.Clear();
-            Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.Px(14), Theme.Panel, Theme.Border);
+            Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.RadiusCard, Theme.Panel, Theme.Border);
             int pad = Theme.Px(18);
             DriveCard dc = Active();
             if (dc == null && drives.Count > 0) dc = drives[0];
@@ -295,7 +295,7 @@ namespace WinFolderCleanerApp
         {
             Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
-            Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.Px(14), Theme.Panel, Theme.Border);
+            Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.RadiusCard, Theme.Panel, Theme.Border);
             segRects.Clear(); legendRects.Clear(); legendIdx.Clear();
             int pad = Theme.Px(18);
             Theme.Draw(g, "Esta pasta", Theme.FSU(10.4f), Theme.Text, new Rectangle(pad, Theme.Px(12), Theme.Px(200), Theme.Px(26)), StringAlignment.Near, StringAlignment.Center);
@@ -407,6 +407,7 @@ namespace WinFolderCleanerApp
         public InspectorBar()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = Theme.Panel;
             BtnOpen = new FlatBtn("Abrir pasta", 1, Ico.Enter);
             BtnExplorer = new FlatBtn("No Explorer", 0, Ico.External);
             BtnCopy = new FlatBtn("Copiar caminho", 0, Ico.Export);
@@ -450,7 +451,7 @@ namespace WinFolderCleanerApp
         {
             Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
-            Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.Px(14), Theme.Panel, Theme.Border);
+            Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.RadiusCard, Theme.Panel, Theme.Border);
             int pad = Theme.Px(18);
             if (!has)
             {

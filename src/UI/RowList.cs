@@ -3,9 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
-using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace WinFolderCleanerApp
@@ -15,18 +13,17 @@ namespace WinFolderCleanerApp
     {
         public string Title = "", Sub = "", SizeText = "", M1 = "", M1Sub = "", M2 = "", M2Sub = "", Pill = "", IconPath = "";
         public Color M1Color = Theme.Text, M2Color = Theme.Text, PillColor = Theme.Muted, BarColor = Theme.Accent, StripeColor = Color.Empty;
-        public double Bar; public bool Locked, Shield, Checkable, Checked; public int Icon;  // 0 pasta, 1 arquivo, 2 pasta de cache, 3 exe/letra
+        public double Bar, Pct = -1; public bool Locked, Shield, Checkable, Checked; public int Icon;  // 0 pasta, 1 arquivo, 2 pasta de cache, 3 exe/letra
         public int VectorIcon;  // se > 0, desenha um ícone vetorial (Ico.*) em destaque
         public int Level = -1;   // nível de consumo (0 leve, 1 médio, 2 pesado) para a coluna de uso
         public object Tag; public Func<Detail> DetailFn;
     }
 
-    // v4.1: lista refeita.
-    //  - Cada linha é desenhada UMA vez num bitmap (normal / passando o mouse / selecionada) e a rolagem só copia bitmaps.
-    //    Antes cada quadro refazia ~12 linhas com dezenas de pincéis, formatos e caminhos de recorte, e a rolagem engasgava.
-    //  - O texto começa sempre no mesmo ponto (reserva a coluna da caixa de seleção e do ícone para a lista toda).
-    //  - Sem pílulas e sem cartões dentro de cartões: divisores finos, seleção por barra lateral, status como marcador + texto
-    //    e barra de proporção ATRÁS da linha (como em analisadores de disco), em vez de uma barrinha solta na coluna.
+    // Lista virtualizada com cache LRU de bitmaps por linha:
+    //  - Evita ClearCache() completo ao passar de 160 itens (descarta apenas os 40 mais antigos).
+    //  - Preserva bitmaps em atualizações periódicas (SetItems com keepScroll=true) quando o conteúdo não mudou.
+    //  - Não aloca Graphics nem mede strings durante MouseMove (tooltip pré-calculada ao desenhar a linha).
+    //  - Rolagem repinta apenas o miolo (HeadH..Height) sem reconstruir GraphicsPath nem cabeçalho.
     public class RowList : Control
     {
         public List<Row> Items = new List<Row>();
@@ -34,59 +31,144 @@ namespace WinFolderCleanerApp
         public event EventHandler CheckedChanged, SelectionChanged, OpenRequested;
         public string EmptyText = "Nada aqui.";
         public bool ToggleOnRowClick;
-        public bool DataBars = true;   // barra de proporção atrás da linha (Row.Bar)
-        public bool ShowUsage;         // v4.0.1: coluna final vira medidor visível: % + barra colorida pelo nível (Row.Bar = fração, Row.Level)
+        public bool DataBars = true;
+        public bool ShowUsage;
         public string ColTitle = "ITEM", ColM1 = "", ColM2 = "", ColSize = "TAMANHO", ColPill = "STATUS";
         readonly DarkScrollBar sb = new DarkScrollBar { TrackColor = Theme.Panel, Dock = DockStyle.None };
         readonly SmoothScroller smooth;
         int top, hoverIdx = -1, lastMouseY = -1;
         bool anyChecks, anyIcons;
         string lastTip = "";
+        int lastTipIdx = -1;
+        bool lastInText;
         static ToolTip tipInst;
-        static ToolTip Tip { get { if (tipInst == null) { tipInst = new ToolTip(); tipInst.InitialDelay = 450; tipInst.AutoPopDelay = 14000; tipInst.ReshowDelay = 120; } return tipInst; } }   // criado só quando preciso (o construtor falha em ambientes sem tela, como o CI)
+        static ToolTip Tip { get { if (tipInst == null) { tipInst = new ToolTip(); tipInst.InitialDelay = 450; tipInst.AutoPopDelay = 14000; tipInst.ReshowDelay = 120; } return tipInst; } }
 
-        // cache de linhas já desenhadas
-        class Cached { public Bitmap[] Bmp = new Bitmap[3]; public int[] Sig = new int[3]; }
+        class Cached
+        {
+            public Bitmap[] Bmp = new Bitmap[3];
+            public int[] Sig = new int[3];
+            public string TipText = "";
+            public bool TipMeasured;
+            public long Stamp;
+        }
         readonly Dictionary<Row, Cached> cache = new Dictionary<Row, Cached>();
+        readonly Dictionary<object, Cached> tagCache = new Dictionary<object, Cached>();
         int cacheKey;
-        public static int PaintedRows;   // contador (diagnóstico/testes): quantas linhas foram realmente redesenhadas
+        long stampSeq;
+        public static int PaintedRows;
 
-        int HeadH { get { return Theme.Sx(32); } }
+        int HeadH { get { return Theme.Sx(34); } }
         int RowH { get { return Theme.Sx(56); } }
 
         public RowList()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
             TabStop = true;
-            smooth = new SmoothScroller(delegate(int v) { top = v; if (sb.Value != v) sb.Value = v; RefreshHover(); InvalidateBody(); });
-            sb.Scroll += delegate { top = sb.Value; smooth.Reset(top, MaxTop()); RefreshHover(); InvalidateBody(); };
+            BackColor = Theme.Panel;
+            smooth = new SmoothScroller(delegate(int v) { top = v; if (sb.Value != v) sb.Value = v; RefreshHover(false); InvalidateBody(); });
+            sb.Scroll += delegate { top = sb.Value; smooth.Reset(top, MaxTop()); RefreshHover(false); InvalidateBody(); };
             Controls.Add(sb);
         }
 
-        protected override void Dispose(bool disposing) { if (disposing) { smooth.Dispose(); ClearCache(); } base.Dispose(disposing); }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { smooth.Dispose(); ClearCache(); }
+            base.Dispose(disposing);
+        }
 
-        void ClearCache() { foreach (Cached c in cache.Values) for (int i = 0; i < 3; i++) if (c.Bmp[i] != null) c.Bmp[i].Dispose(); cache.Clear(); }
-        void InvalidateBody() { Invalidate(new Rectangle(0, HeadH, Width, Math.Max(1, Height - HeadH))); }
+        void ClearCache()
+        {
+            foreach (Cached c in cache.Values)
+                for (int i = 0; i < 3; i++) if (c.Bmp[i] != null) { c.Bmp[i].Dispose(); c.Bmp[i] = null; }
+            cache.Clear();
+            tagCache.Clear();
+        }
+
+        void TrimCache()
+        {
+            if (cache.Count <= 160) return;
+            var oldest = cache.OrderBy(kv => kv.Value.Stamp).Take(48).ToList();
+            foreach (var kv in oldest)
+            {
+                for (int i = 0; i < 3; i++) if (kv.Value.Bmp[i] != null) { kv.Value.Bmp[i].Dispose(); kv.Value.Bmp[i] = null; }
+                cache.Remove(kv.Key);
+                if (kv.Key.Tag != null) tagCache.Remove(kv.Key.Tag);
+            }
+        }
+
+        void InvalidateBody()
+        {
+            if (!IsHandleCreated) return;
+            int w = Width - (sb.Visible ? Theme.Px(20) : 2);
+            if (w > 0 && Height > HeadH) Invalidate(new Rectangle(1, HeadH, w, Height - HeadH - 1));
+        }
+
+        void InvalidateRow(int i)
+        {
+            if (i < 0 || i >= Items.Count || !IsHandleCreated) return;
+            Rectangle rr = RowRect(i);
+            if (rr.Bottom <= HeadH || rr.Top >= Height) return;
+            int y0 = Math.Max(HeadH, rr.Top), y1 = Math.Min(Height - 1, rr.Bottom);
+            if (y1 > y0) Invalidate(new Rectangle(1, y0, Math.Max(1, Width - (sb.Visible ? Theme.Px(20) : 2)), y1 - y0));
+        }
 
         int PageH() { return Math.Max(1, Height - HeadH - Theme.Px(2)); }
         int MaxTop() { return Math.Max(0, Items.Count * RowH - PageH()); }
 
         public void SetItems(List<Row> rows, bool keepScroll)
         {
+            if (rows == null) rows = new List<Row>();
             object selTag = Selected != null ? Selected.Tag : null;
+            Row oldSel = Selected;
             Items = rows;
             Row ns = null;
             if (selTag != null) ns = rows.FirstOrDefault(r => object.Equals(r.Tag, selTag));
+            else if (oldSel != null && rows.Contains(oldSel)) ns = oldSel;
             Selected = ns;
-            ClearCache();
-            anyChecks = rows.Any(r => r.Checkable || r.Locked || r.Shield);
-            anyIcons = rows.Any(r => r.VectorIcon > 0 || r.Icon != 3 || !string.IsNullOrEmpty(r.IconPath));
+
+            bool newChecks = rows.Any(r => r.Checkable || r.Locked || r.Shield);
+            bool newIcons = rows.Any(r => r.VectorIcon > 0 || r.Icon != 3 || !string.IsNullOrEmpty(r.IconPath));
+
+            if (keepScroll && newChecks == anyChecks && newIcons == anyIcons && cache.Count > 0)
+            {
+                // Preserva bitmaps compatíveis pela Tag (evita repintar 300 linhas em atualizações ao vivo)
+                Dictionary<Row, Cached> next = new Dictionary<Row, Cached>();
+                Dictionary<object, Cached> nextTag = new Dictionary<object, Cached>();
+                HashSet<Cached> kept = new HashSet<Cached>();
+                foreach (Row r in rows)
+                {
+                    Cached ch = null;
+                    if (cache.TryGetValue(r, out ch) || (r.Tag != null && tagCache.TryGetValue(r.Tag, out ch)))
+                    {
+                        next[r] = ch;
+                        if (r.Tag != null) nextTag[r.Tag] = ch;
+                        kept.Add(ch);
+                    }
+                }
+                foreach (Cached oldCh in cache.Values)
+                {
+                    if (!kept.Contains(oldCh))
+                        for (int i = 0; i < 3; i++) if (oldCh.Bmp[i] != null) { oldCh.Bmp[i].Dispose(); oldCh.Bmp[i] = null; }
+                }
+                cache.Clear(); tagCache.Clear();
+                foreach (var kv in next) cache[kv.Key] = kv.Value;
+                foreach (var kv in nextTag) tagCache[kv.Key] = kv.Value;
+            }
+            else
+            {
+                ClearCache();
+            }
+
+            anyChecks = newChecks;
+            anyIcons = newIcons;
             Relayout(keepScroll);
         }
 
         void Relayout(bool keepScroll)
         {
-            sb.SetBounds(Width - Theme.Px(18), HeadH + Theme.Px(6), Theme.Px(12), Math.Max(10, Height - HeadH - Theme.Px(12)));
+            sb.TrackColor = Theme.Panel;
+            sb.SetBounds(Width - Theme.Px(16), HeadH + Theme.Px(6), Theme.Px(12), Math.Max(10, Height - HeadH - Theme.Px(12)));
             int total = Items.Count * RowH, page = PageH();
             sb.Minimum = 0; sb.Maximum = Math.Max(0, total - 1); sb.LargeChange = page; sb.SmallChange = RowH;
             int maxTop = Math.Max(0, total - page);
@@ -108,8 +190,19 @@ namespace WinFolderCleanerApp
         int CheckSize { get { return Theme.Sx(16); } }
         Rectangle CheckRectAt(int y) { int s = CheckSize; return new Rectangle(Theme.Px(18), y + (RowH - s) / 2, s, s); }
 
-        // quando a lista rola com o mouse parado, o item sob o cursor muda
-        void RefreshHover() { if (lastMouseY >= 0) hoverIdx = IndexAt(lastMouseY); }
+        void RefreshHover(bool invalidate = true)
+        {
+            if (lastMouseY >= 0)
+            {
+                int nh = IndexAt(lastMouseY);
+                if (nh != hoverIdx)
+                {
+                    int old = hoverIdx;
+                    hoverIdx = nh;
+                    if (invalidate) { InvalidateRow(old); InvalidateRow(hoverIdx); }
+                }
+            }
+        }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
@@ -117,31 +210,34 @@ namespace WinFolderCleanerApp
             int i = IndexAt(e.Y);
             if (i != hoverIdx)
             {
-                if (hoverIdx >= 0 && hoverIdx < Items.Count) Invalidate(RowRect(hoverIdx));
+                int old = hoverIdx;
                 hoverIdx = i;
-                if (i >= 0) Invalidate(RowRect(i));
+                InvalidateRow(old);
+                InvalidateRow(hoverIdx);
             }
             UpdateTip(i, e.Location);
             base.OnMouseMove(e);
         }
         protected override void OnMouseLeave(EventArgs e)
         {
-            if (hoverIdx >= 0 && hoverIdx < Items.Count) Invalidate(RowRect(hoverIdx));
-            hoverIdx = -1; lastMouseY = -1; UpdateTip(-1, Point.Empty); base.OnMouseLeave(e);
+            int old = hoverIdx;
+            hoverIdx = -1; lastMouseY = -1;
+            InvalidateRow(old);
+            UpdateTip(-1, Point.Empty);
+            base.OnMouseLeave(e);
         }
 
-        // ---- colunas (as mesmas para desenhar e para saber onde o texto é cortado)
         struct Cols { public int W, WPill, WSize, WM2, WM1, XPill, XSize, XM2, XM1, TextX; public bool ShowM2, ShowM1; }
         Cols GetCols()
         {
             Cols c = new Cols();
-            c.W = Width - (sb.Visible ? Theme.Px(22) : Theme.Px(2));
-            c.WPill = ShowUsage ? Theme.Sx(150) : Theme.Sx(112); c.WSize = Theme.Sx(92); c.WM2 = Theme.Sx(92); c.WM1 = Theme.Sx(108);
-            c.ShowM2 = c.W > Theme.Sx(600); c.ShowM1 = c.W > Theme.Sx(780) && ColM1 != "";
+            c.W = Width - (sb.Visible ? Theme.Px(20) : Theme.Px(2));
+            c.WPill = ShowUsage ? Theme.Sx(150) : Theme.Sx(124); c.WSize = Theme.Sx(116); c.WM2 = Theme.Sx(96); c.WM1 = Theme.Sx(108);
+            c.ShowM2 = c.W > Theme.Sx(590) && ColM2 != ""; c.ShowM1 = c.W > Theme.Sx(760) && ColM1 != "";
             int right = c.W - Theme.Px(16);
-            c.XPill = right - c.WPill; c.XSize = c.XPill - c.WSize - Theme.Px(6);
-            c.XM2 = c.ShowM2 ? c.XSize - c.WM2 - Theme.Px(6) : c.XSize;
-            c.XM1 = c.ShowM1 ? c.XM2 - c.WM1 - Theme.Px(6) : c.XM2;
+            c.XPill = right - c.WPill; c.XSize = c.XPill - c.WSize - Theme.Px(8);
+            c.XM2 = c.ShowM2 ? c.XSize - c.WM2 - Theme.Px(8) : c.XSize;
+            c.XM1 = c.ShowM1 ? c.XM2 - c.WM1 - Theme.Px(8) : c.XM2;
             int x = Theme.Px(18);
             if (anyChecks) x += CheckSize + Theme.Px(12);
             if (anyIcons) x += Theme.Sx(26) + Theme.Px(10);
@@ -154,23 +250,18 @@ namespace WinFolderCleanerApp
             return Math.Max(40, leftLimit - c.TextX);
         }
 
-        // Quando o nome ou o caminho não cabe, mostra tudo numa dica ao parar o mouse em cima.
+        // Zero alocação GDI no MouseMove: usa o texto pré-calculado ao desenhar a linha.
         void UpdateTip(int i, Point p)
         {
+            Cols c = GetCols();
+            bool inText = i >= 0 && i < Items.Count && p.X >= c.TextX && p.X <= c.TextX + TextWidth(Items[i], c);
+            if (i == lastTipIdx && inText == lastInText) return;
+            lastTipIdx = i; lastInText = inText;
             string tip = "";
-            if (i >= 0 && i < Items.Count)
+            if (inText)
             {
-                try
-                {
-                    Row r = Items[i]; Cols c = GetCols(); int tw = TextWidth(r, c);
-                    if (p.X >= c.TextX && p.X <= c.TextX + tw)
-                        using (Graphics g = CreateGraphics())
-                        {
-                            float wt = g.MeasureString(r.Title ?? "", Theme.FS(10.4f)).Width, ws = g.MeasureString(r.Sub ?? "", Theme.FT(9.2f, FontStyle.Regular)).Width;
-                            if (wt > tw || ws > tw) tip = (r.Title ?? "") + ((r.Sub ?? "") != "" ? "\n" + r.Sub : "");
-                        }
-                }
-                catch { }
+                Cached ch;
+                if (cache.TryGetValue(Items[i], out ch) && ch.TipMeasured) tip = ch.TipText;
             }
             if (tip != lastTip) { lastTip = tip; try { Tip.SetToolTip(this, tip); } catch { } }
         }
@@ -196,21 +287,24 @@ namespace WinFolderCleanerApp
             if (!r.Checkable) return;
             r.Checked = !r.Checked;
             if (CheckedChanged != null) CheckedChanged(r, EventArgs.Empty);
-            Invalidate();
+            int idx = Items.IndexOf(r);
+            if (idx >= 0) InvalidateRow(idx);
         }
         public void Select(Row r)
         {
-            if (Selected == r) { Invalidate(); return; }
+            if (Selected == r) return;
+            int oldIdx = Selected != null ? Items.IndexOf(Selected) : -1;
             Selected = r;
             int i = Items.IndexOf(r);
+            if (oldIdx >= 0) InvalidateRow(oldIdx);
             if (i >= 0)
             {
+                InvalidateRow(i);
                 int y = i * RowH, page = PageH();
                 smooth.SetMax(MaxTop());
                 if (y < top) smooth.To(y, true); else if (y + RowH > top + page) smooth.To(y + RowH - page, true);
             }
             if (SelectionChanged != null) SelectionChanged(this, EventArgs.Empty);
-            Invalidate();
         }
         protected override bool IsInputKey(Keys k) { return k == Keys.Up || k == Keys.Down || k == Keys.PageUp || k == Keys.PageDown || k == Keys.Home || k == Keys.End || base.IsInputKey(k); }
         protected override void OnKeyDown(KeyEventArgs e)
@@ -230,70 +324,66 @@ namespace WinFolderCleanerApp
             e.Handled = true;
         }
 
-        // ---- assinatura do conteúdo visual de uma linha: se não mudou, o bitmap em cache serve
         static int H(int h, object o) { return unchecked(h * 31 + (o == null ? 0 : o.GetHashCode())); }
         static int Sig(Row r, int state, int w)
         {
             int h = 17;
             h = H(h, r.Title); h = H(h, r.Sub); h = H(h, r.M1); h = H(h, r.M1Sub); h = H(h, r.M2); h = H(h, r.M2Sub); h = H(h, r.SizeText); h = H(h, r.Pill);
             h = H(h, r.Checked); h = H(h, r.Checkable); h = H(h, r.Locked); h = H(h, r.Shield); h = H(h, r.Icon); h = H(h, r.VectorIcon); h = H(h, r.IconPath);
-            h = H(h, (int)(r.Bar * 1000)); h = H(h, r.M1Color.ToArgb()); h = H(h, r.M2Color.ToArgb()); h = H(h, r.PillColor.ToArgb()); h = H(h, r.BarColor.ToArgb()); h = H(h, r.StripeColor.ToArgb());
+            h = H(h, (int)(r.Bar * 1000)); h = H(h, (int)(r.Pct * 10)); h = H(h, r.M1Color.ToArgb()); h = H(h, r.M2Color.ToArgb()); h = H(h, r.PillColor.ToArgb()); h = H(h, r.BarColor.ToArgb()); h = H(h, r.StripeColor.ToArgb());
             h = H(h, r.Level); h = H(h, state); h = H(h, w);
             return h;
         }
 
-        // fontes e cores da lista; recalculadas só quando tema, escala ou largura mudam
         Font fName, fSub, fNum, fNumSub, fStat, fHead;
         void PrepareStyle(int w)
         {
-            int key = unchecked(Theme.Panel.ToArgb() * 31 + Theme.Accent.ToArgb() * 17 + (int)(Theme.TextScale * 100) * 7 + w * 3 + (DataBars ? 1 : 0) + (ShowUsage ? 8 : 0) + (anyChecks ? 2 : 0) + (anyIcons ? 4 : 0) + Theme.Text.ToArgb());
+            int key = unchecked(Theme.Panel.ToArgb() * 31 + Theme.Accent.ToArgb() * 17 + (int)(Theme.TextScale * 100) * 7 + w * 3 + (DataBars ? 1 : 0) + (ShowUsage ? 8 : 0) + (anyChecks ? 2 : 0) + (anyIcons ? 4 : 0) + Theme.Text.ToArgb() + Theme.Muted.ToArgb() + Theme.Border.ToArgb());
             if (key == cacheKey && fName != null) return;
             cacheKey = key; ClearCache();
-            fName = Theme.FS(10.4f); fSub = Theme.FT(9.2f, FontStyle.Regular); fNum = Theme.FT(9.8f, FontStyle.Regular); fNumSub = Theme.FT(8.6f, FontStyle.Regular); fStat = Theme.FT(9.4f, FontStyle.Regular); fHead = Theme.FS(8.8f);
+            fName = Theme.FS(10.2f); fSub = Theme.FT(9.0f, FontStyle.Regular); fNum = Theme.FT(9.6f, FontStyle.Regular); fNumSub = Theme.FT(8.4f, FontStyle.Regular); fStat = Theme.FS(8.5f); fHead = Theme.FS(8.6f);
         }
 
         Bitmap RowBitmap(Row r, int state, Cols c)
         {
             Cached ch;
-            if (!cache.TryGetValue(r, out ch)) { if (cache.Count > 150) ClearCache(); ch = new Cached(); cache[r] = ch; }
+            if (!cache.TryGetValue(r, out ch))
+            {
+                TrimCache();
+                ch = new Cached();
+                cache[r] = ch;
+                if (r.Tag != null) tagCache[r.Tag] = ch;
+            }
+            ch.Stamp = ++stampSeq;
             int sig = Sig(r, state, c.W);
             if (ch.Bmp[state] != null && ch.Sig[state] == sig && ch.Bmp[state].Width == c.W && ch.Bmp[state].Height == RowH) return ch.Bmp[state];
             if (ch.Bmp[state] != null) ch.Bmp[state].Dispose();
             Bitmap bmp = new Bitmap(Math.Max(1, c.W), RowH);
-            using (Graphics g = Graphics.FromImage(bmp)) DrawRow(g, r, state, c);
+            using (Graphics g = Graphics.FromImage(bmp)) DrawRow(g, r, state, c, ch);
             ch.Bmp[state] = bmp; ch.Sig[state] = sig; PaintedRows++;
             return bmp;
         }
 
-        // state: 0 normal, 1 sob o mouse, 2 selecionada
-        void DrawRow(Graphics g, Row r, int state, Cols c)
+        void DrawRow(Graphics g, Row r, int state, Cols c, Cached ch)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             int w = c.W, h = RowH;
-            Color bg = state == 2 ? Theme.Blend(Theme.Accent, 30, Theme.Panel) : (state == 1 ? Theme.Blend(Theme.Hover, 255, Theme.Panel) : Theme.Panel);
+            Color bg = state == 2 ? Theme.Blend(Theme.Accent, Theme.IsLight ? 24 : 30, Theme.Panel) : (state == 1 ? Theme.Blend(Theme.Hover, 255, Theme.Panel) : Theme.Panel);
             using (SolidBrush b = new SolidBrush(bg)) g.FillRectangle(b, 0, 0, w, h);
 
-            if (DataBars && r.Bar > 0)
-            {
-                // neutra: a cor fica no marcador de status; a barra só mostra a proporção, a partir do início do texto
-                int bx = c.TextX - Theme.Px(10), span = Math.Max(10, w - bx - Theme.Px(2));
-                int bw = (int)Math.Max(2, span * Math.Min(1.0, r.Bar));
-                using (SolidBrush b = new SolidBrush(Theme.Blend(state == 2 ? Theme.Accent : Theme.Text, state == 2 ? 30 : 11, bg))) g.FillRectangle(b, bx, Theme.Px(1), bw, h - Theme.Px(2));
-            }
-            using (Pen dv = new Pen(Theme.Blend(Theme.Border, 255, Theme.Panel))) g.DrawLine(dv, 0, h - 1, w, h - 1);
-            if (state == 2) using (SolidBrush b = new SolidBrush(Theme.Accent)) g.FillRectangle(b, 0, Theme.Px(8), Theme.Px(3), h - Theme.Px(16));
+            using (Pen dv = new Pen(Theme.Blend(Theme.Border, 190, Theme.Panel))) g.DrawLine(dv, Theme.Px(12), h - 1, w - Theme.Px(12), h - 1);
+            if (state == 2) Theme.FillRound(g, new Rectangle(Theme.Px(2), Theme.Px(10), Theme.Px(3), h - Theme.Px(20)), Theme.Px(2), Theme.Accent, null);
 
-            // caixa de seleção / escudo / cadeado
             Rectangle cr = CheckRectAt(0);
             if (r.Shield) { Rectangle sr = cr; sr.Inflate(Theme.Px(2), Theme.Px(2)); Ico.Draw(g, Ico.Shield, sr, Theme.Green); }
             else if (r.Locked) DrawLock(g, cr);
             else if (r.Checkable)
             {
-                Theme.FillRound(g, cr, Theme.Px(3), r.Checked ? Theme.Accent : Theme.Blend(Theme.Panel2, 255, bg), r.Checked ? (Color?)null : Theme.Muted);
-                if (r.Checked) using (Pen p = new Pen(Theme.OnAccent, 2f))
+                Theme.FillRound(g, cr, Theme.RadiusSmall, r.Checked ? Theme.Accent : Theme.Blend(Theme.Panel2, 255, bg), r.Checked ? (Color?)null : Theme.Muted);
+                if (r.Checked) using (Pen p = new Pen(Theme.OnAccent, 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                         g.DrawLines(p, new Point[] { new Point(cr.X + Theme.Px(3), cr.Y + cr.Height / 2), new Point(cr.X + cr.Width / 2 - 1, cr.Bottom - Theme.Px(4)), new Point(cr.Right - Theme.Px(3), cr.Y + Theme.Px(4)) });
             }
-            // ícone
+
             if (anyIcons)
             {
                 int isz = Theme.Sx(24), ix = Theme.Px(18) + (anyChecks ? CheckSize + Theme.Px(12) : 0);
@@ -301,6 +391,12 @@ namespace WinFolderCleanerApp
             }
 
             int tw = TextWidth(r, c);
+            if (!ch.TipMeasured)
+            {
+                float wt = g.MeasureString(r.Title ?? "", fName).Width, ws = g.MeasureString(r.Sub ?? "", fSub).Width;
+                ch.TipText = (wt > tw || ws > tw) ? (r.Title ?? "") + ((r.Sub ?? "") != "" ? "\n" + r.Sub : "") : "";
+                ch.TipMeasured = true;
+            }
             int l1 = h * 11 / 100, l2 = h * 51 / 100, lh = h * 38 / 100;
             Theme.Draw(g, r.Title, fName, Theme.Text, new Rectangle(c.TextX, l1, tw, lh), StringAlignment.Near, StringAlignment.Center);
             bool path = (r.Sub ?? "").IndexOf('\\') >= 0 || (r.Sub ?? "").IndexOf('/') >= 0;
@@ -308,18 +404,37 @@ namespace WinFolderCleanerApp
 
             if (c.ShowM1 && r.M1 != "")
             {
-                Theme.Draw(g, r.M1, fNum, r.M1Color, new Rectangle(c.XM1, l1, c.WM1, lh), StringAlignment.Far, StringAlignment.Center);
-                Theme.Draw(g, r.M1Sub, fNumSub, Theme.Muted, new Rectangle(c.XM1, l2, c.WM1, lh), StringAlignment.Far, StringAlignment.Center);
+                bool single = string.IsNullOrEmpty(r.M1Sub);
+                Theme.Draw(g, r.M1, fNum, r.M1Color, new Rectangle(c.XM1, single ? 0 : l1, c.WM1, single ? h : lh), StringAlignment.Far, StringAlignment.Center);
+                if (!single) Theme.Draw(g, r.M1Sub, fNumSub, Theme.Muted, new Rectangle(c.XM1, l2, c.WM1, lh), StringAlignment.Far, StringAlignment.Center);
             }
             if (c.ShowM2 && r.M2 != "")
             {
-                Theme.Draw(g, r.M2, fNum, r.M2Color, new Rectangle(c.XM2, l1, c.WM2, lh), StringAlignment.Far, StringAlignment.Center);
-                Theme.Draw(g, r.M2Sub, fNumSub, Theme.Muted, new Rectangle(c.XM2, l2, c.WM2, lh), StringAlignment.Far, StringAlignment.Center);
+                bool single = string.IsNullOrEmpty(r.M2Sub);
+                Theme.Draw(g, r.M2, fNum, r.M2Color, new Rectangle(c.XM2, single ? 0 : l1, c.WM2, single ? h : lh), StringAlignment.Far, StringAlignment.Center);
+                if (!single) Theme.Draw(g, r.M2Sub, fNumSub, Theme.Muted, new Rectangle(c.XM2, l2, c.WM2, lh), StringAlignment.Far, StringAlignment.Center);
             }
-            Theme.Draw(g, r.SizeText, fName, Theme.Text, new Rectangle(c.XSize, 0, c.WSize, h), StringAlignment.Far, StringAlignment.Center);
+            if (DataBars && !ShowUsage && (r.Bar > 0 || r.Pct >= 0) && r.SizeText != "" && r.SizeText != "…" && r.SizeText != "—")
+            {
+                Theme.Draw(g, r.SizeText, fName, Theme.Text, new Rectangle(c.XSize, l1, c.WSize, lh), StringAlignment.Far, StringAlignment.Center);
+                double pct = r.Pct >= 0 ? Math.Min(100.0, Math.Max(0.0, r.Pct)) : Math.Min(100.0, Math.Max(0.0, r.Bar * 100.0));
+                string pctStr = pct >= 99.5 ? "100%" : (pct >= 10 ? pct.ToString("0") + "%" : (pct >= 0.5 ? pct.ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) + "%" : "<1%"));
+                int pctW = Theme.Sx(38);
+                Theme.Draw(g, pctStr, fNumSub, Theme.Muted, new Rectangle(c.XSize + c.WSize - pctW, l2, pctW, lh), StringAlignment.Far, StringAlignment.Center);
+                int barW = Math.Max(Theme.Px(24), c.WSize - pctW - Theme.Px(6));
+                int barH = Theme.Px(5), barY = l2 + (lh - barH) / 2;
+                Rectangle tr = new Rectangle(c.XSize, barY, barW, barH);
+                Theme.FillRound(g, tr, barH / 2, Theme.Blend(Theme.Text, state == 2 ? 28 : 20, bg), null);
+                double fillFrac = r.Bar > 0 ? Math.Min(1.0, r.Bar) : Math.Min(1.0, pct / 100.0);
+                int fw = (int)Math.Round(barW * fillFrac);
+                if (fillFrac > 0) Theme.FillRound(g, new Rectangle(tr.X, tr.Y, Math.Max(barH, fw), barH), barH / 2, r.BarColor, null);
+            }
+            else
+            {
+                Theme.Draw(g, r.SizeText, fName, Theme.Text, new Rectangle(c.XSize, 0, c.WSize, h), StringAlignment.Far, StringAlignment.Center);
+            }
             if (ShowUsage && r.Level >= 0)
             {
-                // medidor: porcentagem + nível em cima, barra arredondada embaixo (cor = quanto pesa)
                 Color lc = Theme.Level(r.Level);
                 int ux = c.XPill + Theme.Px(8), uw = c.WPill - Theme.Px(12);
                 Theme.Draw(g, r.Pill, fNum, Theme.Text, new Rectangle(ux, l1, uw / 2, lh), StringAlignment.Near, StringAlignment.Center);
@@ -331,44 +446,76 @@ namespace WinFolderCleanerApp
             }
             else if (r.Pill != "")
             {
-                int ms = Theme.Px(7);   // marcador quadrado + texto, no lugar da pílula
-                using (SolidBrush b = new SolidBrush(r.PillColor)) g.FillRectangle(b, c.XPill + Theme.Px(8), (h - ms) / 2, ms, ms);
-                Theme.Draw(g, r.Pill, fStat, Theme.Text, new Rectangle(c.XPill + Theme.Px(8) + ms + Theme.Px(8), 0, c.WPill - ms - Theme.Px(16), h), StringAlignment.Near, StringAlignment.Center);
+                int pH = Theme.Sx(22);
+                Rectangle pr = new Rectangle(c.XPill + Theme.Px(4), (h - pH) / 2, Math.Max(Theme.Px(40), c.WPill - Theme.Px(8)), pH);
+                bool neutral = r.Pill == "Padrão" || r.Pill == "Fechado" || r.Pill == "Desativado" || r.Pill == "Desconectado" || r.Pill == "Revisar" || r.Pill == "Inativo" || r.Pill == "Essencial" || r.Pill == "Com janela" || r.Pill == "OK";
+                Color pillBg = neutral ? Theme.Blend(Theme.Text, Theme.IsLight ? 10 : 12, bg) : Theme.Blend(r.PillColor, Theme.IsLight ? 20 : 22, bg);
+                Color pillBorder = neutral ? Theme.Blend(Theme.Border, 160, bg) : Theme.Blend(r.PillColor, Theme.IsLight ? 52 : 48, bg);
+                Theme.FillRound(g, pr, pH / 2, pillBg, pillBorder);
+                Color pillTxt = neutral ? (r.Pill == "OK" ? Theme.Green : Theme.Muted) : (Theme.IsLight ? r.PillColor : Theme.Blend(Color.White, 80, r.PillColor));
+                Theme.Draw(g, r.Pill, fStat, pillTxt, pr, StringAlignment.Center, StringAlignment.Center);
             }
         }
 
         protected override void OnPaint(PaintEventArgs pe)
         {
-            Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            Graphics g = pe.Graphics;
             Cols c = GetCols();
             PrepareStyle(c.W);
-            g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
-            Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.MaxRadius, Theme.Panel, Theme.Border);
 
-            // cabeçalho: sem faixa colorida, só texto discreto e um divisor
-            using (Pen pen = new Pen(Theme.Border)) g.DrawLine(pen, 1, HeadH - 1, Width - 2, HeadH - 1);
-            int hx = c.TextX;
-            Theme.Draw(g, Theme.Sentence(ColTitle), fHead, Theme.Muted, new Rectangle(hx, 0, Theme.Sx(300), HeadH), StringAlignment.Near, StringAlignment.Center);
-            if (c.ShowM1 && ColM1 != "") Theme.Draw(g, Theme.Sentence(ColM1), fHead, Theme.Muted, new Rectangle(c.XM1, 0, c.WM1, HeadH), StringAlignment.Far, StringAlignment.Center);
-            if (c.ShowM2 && ColM2 != "") Theme.Draw(g, Theme.Sentence(ColM2), fHead, Theme.Muted, new Rectangle(c.XM2, 0, c.WM2, HeadH), StringAlignment.Far, StringAlignment.Center);
-            Theme.Draw(g, Theme.Sentence(ColSize), fHead, Theme.Muted, new Rectangle(c.XSize, 0, c.WSize, HeadH), StringAlignment.Far, StringAlignment.Center);
-            Theme.Draw(g, Theme.Sentence(ColPill), fHead, Theme.Muted, new Rectangle(c.XPill + Theme.Px(8), 0, c.WPill, HeadH), StringAlignment.Near, StringAlignment.Center);
+            bool bodyOnly = pe.ClipRectangle.Top >= HeadH && Items.Count > 0;
+            if (!bodyOnly)
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
+                Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.RadiusCard, Theme.Panel, Theme.Border);
+
+                using (Pen pen = new Pen(Theme.Border)) g.DrawLine(pen, 1, HeadH - 1, Width - 2, HeadH - 1);
+                int hx = c.TextX;
+                Theme.Draw(g, Theme.Sentence(ColTitle), fHead, Theme.Muted, new Rectangle(hx, 0, Theme.Sx(300), HeadH), StringAlignment.Near, StringAlignment.Center);
+                if (c.ShowM1 && ColM1 != "") Theme.Draw(g, Theme.Sentence(ColM1), fHead, Theme.Muted, new Rectangle(c.XM1, 0, c.WM1, HeadH), StringAlignment.Far, StringAlignment.Center);
+                if (c.ShowM2 && ColM2 != "") Theme.Draw(g, Theme.Sentence(ColM2), fHead, Theme.Muted, new Rectangle(c.XM2, 0, c.WM2, HeadH), StringAlignment.Far, StringAlignment.Center);
+                Theme.Draw(g, Theme.Sentence(ColSize), fHead, Theme.Muted, new Rectangle(c.XSize, 0, c.WSize, HeadH), StringAlignment.Far, StringAlignment.Center);
+                Theme.Draw(g, Theme.Sentence(ColPill), fHead, Theme.Muted, new Rectangle(c.XPill + Theme.Px(8), 0, c.WPill, HeadH), StringAlignment.Near, StringAlignment.Center);
+            }
 
             if (Items.Count == 0)
             {
-                Theme.Draw(g, EmptyText, Theme.FT(10.6f, FontStyle.Regular), Theme.Muted, new Rectangle(0, HeadH, c.W, Math.Max(40, Height - HeadH)), StringAlignment.Center, StringAlignment.Center);
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                int midY = HeadH + Math.Max(40, (Height - HeadH) / 2 - Theme.Px(26));
+                int isz = Theme.Px(26);
+                Ico.Draw(g, Ico.Search, new Rectangle((c.W - isz) / 2, midY - isz - Theme.Px(10), isz, isz), Theme.Alpha(Theme.Muted, 150));
+                string[] parts = (EmptyText ?? "Nada aqui.").Split(new[] { '\n' }, 2);
+                Theme.Draw(g, parts[0], Theme.FSU(10.6f), Theme.Text, new Rectangle(Theme.Px(24), midY, Math.Max(60, c.W - Theme.Px(48)), Theme.Px(24)), StringAlignment.Center, StringAlignment.Center);
+                if (parts.Length > 1) Theme.Draw(g, parts[1], Theme.F(9.2f, FontStyle.Regular), Theme.Muted, new Rectangle(Theme.Px(32), midY + Theme.Px(26), Math.Max(60, c.W - Theme.Px(64)), Theme.Px(40)), StringAlignment.Center, StringAlignment.Near);
                 return;
             }
 
-            g.SetClip(new Rectangle(1, HeadH, Math.Max(1, c.W - 1), Math.Max(1, Height - HeadH - 1)));
-            int first = Math.Max(0, top / RowH), last = Math.Min(Items.Count - 1, (top + Height - HeadH) / RowH);
+            Rectangle bodyClip = new Rectangle(1, HeadH, Math.Max(1, c.W - 1), Math.Max(1, Height - HeadH - Theme.Px(6)));
+            g.SetClip(bodyClip);
+            int first = Math.Max(0, top / RowH);
+            int last = Math.Min(Items.Count - 1, (top + Height - HeadH) / RowH);
+            int drawnBottom = HeadH;
             for (int i = first; i <= last; i++)
             {
                 Row r = Items[i];
                 int state = r == Selected ? 2 : (i == hoverIdx ? 1 : 0);
-                g.DrawImageUnscaled(RowBitmap(r, state, c), 0, HeadH + i * RowH - top);
+                int ry = HeadH + i * RowH - top;
+                g.DrawImageUnscaled(RowBitmap(r, state, c), 1, ry);
+                drawnBottom = ry + RowH;
+            }
+            if (drawnBottom < bodyClip.Bottom)
+            {
+                using (SolidBrush pb = new SolidBrush(Theme.Panel))
+                    g.FillRectangle(pb, 1, Math.Max(HeadH, drawnBottom), Math.Max(1, c.W - 1), bodyClip.Bottom - Math.Max(HeadH, drawnBottom));
             }
             g.ResetClip();
+            if (bodyOnly)
+            {
+                using (Pen borderPen = new Pen(Theme.Border))
+                    g.DrawLine(borderPen, 0, Math.Max(HeadH, pe.ClipRectangle.Top), 0, Math.Min(Height - Theme.Px(6), pe.ClipRectangle.Bottom));
+            }
         }
 
         static void DrawIcon(Graphics g, Row r, Rectangle rc)
@@ -376,7 +523,7 @@ namespace WinFolderCleanerApp
             if (r.VectorIcon > 0)
             {
                 Color ic = r.StripeColor != Color.Empty ? r.StripeColor : (r.PillColor != Theme.Muted ? r.PillColor : Theme.Accent);
-                Theme.FillRound(g, rc, Theme.Px(3), Color.FromArgb(34, ic), null);
+                Theme.FillRound(g, rc, Theme.RadiusSmall, Theme.Blend(ic, 32, Theme.Panel), null);
                 int pad = Theme.Px(4);
                 Ico.Draw(g, r.VectorIcon, new Rectangle(rc.X + pad, rc.Y + pad, rc.Width - pad * 2, rc.Height - pad * 2), ic);
                 return;

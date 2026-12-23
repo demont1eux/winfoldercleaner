@@ -11,30 +11,190 @@ using System.Windows.Forms;
 namespace WinFolderCleanerApp
 {
     // ------------------------------------------------------------------ diálogos
+    public static class DialogUi
+    {
+        public static Panel StyledTextBox(Control parent, int x, int y, int w, int h, string initial, out TextBox tb)
+        {
+            Panel box = new Panel { BackColor = Theme.Panel2, Tag = "panel2" };
+            box.SetBounds(x, y, w, h);
+            box.Paint += delegate(object s, PaintEventArgs pe)
+            {
+                using (Pen p = new Pen(Theme.Border)) pe.Graphics.DrawRectangle(p, 0, 0, box.Width - 1, box.Height - 1);
+            };
+            tb = new TextBox { Text = initial, BorderStyle = BorderStyle.None, BackColor = Theme.Panel2, ForeColor = Theme.Text, Font = Theme.F(9.5f, FontStyle.Regular) };
+            TextBox t = tb;
+            box.Controls.Add(t);
+            box.Resize += delegate { t.SetBounds(Theme.Px(10), (box.Height - t.Height) / 2, Math.Max(20, box.Width - Theme.Px(20)), t.Height); };
+            t.SetBounds(Theme.Px(10), Math.Max(4, (h - t.Height) / 2), Math.Max(20, w - Theme.Px(20)), t.Height);
+            parent.Controls.Add(box);
+            return box;
+        }
+    }
+
+    // Janela de aviso/confirmação com o mesmo tema do programa (substitui MessageBox branca do Windows)
+    public class AppDialog : Form
+    {
+        DialogResult picked = DialogResult.Cancel;
+
+        AppDialog(string title, string message, string yesText, string noText, string cancelText, int icon, Color accentColor, bool danger)
+        {
+            Text = title;
+            StartPosition = FormStartPosition.CenterParent;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
+            BackColor = Theme.Panel; ForeColor = Theme.Text;
+            Font = Theme.F(9.5f, FontStyle.Regular);
+            KeyPreview = true;
+
+            int w = Theme.Px(470), pad = Theme.Px(22);
+            int isz = Theme.Px(34), textX = pad + isz + Theme.Px(14);
+            int textW = w - textX - pad;
+
+            Font fMsg = Theme.F(9.4f, FontStyle.Regular);
+            int msgH;
+            using (Bitmap tmp = new Bitmap(1, 1))
+            using (Graphics g = Graphics.FromImage(tmp))
+            {
+                SizeF sz = g.MeasureString(message ?? "", fMsg, textW);
+                msgH = (int)Math.Ceiling(sz.Height) + Theme.Px(8);
+            }
+            int bodyMaxH = Theme.Px(360);
+            int bodyH = Math.Max(Theme.Px(42), Math.Min(bodyMaxH, msgH));
+            bool needScroll = msgH > bodyMaxH;
+
+            Panel top = new Panel { BackColor = Theme.Panel, Tag = "panel" };
+            top.SetBounds(0, 0, w, pad + Theme.Px(28) + bodyH + Theme.Px(18));
+            top.Paint += delegate(object s, PaintEventArgs pe)
+            {
+                pe.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                Rectangle ir = new Rectangle(pad, pad, isz, isz);
+                Theme.FillRound(pe.Graphics, ir, Theme.RadiusControl, Theme.Blend(accentColor, Theme.IsLight ? 24 : 28, Theme.Panel), null);
+                int inner = Theme.Px(17);
+                Ico.Draw(pe.Graphics, icon, new Rectangle(ir.X + (isz - inner) / 2, ir.Y + (isz - inner) / 2, inner, inner), accentColor);
+            };
+            Controls.Add(top);
+
+            Label lTitle = new Label { Text = title, Font = Theme.FSU(11.2f), ForeColor = Theme.Text, BackColor = Theme.Panel, AutoSize = false, UseMnemonic = false };
+            lTitle.SetBounds(textX, pad - Theme.Px(2), textW, Theme.Px(24));
+            top.Controls.Add(lTitle);
+
+            if (needScroll)
+            {
+                DarkRichBox rb = new DarkRichBox();
+                rb.Box.Text = message ?? "";
+                rb.SetBounds(textX, pad + Theme.Px(28), textW, bodyH);
+                top.Controls.Add(rb);
+            }
+            else
+            {
+                Label lMsg = new Label { Text = message ?? "", Font = fMsg, ForeColor = Theme.Blend(Theme.Text, 215, Theme.Panel), BackColor = Theme.Panel, AutoSize = false, UseMnemonic = false };
+                lMsg.SetBounds(textX, pad + Theme.Px(28), textW, bodyH);
+                top.Controls.Add(lMsg);
+            }
+
+            int footH = Theme.Px(58);
+            Panel foot = new Panel { BackColor = Theme.Bg };
+            foot.SetBounds(0, top.Bottom, w, footH);
+            foot.Paint += delegate(object s, PaintEventArgs pe)
+            {
+                using (Pen p = new Pen(Theme.Border)) pe.Graphics.DrawLine(p, 0, 0, foot.Width, 0);
+            };
+            Controls.Add(foot);
+
+            int x = w - pad, bh = Theme.Px(34), by = (footH - bh) / 2;
+            Action<string, int, DialogResult> addBtn = delegate(string txt, int style, DialogResult res)
+            {
+                if (string.IsNullOrEmpty(txt)) return;
+                FlatBtn b = new FlatBtn(txt, style);
+                int bw = Math.Max(Theme.Px(90), b.Measure());
+                x -= bw;
+                b.SetBounds(x, by, bw, bh);
+                b.Click += delegate { picked = res; DialogResult = res; Close(); };
+                foot.Controls.Add(b);
+                x -= Theme.Px(8);
+            };
+
+            if (!string.IsNullOrEmpty(cancelText)) addBtn(cancelText, 0, DialogResult.Cancel);
+            if (!string.IsNullOrEmpty(noText)) addBtn(noText, 0, DialogResult.No);
+            addBtn(yesText, danger ? 2 : 1, !string.IsNullOrEmpty(noText) ? DialogResult.Yes : DialogResult.OK);
+
+            KeyDown += delegate(object s, KeyEventArgs ke)
+            {
+                if (ke.KeyCode == Keys.Escape)
+                {
+                    picked = !string.IsNullOrEmpty(cancelText) ? DialogResult.Cancel : (!string.IsNullOrEmpty(noText) ? DialogResult.No : DialogResult.OK);
+                    DialogResult = picked; Close();
+                }
+                else if (ke.KeyCode == Keys.Enter)
+                {
+                    picked = !string.IsNullOrEmpty(noText) ? DialogResult.Yes : DialogResult.OK;
+                    DialogResult = picked; Close();
+                }
+            };
+
+            ClientSize = new Size(w, foot.Bottom);
+            HandleCreated += delegate { Theme.DarkTitle(this); };
+        }
+
+        static Form OwnerForm(IWin32Window owner)
+        {
+            Control c = owner as Control;
+            return c != null ? c.FindForm() : Form.ActiveForm;
+        }
+
+        public static void Info(IWin32Window owner, string message, string title = "WinFolderCleaner", int icon = Ico.Shield, Color? accent = null)
+        {
+            Form ow = OwnerForm(owner);
+            if (ow == null && owner == null)
+            {
+                using (AppDialog d = new AppDialog(title, message, "OK", null, null, icon, accent ?? Theme.Accent, false))
+                { d.StartPosition = FormStartPosition.CenterScreen; d.ShowDialog(); }
+                return;
+            }
+            using (AppDialog d = new AppDialog(title, message, "OK", null, null, icon, accent ?? Theme.Accent, false))
+                d.ShowDialog(ow ?? owner);
+        }
+
+        public static bool Ask(IWin32Window owner, string message, string title = "Confirmar", string yesText = "Confirmar", string noText = "Cancelar", bool danger = false, int icon = 0)
+        {
+            if (icon == 0) icon = danger ? Ico.Shield : Ico.Sliders;
+            Color col = danger ? Theme.Red : Theme.Accent;
+            using (AppDialog d = new AppDialog(title, message, yesText, noText, null, icon, col, danger))
+                return d.ShowDialog(OwnerForm(owner) ?? owner) == DialogResult.Yes;
+        }
+
+        public static DialogResult AskYesNoCancel(IWin32Window owner, string message, string title, string yesText, string noText, string cancelText = "Cancelar")
+        {
+            using (AppDialog d = new AppDialog(title, message, yesText, noText, cancelText, Ico.Power, Theme.Accent, false))
+                return d.ShowDialog(OwnerForm(owner) ?? owner);
+        }
+    }
+
     public class TeachDialog : Form
     {
-        public TextBox AppBox, DescBox; public ComboBox KindBox;
+        public TextBox AppBox, DescBox; public DarkSelect KindBox;
         public TeachDialog(string folder, string app)
         {
             Text = "Ensinar o que é esta pasta"; StartPosition = FormStartPosition.CenterParent; FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false; MinimizeBox = false; BackColor = Theme.Panel; ForeColor = Theme.Text; Font = Theme.F(9.5f, FontStyle.Regular);
-            ClientSize = new Size(Theme.Px(460), Theme.Px(300));
-            Label l0 = new Label(); l0.Text = "Pasta: " + folder; l0.SetBounds(Theme.Px(20), Theme.Px(16), Theme.Px(420), Theme.Px(22)); l0.ForeColor = Theme.Muted; Controls.Add(l0);
-            Label l1 = new Label(); l1.Text = "De qual app é?"; l1.SetBounds(Theme.Px(20), Theme.Px(46), Theme.Px(420), Theme.Px(20)); Controls.Add(l1);
-            AppBox = Box(app, Theme.Px(70)); Label l2 = new Label(); l2.Text = "Para que serve? (opcional)"; l2.SetBounds(Theme.Px(20), Theme.Px(108), Theme.Px(420), Theme.Px(20)); Controls.Add(l2);
-            DescBox = Box("", Theme.Px(132));
-            Label l3 = new Label(); l3.Text = "O que ela guarda?"; l3.SetBounds(Theme.Px(20), Theme.Px(170), Theme.Px(420), Theme.Px(20)); Controls.Add(l3);
-            KindBox = new ComboBox(); KindBox.DropDownStyle = ComboBoxStyle.DropDownList; KindBox.FlatStyle = FlatStyle.Flat; KindBox.BackColor = Theme.Panel2; KindBox.ForeColor = Theme.Text;
-            KindBox.Items.AddRange(new object[] { "Dados importantes do app (não apagar)", "Cache (pode apagar)", "Recriável (baixa de novo)" });
-            KindBox.SelectedIndex = 0; KindBox.SetBounds(Theme.Px(20), Theme.Px(194), Theme.Px(420), Theme.Px(28)); Controls.Add(KindBox);
-            FlatBtn ok = new FlatBtn("Salvar", 1); ok.SetBounds(Theme.Px(250), Theme.Px(246), Theme.Px(90), Theme.Px(34)); ok.Click += delegate { if (AppBox.Text.Trim() == "") return; DialogResult = DialogResult.OK; Close(); }; Controls.Add(ok);
-            FlatBtn cancel = new FlatBtn("Cancelar", 0); cancel.SetBounds(Theme.Px(350), Theme.Px(246), Theme.Px(90), Theme.Px(34)); cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); }; Controls.Add(cancel);
+            MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false; BackColor = Theme.Panel; ForeColor = Theme.Text; Font = Theme.F(9.5f, FontStyle.Regular);
+            ClientSize = new Size(Theme.Px(460), Theme.Px(308));
+            KeyPreview = true;
+            KeyDown += delegate(object s, KeyEventArgs ke) { if (ke.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
+
+            Label l0 = new Label(); l0.Text = "Pasta: " + folder; l0.SetBounds(Theme.Px(20), Theme.Px(16), Theme.Px(420), Theme.Px(22)); l0.ForeColor = Theme.Muted; l0.AutoEllipsis = true; Controls.Add(l0);
+            Label l1 = new Label(); l1.Text = "De qual programa ou jogo é?"; l1.SetBounds(Theme.Px(20), Theme.Px(46), Theme.Px(420), Theme.Px(20)); Controls.Add(l1);
+            DialogUi.StyledTextBox(this, Theme.Px(20), Theme.Px(70), Theme.Px(420), Theme.Px(30), app, out AppBox);
+            Label l2 = new Label(); l2.Text = "Para que serve? (opcional)"; l2.SetBounds(Theme.Px(20), Theme.Px(110), Theme.Px(420), Theme.Px(20)); Controls.Add(l2);
+            DialogUi.StyledTextBox(this, Theme.Px(20), Theme.Px(134), Theme.Px(420), Theme.Px(30), "", out DescBox);
+            Label l3 = new Label(); l3.Text = "O que ela guarda?"; l3.SetBounds(Theme.Px(20), Theme.Px(174), Theme.Px(420), Theme.Px(20)); Controls.Add(l3);
+            KindBox = new DarkSelect();
+            KindBox.Items.Add("Dados importantes do app (não apagar)");
+            KindBox.Items.Add("Cache (pode apagar)");
+            KindBox.Items.Add("Recriável (baixa de novo)");
+            KindBox.SelectedIndex = 0; KindBox.SetBounds(Theme.Px(20), Theme.Px(198), Theme.Px(420), Theme.Px(32)); Controls.Add(KindBox);
+            FlatBtn ok = new FlatBtn("Salvar", 1, Ico.Check); ok.SetBounds(Theme.Px(244), Theme.Px(254), Theme.Px(98), Theme.Px(34)); ok.Click += delegate { if (AppBox.Text.Trim() == "") return; DialogResult = DialogResult.OK; Close(); }; Controls.Add(ok);
+            FlatBtn cancel = new FlatBtn("Cancelar", 0); cancel.SetBounds(Theme.Px(350), Theme.Px(254), Theme.Px(90), Theme.Px(34)); cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); }; Controls.Add(cancel);
             HandleCreated += delegate { Theme.DarkTitle(this); };
-        }
-        TextBox Box(string t, int y)
-        {
-            TextBox b = new TextBox(); b.Text = t; b.BackColor = Theme.Panel2; b.ForeColor = Theme.Text; b.BorderStyle = BorderStyle.FixedSingle;
-            b.SetBounds(Theme.Px(20), y, Theme.Px(420), Theme.Px(28)); Controls.Add(b); return b;
         }
         public string KindValue { get { return KindBox.SelectedIndex == 1 ? "cache" : (KindBox.SelectedIndex == 2 ? "regen" : "user"); } }
     }
@@ -45,12 +205,14 @@ namespace WinFolderCleanerApp
         public AddStartupDialog()
         {
             Text = "Adicionar à Inicialização"; StartPosition = FormStartPosition.CenterParent; FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false; MinimizeBox = false; BackColor = Theme.Panel; ForeColor = Theme.Text; Font = Theme.F(9.5f, FontStyle.Regular);
-            ClientSize = new Size(Theme.Px(480), Theme.Px(230));
+            MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false; BackColor = Theme.Panel; ForeColor = Theme.Text; Font = Theme.F(9.5f, FontStyle.Regular);
+            ClientSize = new Size(Theme.Px(480), Theme.Px(236));
+            KeyPreview = true;
+            KeyDown += delegate(object s, KeyEventArgs ke) { if (ke.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
+
             Label l1 = new Label(); l1.Text = "Programa (.exe ou atalho):"; l1.SetBounds(Theme.Px(20), Theme.Px(18), Theme.Px(440), Theme.Px(20)); Controls.Add(l1);
-            PathBox = new TextBox(); PathBox.BackColor = Theme.Panel2; PathBox.ForeColor = Theme.Text; PathBox.BorderStyle = BorderStyle.FixedSingle;
-            PathBox.SetBounds(Theme.Px(20), Theme.Px(42), Theme.Px(340), Theme.Px(28)); Controls.Add(PathBox);
-            FlatBtn browse = new FlatBtn("Procurar...", 0); browse.SetBounds(Theme.Px(368), Theme.Px(40), Theme.Px(92), Theme.Px(30));
+            DialogUi.StyledTextBox(this, Theme.Px(20), Theme.Px(42), Theme.Px(340), Theme.Px(30), "", out PathBox);
+            FlatBtn browse = new FlatBtn("Procurar...", 0, Ico.Folder); browse.SetBounds(Theme.Px(368), Theme.Px(41), Theme.Px(92), Theme.Px(32));
             browse.Click += delegate
             {
                 using (OpenFileDialog d = new OpenFileDialog())
@@ -65,13 +227,12 @@ namespace WinFolderCleanerApp
             };
             Controls.Add(browse);
 
-            Label l2 = new Label(); l2.Text = "Nome na lista:"; l2.SetBounds(Theme.Px(20), Theme.Px(84), Theme.Px(440), Theme.Px(20)); Controls.Add(l2);
-            NameBox = new TextBox(); NameBox.BackColor = Theme.Panel2; NameBox.ForeColor = Theme.Text; NameBox.BorderStyle = BorderStyle.FixedSingle;
-            NameBox.SetBounds(Theme.Px(20), Theme.Px(108), Theme.Px(440), Theme.Px(28)); Controls.Add(NameBox);
+            Label l2 = new Label(); l2.Text = "Nome na lista:"; l2.SetBounds(Theme.Px(20), Theme.Px(86), Theme.Px(440), Theme.Px(20)); Controls.Add(l2);
+            DialogUi.StyledTextBox(this, Theme.Px(20), Theme.Px(110), Theme.Px(440), Theme.Px(30), "", out NameBox);
 
-            FlatBtn ok = new FlatBtn("Adicionar", 1); ok.SetBounds(Theme.Px(270), Theme.Px(170), Theme.Px(90), Theme.Px(34));
+            FlatBtn ok = new FlatBtn("Adicionar", 1, Ico.Plus); ok.SetBounds(Theme.Px(258), Theme.Px(174), Theme.Px(104), Theme.Px(34));
             ok.Click += delegate { if (NameBox.Text.Trim() == "" || PathBox.Text.Trim() == "") return; DialogResult = DialogResult.OK; Close(); }; Controls.Add(ok);
-            FlatBtn cancel = new FlatBtn("Cancelar", 0); cancel.SetBounds(Theme.Px(370), Theme.Px(170), Theme.Px(90), Theme.Px(34));
+            FlatBtn cancel = new FlatBtn("Cancelar", 0); cancel.SetBounds(Theme.Px(370), Theme.Px(174), Theme.Px(90), Theme.Px(34));
             cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); }; Controls.Add(cancel);
             HandleCreated += delegate { Theme.DarkTitle(this); };
         }

@@ -56,7 +56,7 @@ namespace WinFolderCleanerApp
         readonly DateTime hudStart = DateTime.Now;
         Bitmap cachedBmp;
         Size cachedSize;
-        volatile bool busy;
+        volatile bool busy, pendingTick;
         bool dragging;
         Point dragStart;
 
@@ -97,7 +97,14 @@ namespace WinFolderCleanerApp
             timer.Interval = cfg.RefreshMs;
             if (NeedsFps(cfg)) StartFps(); else if (needFpsBefore) { FpsMonitor.Stop(); fps = new FpsReading(); }
             if (!timer.Enabled) timer.Start();
-            Tick();
+            // Redesenha na hora com o último snapshot para qualquer ajuste na aba HUD aparecer imediatamente
+            if (snap != null)
+            {
+                BuildLines(cfg, snap, fpsSt, fps, fpsError, DateTime.Now - hudStart, lines);
+                ResizeAndPlace(true);
+                RenderLayered();
+            }
+            if (busy) pendingTick = true; else Tick();
         }
 
         // ocultar pausa a amostragem e a coleta de FPS (a HUD escondida não consome recursos)
@@ -193,8 +200,9 @@ namespace WinFolderCleanerApp
                         if (IsDisposed) return;
                         snap = s; fpsSt = f; fps = r;
                         BuildLines(cfg, snap, fpsSt, fps, fpsError, DateTime.Now - hudStart, lines);
-                        ResizeAndPlace();
+                        ResizeAndPlace(false);
                         RenderLayered();
+                        if (pendingTick) { pendingTick = false; Tick(); }
                         // mantém a HUD acima de janelas que se promovem a topmost sem forçar recomposição todo tick
                         if ((DateTime.Now - lastTopmost).TotalSeconds >= 3)
                         {
@@ -211,11 +219,11 @@ namespace WinFolderCleanerApp
             });
         }
 
-        static Color TempColor(double? t, Color def)
+        static Color TempColor(double? t, Color def, int warnC, int critC)
         {
             if (!t.HasValue) return def;
-            if (t.Value >= 85) return Theme.Red;
-            if (t.Value >= 72) return Theme.Amber;
+            if (t.Value >= critC) return Theme.Red;
+            if (t.Value >= warnC) return Theme.Amber;
             return Theme.Green;
         }
 
@@ -242,6 +250,8 @@ namespace WinFolderCleanerApp
             outLines.Clear();
             if (cfg == null) return;
             Color acc = cfg.AccentColor();
+            Color hudText = Color.FromArgb(240, 244, 250);
+            Color hudMuted = Color.FromArgb(165, 178, 198);
             bool ok = fps != null && fps.Valid;
             var blocks = new Dictionary<string, List<HudLine>>(StringComparer.OrdinalIgnoreCase);
             Action<string, HudLine> add = delegate(string key, HudLine ln)
@@ -256,12 +266,12 @@ namespace WinFolderCleanerApp
                 if (ok)
                     add("FPS", new HudLine { Key = "FPS", Value = fps.Fps.ToString("0") + (cfg.ShowTarget && fps.Process != "" ? " · " + fps.Process : ""), Color = FpsColor(fps.Fps) });
                 else
-                    add("FPS", new HudLine { Key = "FPS", Value = FpsUnavailableText(fpsError), Color = Theme.Muted });
+                    add("FPS", new HudLine { Key = "FPS", Value = FpsUnavailableText(fpsError), Color = hudMuted });
             }
             if (cfg.ShowFpsLow)
-                add("FPS", new HudLine { Key = "1% LOW", Value = ok && fps.Low1PctFps > 0 ? fps.Low1PctFps.ToString("0") : "N/D", Color = ok && fps.Low1PctFps > 0 ? FpsColor(fps.Low1PctFps) : Theme.Muted });
+                add("FPS", new HudLine { Key = "1% LOW", Value = ok && fps.Low1PctFps > 0 ? fps.Low1PctFps.ToString("0") : "N/D", Color = ok && fps.Low1PctFps > 0 ? FpsColor(fps.Low1PctFps) : hudMuted });
             if (cfg.ShowFrameTime)
-                add("FPS", new HudLine { Key = "FRAME", Value = ok && fps.AvgFrameMs > 0 ? fps.AvgFrameMs.ToString("0.0") + " ms (máx " + fps.MaxFrameMs.ToString("0") + ")" : "N/D", Color = ok ? Theme.Text : Theme.Muted });
+                add("FPS", new HudLine { Key = "FRAME", Value = ok && fps.AvgFrameMs > 0 ? fps.AvgFrameMs.ToString("0.0") + " ms (máx " + fps.MaxFrameMs.ToString("0") + ")" : "N/D", Color = ok ? hudText : hudMuted });
             if (cfg.ShowFrameGraph && !cfg.Horizontal)
                 add("FPS", new HudLine { Key = "", Value = "", Graph = ok ? fps.RecentFrameMs : new double[0] });
             if (cfg.ShowRefreshFps && fpsSt != null)
@@ -269,20 +279,25 @@ namespace WinFolderCleanerApp
 
             if (snap != null)
             {
-                if (cfg.ShowGpu || cfg.ShowGpuTemp || cfg.ShowGpuClock)
+                if (cfg.ShowGpu || cfg.ShowGpuTemp || cfg.ShowGpuClock || cfg.ShowGpuMemClock || cfg.ShowGpuPower || cfg.ShowGpuFan)
                 {
                     List<string> parts = new List<string>();
                     if (cfg.ShowGpu) parts.Add(snap.GpuUsagePct.HasValue ? snap.GpuUsagePct.Value.ToString("0") + "%" : "N/D");
                     if (cfg.ShowGpuClock && snap.GpuClockMhz > 0) parts.Add(snap.GpuClockMhz + " MHz");
+                    if (cfg.ShowGpuMemClock && snap.GpuMemClockMhz > 0) parts.Add("mem " + snap.GpuMemClockMhz + " MHz");
                     if (cfg.ShowGpuTemp && snap.GpuTempC.HasValue) parts.Add(snap.GpuTempC.Value.ToString("0") + "°C");
                     if (cfg.ShowGpuPower && snap.GpuPowerW.HasValue) parts.Add(snap.GpuPowerW.Value.ToString("0") + " W");
                     if (cfg.ShowGpuFan && snap.GpuFanPct.HasValue) parts.Add("fan " + snap.GpuFanPct.Value.ToString("0") + "%");
                     if (parts.Count > 0)
-                        add("GPU", new HudLine { Key = "GPU", Value = string.Join(" · ", parts.ToArray()), Color = TempColor(snap.GpuTempC, acc), Pct = snap.GpuUsagePct ?? -1 });
+                        add("GPU", new HudLine { Key = "GPU", Value = string.Join(" · ", parts.ToArray()), Color = TempColor(snap.GpuTempC, acc, cfg.TempWarnC, cfg.TempCritC), Pct = snap.GpuUsagePct ?? -1 });
                 }
 
                 if (cfg.ShowVram && snap.VramTotalBytes > 0)
-                    add("VRAM", new HudLine { Key = "VRAM", Value = Fmt.Size(snap.VramUsedBytes) + " / " + Fmt.Size(snap.VramTotalBytes), Color = Theme.Text, Pct = Math.Min(100.0, 100.0 * snap.VramUsedBytes / Math.Max(1L, snap.VramTotalBytes)) });
+                {
+                    double vpct = Math.Min(100.0, 100.0 * snap.VramUsedBytes / Math.Max(1L, snap.VramTotalBytes));
+                    string vtxt = Fmt.Size(snap.VramUsedBytes) + " / " + Fmt.Size(snap.VramTotalBytes) + (cfg.ShowVramPct ? " (" + vpct.ToString("0") + "%)" : "");
+                    add("VRAM", new HudLine { Key = "VRAM", Value = vtxt, Color = vpct >= 88 ? Theme.Red : hudText, Pct = vpct });
+                }
 
                 if (cfg.ShowCpu || cfg.ShowCpuTemp || cfg.ShowCpuClock)
                 {
@@ -295,13 +310,13 @@ namespace WinFolderCleanerApp
                         else parts.Add("Temp N/D");
                     }
                     if (parts.Count > 0)
-                        add("CPU", new HudLine { Key = "CPU", Value = string.Join(" · ", parts.ToArray()), Color = TempColor(snap.CpuTempC, acc), Pct = snap.CpuUsagePct });
+                        add("CPU", new HudLine { Key = "CPU", Value = string.Join(" · ", parts.ToArray()), Color = TempColor(snap.CpuTempC, acc, cfg.TempWarnC, cfg.TempCritC), Pct = snap.CpuUsagePct });
                 }
 
                 if (!cfg.Horizontal && (cfg.ShowCoreBars || cfg.ShowCoreList))
                 {
                     bool has = snap.CoreUsage != null && snap.CoreUsage.Length > 0;
-                    if (cfg.ShowCoreBars) add("CPU", has ? new HudLine { Key = "", Value = "", Bars = snap.CoreUsage } : new HudLine { Key = "THREADS", Value = "N/D", Color = Theme.Muted });
+                    if (cfg.ShowCoreBars) add("CPU", has ? new HudLine { Key = "", Value = "", Bars = snap.CoreUsage } : new HudLine { Key = "THREADS", Value = "N/D", Color = hudMuted });
                     if (cfg.ShowCoreList && has)
                         for (int i = 0; i < snap.CoreUsage.Length && i < 32; i++)
                         {
@@ -313,34 +328,34 @@ namespace WinFolderCleanerApp
                 {
                     List<string> ct = new List<string>();
                     if (snap.CoreTempC != null) foreach (double? t in snap.CoreTempC) if (t.HasValue) ct.Add(t.Value.ToString("0"));
-                    if (ct.Count > 0) add("CPU", new HudLine { Key = "NÚCLEOS", Value = string.Join(" ", ct.ToArray()) + " °C", Color = Theme.Text });
-                    else add("CPU", new HudLine { Key = "NÚCLEOS", Value = "N/D (LibreHW)", Color = Theme.Muted });
+                    if (ct.Count > 0) add("CPU", new HudLine { Key = "NÚCLEOS", Value = string.Join(" ", ct.ToArray()) + " °C", Color = hudText });
+                    else add("CPU", new HudLine { Key = "NÚCLEOS", Value = "N/D (LibreHW)", Color = hudMuted });
                 }
 
                 if (cfg.ShowRam)
-                    add("RAM", new HudLine { Key = "RAM", Value = Fmt.Size(snap.RamUsedBytes) + " (" + snap.RamUsagePct + "%)", Color = snap.RamUsagePct >= 88 ? Theme.Red : Theme.Text, Pct = snap.RamUsagePct });
+                    add("RAM", new HudLine { Key = "RAM", Value = Fmt.Size(snap.RamUsedBytes) + " (" + snap.RamUsagePct + "%)", Color = snap.RamUsagePct >= 88 ? Theme.Red : hudText, Pct = snap.RamUsagePct });
 
                 if (cfg.ShowDiskActivity && snap.DiskActivityPct.HasValue)
                     add("DISCO", new HudLine { Key = "DISCO", Value = snap.DiskActivityPct.Value.ToString("0") + "% ativo", Color = LoadColor(snap.DiskActivityPct.Value), Pct = snap.DiskActivityPct.Value });
                 if (cfg.ShowNet)
-                    add("REDE", new HudLine { Key = "REDE", Value = snap.NetDownBps >= 0 ? "↓ " + Fmt.Size((long)snap.NetDownBps) + "/s  ↑ " + Fmt.Size((long)snap.NetUpBps) + "/s" : "medindo...", Color = Theme.Text });
+                    add("REDE", new HudLine { Key = "REDE", Value = snap.NetDownBps >= 0 ? "↓ " + Fmt.Size((long)snap.NetDownBps) + "/s  ↑ " + Fmt.Size((long)snap.NetUpBps) + "/s" : "medindo...", Color = hudText });
 
                 if (cfg.ShowDiskTemp)
                 {
                     foreach (DiskTempInfo d in snap.Disks)
                         if (d.TempC.HasValue)
                         {
-                            add("SSD", new HudLine { Key = "SSD", Value = d.TempC.Value.ToString("0") + "°C", Color = TempColor(d.TempC, Theme.Green) });
+                            add("SSD", new HudLine { Key = "SSD", Value = d.TempC.Value.ToString("0") + "°C", Color = TempColor(d.TempC, Theme.Green, 52, 60) });
                             break;
                         }
                 }
             }
 
             if (cfg.ShowUptime)
-                add("TEMPO", new HudLine { Key = "TEMPO", Value = string.Format("{0:00}:{1:00}:{2:00}", (int)uptime.TotalHours, uptime.Minutes, uptime.Seconds), Color = Theme.Muted });
+                add("TEMPO", new HudLine { Key = "TEMPO", Value = string.Format("{0:00}:{1:00}:{2:00}", (int)uptime.TotalHours, uptime.Minutes, uptime.Seconds), Color = hudMuted });
 
             if (cfg.ShowClock)
-                add("HORA", new HudLine { Key = "HORA", Value = DateTime.Now.ToString("HH:mm:ss"), Color = Theme.Muted });
+                add("HORA", new HudLine { Key = "HORA", Value = DateTime.Now.ToString("HH:mm:ss"), Color = hudMuted });
 
             string[] order = (string.IsNullOrEmpty(cfg.MetricOrder) ? "FPS,GPU,VRAM,CPU,RAM,DISCO,REDE,SSD,TEMPO,HORA" : cfg.MetricOrder)
                 .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
@@ -365,7 +380,7 @@ namespace WinFolderCleanerApp
                 foreach (HudLine ln in outLines)
                 {
                     int c = ln.Color.ToArgb();
-                    if (c == g1 || c == a1 || c == r1) ln.Color = Theme.Text;
+                    if (c == g1 || c == a1 || c == r1) ln.Color = hudText;
                 }
             }
         }
@@ -377,26 +392,30 @@ namespace WinFolderCleanerApp
             return Screen.PrimaryScreen;
         }
 
-        void ResizeAndPlace()
+        void ResizeAndPlace(bool forceExact = false)
         {
             if (cfg == null) return;
             Size sz = MeasureHudSize(this, cfg, lines);
-            if (Size != sz) Size = sz;
+            int targetW = sz.Width;
+            // evita tremor horizontal de largura a cada leitura (só encolhe se diminuir mais de 18 px)
+            if (!forceExact && Width > 0 && targetW < Width && Width - targetW < Theme.Px(18)) targetW = Width;
+            Size finalSz = new Size(targetW, sz.Height);
+            if (Size != finalSz) Size = finalSz;
             if (dragging) return;
 
             Rectangle area = TargetScreen().WorkingArea;
             if (cfg.Corner == "Custom")
             {
-                int cx = Math.Max(area.Left, Math.Min(area.Right - sz.Width, cfg.PosX));
-                int cy = Math.Max(area.Top, Math.Min(area.Bottom - sz.Height, cfg.PosY));
+                int cx = Math.Max(area.Left, Math.Min(area.Right - finalSz.Width, cfg.PosX));
+                int cy = Math.Max(area.Top, Math.Min(area.Bottom - finalSz.Height, cfg.PosY));
                 Point pt = new Point(cx, cy);
                 if (Location != pt) Location = pt;
                 return;
             }
 
             int m = Theme.Px(14);
-            int x = (cfg.Corner == "TopRight" || cfg.Corner == "BottomRight") ? area.Right - sz.Width - m : area.Left + m;
-            int y = (cfg.Corner == "BottomLeft" || cfg.Corner == "BottomRight") ? area.Bottom - sz.Height - m : area.Top + m;
+            int x = (cfg.Corner == "TopRight" || cfg.Corner == "BottomRight") ? area.Right - finalSz.Width - m : area.Left + m;
+            int y = (cfg.Corner == "BottomLeft" || cfg.Corner == "BottomRight") ? area.Bottom - finalSz.Height - m : area.Top + m;
             Point dst = new Point(x, y);
             if (Location != dst) Location = dst;
         }
@@ -439,6 +458,14 @@ namespace WinFolderCleanerApp
             }
         }
 
+        static Bitmap measureBmp;
+        static Graphics measureG;
+        static Graphics MeasureG()
+        {
+            if (measureG == null) { measureBmp = new Bitmap(1, 1); measureG = Graphics.FromImage(measureBmp); }
+            return measureG;
+        }
+
         public static Size MeasureHudSize(Control c, OverlayConfig cfg, List<HudLine> lines)
         {
             float fs = cfg.Fs();
@@ -452,15 +479,13 @@ namespace WinFolderCleanerApp
                 int totW = pad * 2;
                 try
                 {
-                    using (Graphics g = c.CreateGraphics())
+                    Graphics g = MeasureG();
+                    Font fVal = cfg.FontFamily == "Segoe UI" ? Theme.F(fs, FontStyle.Regular) : Theme.Mono(fs);
+                    foreach (HudLine it in lines)
                     {
-                        Font fVal = cfg.FontFamily == "Segoe UI" ? Theme.F(fs, FontStyle.Regular) : Theme.Mono(fs);
-                        foreach (HudLine it in lines)
-                        {
-                            if (it.Graph != null || it.Bars != null) continue;
-                            string s = it.Key + " " + it.Value + "   ";
-                            totW += (int)Math.Ceiling(g.MeasureString(s, fVal).Width);
-                        }
+                        if (it.Graph != null || it.Bars != null) continue;
+                        string s = it.Key + " " + it.Value + "   ";
+                        totW += (int)Math.Ceiling(g.MeasureString(s, fVal).Width);
                     }
                 }
                 catch { totW = Theme.Px(420); }
@@ -471,20 +496,18 @@ namespace WinFolderCleanerApp
                 int w = Theme.Px((int)(250 + (fs - 9) * 20)) + (cfg.ShowDots ? 0 : -Theme.Px(6));
                 try
                 {
-                    using (Graphics g = c.CreateGraphics())
+                    Graphics g = MeasureG();
+                    Font fKey = Theme.F(Math.Max(7.5f, fs - 1f), FontStyle.Bold);
+                    Font fVal = cfg.FontFamily == "Segoe UI" ? Theme.F(fs, FontStyle.Bold) : Theme.Mono(fs);
+                    int maxW = 0;
+                    foreach (HudLine it in lines)
                     {
-                        Font fKey = Theme.F(Math.Max(7.5f, fs - 1f), FontStyle.Bold);
-                        Font fVal = cfg.FontFamily == "Segoe UI" ? Theme.F(fs, FontStyle.Bold) : Theme.Mono(fs);
-                        int maxW = 0;
-                        foreach (HudLine it in lines)
-                        {
-                            if (it.Graph != null || it.Bars != null) continue;
-                            int kw = (int)Math.Ceiling(g.MeasureString(it.Key, fKey).Width);
-                            int vw = (int)Math.Ceiling(g.MeasureString(it.Value, fVal).Width);
-                            maxW = Math.Max(maxW, kw + vw + Theme.Px(34));
-                        }
-                        w = Math.Max(w, maxW + pad * 2);
+                        if (it.Graph != null || it.Bars != null) continue;
+                        int kw = (int)Math.Ceiling(g.MeasureString(it.Key, fKey).Width);
+                        int vw = (int)Math.Ceiling(g.MeasureString(it.Value, fVal).Width);
+                        maxW = Math.Max(maxW, kw + vw + Theme.Px(34));
                     }
+                    w = Math.Max(w, maxW + pad * 2);
                 }
                 catch { }
                 int headH = cfg.ShowHeader ? Theme.Px(20) : 0;
@@ -584,8 +607,21 @@ namespace WinFolderCleanerApp
                 int rowH = (int)(fs * 1.9f) + sp;
                 Action<string, Font, Color, Rectangle, StringAlignment> txt = delegate(string s, Font f, Color c, Rectangle r, StringAlignment h)
                 {
-                    // sem fundo: sombra escura deslocada garante leitura sobre qualquer cena do jogo
-                    if (noBg) Theme.Draw(g, s, f, Color.FromArgb(210, 0, 0, 0), new Rectangle(r.X + 1, r.Y + 1, r.Width, r.Height), h, StringAlignment.Center);
+                    if (cfg.TextShadow == 2 || (noBg && cfg.TextShadow >= 1))
+                    {
+                        Color sh = Color.FromArgb(220, 0, 0, 0);
+                        if (cfg.TextShadow == 2)
+                        {
+                            Theme.Draw(g, s, f, sh, new Rectangle(r.X - 1, r.Y, r.Width, r.Height), h, StringAlignment.Center);
+                            Theme.Draw(g, s, f, sh, new Rectangle(r.X + 1, r.Y, r.Width, r.Height), h, StringAlignment.Center);
+                            Theme.Draw(g, s, f, sh, new Rectangle(r.X, r.Y - 1, r.Width, r.Height), h, StringAlignment.Center);
+                            Theme.Draw(g, s, f, sh, new Rectangle(r.X, r.Y + 1, r.Width, r.Height), h, StringAlignment.Center);
+                        }
+                        else
+                        {
+                            Theme.Draw(g, s, f, sh, new Rectangle(r.X + 1, r.Y + 1, r.Width, r.Height), h, StringAlignment.Center);
+                        }
+                    }
                     Theme.Draw(g, s, f, c, r, h, StringAlignment.Center);
                 };
 
@@ -613,7 +649,7 @@ namespace WinFolderCleanerApp
                 {
                     int headH = cfg.ShowHeader ? Theme.Px(20) : 0;
                     int barLeft = bounds.X + Theme.Px(2);
-                    if (!noBg) Theme.FillRound(g, new Rectangle(barLeft, bounds.Y + Theme.Px(8), Theme.Px(3), bounds.Height - Theme.Px(16)), 2, acc, null);
+                    if (!noBg && cfg.ShowAccentBar) Theme.FillRound(g, new Rectangle(barLeft, bounds.Y + Theme.Px(8), Theme.Px(3), bounds.Height - Theme.Px(16)), 2, acc, null);
 
                     int y = bounds.Y + pad;
                     int x0 = bounds.X + pad + Theme.Px(4);
