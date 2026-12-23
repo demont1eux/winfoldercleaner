@@ -306,6 +306,8 @@ namespace WinFolderCleanerApp
             }
             if (SelectionChanged != null) SelectionChanged(this, EventArgs.Empty);
         }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
         protected override bool IsInputKey(Keys k) { return k == Keys.Up || k == Keys.Down || k == Keys.PageUp || k == Keys.PageDown || k == Keys.Home || k == Keys.End || base.IsInputKey(k); }
         protected override void OnKeyDown(KeyEventArgs e)
         {
@@ -469,7 +471,16 @@ namespace WinFolderCleanerApp
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                 g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
-                Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.RadiusCard, Theme.Panel, Theme.Border);
+                Rectangle card = new Rectangle(0, 0, Width - 1, Height - 1);
+                Theme.FillRound(g, card, Theme.RadiusCard, Theme.Panel, Theme.Border);
+
+                using (GraphicsPath cardClip = Theme.Round(new Rectangle(1, 1, Math.Max(2, Width - 2), Math.Max(2, Height - 2)), Theme.RadiusCard - 1))
+                {
+                    GraphicsState hs = g.Save();
+                    g.SetClip(cardClip, CombineMode.Intersect);
+                    using (SolidBrush hb = new SolidBrush(Theme.SurfaceHeader)) g.FillRectangle(hb, 1, 1, Width - 2, HeadH - 2);
+                    g.Restore(hs);
+                }
 
                 using (Pen pen = new Pen(Theme.Border)) g.DrawLine(pen, 1, HeadH - 1, Width - 2, HeadH - 1);
                 int hx = c.TextX;
@@ -483,12 +494,16 @@ namespace WinFolderCleanerApp
             if (Items.Count == 0)
             {
                 g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-                int midY = HeadH + Math.Max(40, (Height - HeadH) / 2 - Theme.Px(26));
-                int isz = Theme.Px(26);
-                Ico.Draw(g, Ico.Search, new Rectangle((c.W - isz) / 2, midY - isz - Theme.Px(10), isz, isz), Theme.Alpha(Theme.Muted, 150));
+                int ew = Math.Max(60, Width - Theme.Px(2));
+                int midY = HeadH + Math.Max(48, (Height - HeadH) / 2 - Theme.Px(16));
+                int bsz = Theme.Px(46), isz = Theme.Px(20);
+                Rectangle badge = new Rectangle((ew - bsz) / 2, midY - bsz - Theme.Px(14), bsz, bsz);
+                using (SolidBrush sbBg = new SolidBrush(Theme.SurfaceSubtle)) g.FillEllipse(sbBg, badge);
+                using (Pen bp = new Pen(Theme.Border)) g.DrawEllipse(bp, badge);
+                Ico.Draw(g, Ico.Search, new Rectangle(badge.X + (bsz - isz) / 2, badge.Y + (bsz - isz) / 2, isz, isz), Theme.Alpha(Theme.Muted, 190));
                 string[] parts = (EmptyText ?? "Nada aqui.").Split(new[] { '\n' }, 2);
-                Theme.Draw(g, parts[0], Theme.FSU(10.6f), Theme.Text, new Rectangle(Theme.Px(24), midY, Math.Max(60, c.W - Theme.Px(48)), Theme.Px(24)), StringAlignment.Center, StringAlignment.Center);
-                if (parts.Length > 1) Theme.Draw(g, parts[1], Theme.F(9.2f, FontStyle.Regular), Theme.Muted, new Rectangle(Theme.Px(32), midY + Theme.Px(26), Math.Max(60, c.W - Theme.Px(64)), Theme.Px(40)), StringAlignment.Center, StringAlignment.Near);
+                Theme.Draw(g, parts[0], Theme.FSU(10.6f), Theme.Text, new Rectangle(Theme.Px(24), midY, Math.Max(60, ew - Theme.Px(48)), Theme.Px(24)), StringAlignment.Center, StringAlignment.Center);
+                if (parts.Length > 1) Theme.Draw(g, parts[1], Theme.F(9.2f, FontStyle.Regular), Theme.Muted, new Rectangle(Theme.Px(36), midY + Theme.Px(28), Math.Max(60, ew - Theme.Px(72)), Theme.Px(46)), StringAlignment.Center, StringAlignment.Near);
                 return;
             }
 
@@ -537,7 +552,16 @@ namespace WinFolderCleanerApp
                 g.DrawImage(real, rc);
                 return;
             }
-            if (r.Icon == 3) return;
+            if (r.Icon == 3)
+            {
+                Color bc = Theme.BadgeColor(r.Title);
+                Theme.FillRound(g, rc, Theme.RadiusSmall, Theme.Blend(bc, Theme.IsLight ? 28 : 34, Theme.Panel), Theme.Alpha(bc, 90));
+                string letter = "";
+                foreach (char ch in (r.Title ?? "").Trim()) if (char.IsLetterOrDigit(ch)) { letter = char.ToUpperInvariant(ch).ToString(); break; }
+                if (letter != "") Theme.Draw(g, letter, Theme.FSU(9.4f), Theme.IsLight ? bc : Theme.Blend(Color.White, 90, bc), rc, StringAlignment.Center, StringAlignment.Center);
+                else Ico.Draw(g, Ico.Monitor, new Rectangle(rc.X + Theme.Px(4), rc.Y + Theme.Px(4), Math.Max(4, rc.Width - Theme.Px(8)), Math.Max(4, rc.Height - Theme.Px(8))), bc);
+                return;
+            }
             Rectangle ir = new Rectangle(rc.X, rc.Y + Theme.Px(2), Theme.Px(20), Theme.Px(15));
             if (r.Icon != 1)
             {

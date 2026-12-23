@@ -30,9 +30,9 @@ namespace WinFolderCleanerApp
             Theme.FillRound(g, card, Theme.RadiusCard, Theme.Panel, Theme.Border);
 
             int pad = Theme.Px(14);
-            int sz = Math.Min(Width - pad * 2, Height - Theme.Px(54));
+            int sz = Math.Min(Width - pad * 2, Height - Theme.Px(48));
             if (sz < 40) return;
-            Rectangle arc = new Rectangle((Width - sz) / 2, pad, sz, sz);
+            Rectangle arc = new Rectangle((Width - sz) / 2, Theme.Px(10), sz, sz);
 
             Color col = Score >= 85 ? Theme.Green : (Score >= 65 ? Theme.Amber : Theme.Red);
             float thick = Math.Max(6f, sz * 0.11f);
@@ -46,9 +46,11 @@ namespace WinFolderCleanerApp
                 if (sweep > 0.5f) g.DrawArc(fgPen, arcf, 135f, sweep);
             }
 
-            Theme.Draw(g, Score.ToString(), Theme.Display(21f), col, arc, StringAlignment.Center, StringAlignment.Center);
-            Theme.Draw(g, GradeText, Theme.FSU(9.6f), Theme.Text, new Rectangle(pad, arc.Bottom - Theme.Px(6), Width - pad * 2, Theme.Px(20)), StringAlignment.Center, StringAlignment.Center);
-            Theme.Draw(g, LabelText, Theme.F(8.5f, FontStyle.Regular), Theme.Muted, new Rectangle(pad, arc.Bottom + Theme.Px(14), Width - pad * 2, Theme.Px(18)), StringAlignment.Center, StringAlignment.Center);
+            Rectangle numRect = new Rectangle(arc.X, arc.Y + Theme.Px(2), arc.Width, (int)(arc.Height * 0.84f));
+            Theme.Draw(g, Score.ToString(), Theme.Display(21f), col, numRect, StringAlignment.Center, StringAlignment.Center);
+            int gradeY = Math.Min(Height - Theme.Px(38), arc.Bottom - Theme.Px(14));
+            Theme.Draw(g, GradeText, Theme.FSU(9.6f), Theme.Text, new Rectangle(pad, gradeY, Width - pad * 2, Theme.Px(18)), StringAlignment.Center, StringAlignment.Center);
+            Theme.Draw(g, LabelText, Theme.F(8.4f, FontStyle.Regular), Theme.Muted, new Rectangle(pad, Math.Min(Height - Theme.Px(20), gradeY + Theme.Px(18)), Width - pad * 2, Theme.Px(18)), StringAlignment.Center, StringAlignment.Center);
         }
     }
 
@@ -90,17 +92,22 @@ namespace WinFolderCleanerApp
             Theme.FillRound(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.RadiusCard, Theme.Panel, Theme.Border);
 
             int pad = Theme.Px(14);
-            Theme.Draw(g, Title, Theme.FSU(9.4f), Theme.Text, new Rectangle(pad, Theme.Px(8), Width * 60 / 100, Theme.Px(20)), StringAlignment.Near, StringAlignment.Center);
-            Theme.Draw(g, RightText, Theme.FSU(9.4f), LineColor, new Rectangle(Width * 55 / 100, Theme.Px(8), Width * 45 / 100 - pad, Theme.Px(20)), StringAlignment.Far, StringAlignment.Center);
+            Theme.Draw(g, Title, Theme.FSU(9.4f), Theme.Text, new Rectangle(pad, Theme.Px(10), Width * 60 / 100, Theme.Px(20)), StringAlignment.Near, StringAlignment.Center);
+            Theme.Draw(g, RightText, Theme.FSU(9.4f), LineColor, new Rectangle(Width * 55 / 100, Theme.Px(10), Width * 45 / 100 - pad, Theme.Px(20)), StringAlignment.Far, StringAlignment.Center);
 
-            Rectangle plot = new Rectangle(pad, Theme.Px(32), Math.Max(20, Width - pad * 2), Math.Max(20, Height - Theme.Px(42)));
+            Rectangle plot = new Rectangle(pad, Theme.Px(36), Math.Max(20, Width - pad * 2), Math.Max(20, Height - Theme.Px(48)));
             using (Pen grid = new Pen(Theme.Blend(Theme.Text, 16, Theme.Panel), 1f))
             {
+                g.DrawLine(grid, plot.Left, plot.Top, plot.Right, plot.Top);
                 g.DrawLine(grid, plot.Left, plot.Top + plot.Height / 2, plot.Right, plot.Top + plot.Height / 2);
                 g.DrawLine(grid, plot.Left, plot.Bottom, plot.Right, plot.Bottom);
             }
 
-            if (values.Count < 2) return;
+            if (values.Count < 2)
+            {
+                Theme.Draw(g, "Aguardando amostras…", Theme.F(8.6f, FontStyle.Regular), Theme.Muted, plot, StringAlignment.Center, StringAlignment.Center);
+                return;
+            }
             double max = MaxValue > 0 ? MaxValue : 100.0;
             PointF[] pts = new PointF[values.Count];
             for (int i = 0; i < values.Count; i++)

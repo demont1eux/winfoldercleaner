@@ -12,7 +12,7 @@ namespace WinFolderCleanerApp
     // Base de todas as abas: cabeçalho estruturado, filtros, busca, lista, painel de detalhes e botões de ação
     public class ListPage : Control
     {
-        readonly Panel header = new Panel();
+        readonly BufferedPanel header = new BufferedPanel();
         public Label Title = new Label(), Sub = new Label();
         public FlowLayoutPanel Chips = new FlowLayoutPanel();
         public SearchBox Search = new SearchBox("Buscar...");
@@ -28,6 +28,11 @@ namespace WinFolderCleanerApp
         {
             BackColor = Theme.Bg; DoubleBuffered = true;
             header.BackColor = Theme.Bg;
+            header.Paint += delegate(object s, PaintEventArgs pe)
+            {
+                using (Pen p = new Pen(Theme.Divider))
+                    pe.Graphics.DrawLine(p, Theme.Px(22), header.Height - 1, Math.Max(Theme.Px(22), header.Width - Theme.Px(22)), header.Height - 1);
+            };
             Title.UseMnemonic = false; Sub.UseMnemonic = false;
             Title.Text = title; Title.Font = Theme.FSU(18.5f); Title.ForeColor = Theme.Text; Title.BackColor = Theme.Bg; Title.AutoSize = false;
             Sub.Text = sub; Sub.Font = Theme.F(9.2f, FontStyle.Regular); Sub.ForeColor = Theme.Muted; Sub.BackColor = Theme.Bg; Sub.AutoSize = false; Sub.Tag = "muted";
@@ -78,8 +83,8 @@ namespace WinFolderCleanerApp
             SuspendLayout();
             try
             {
-                if (Extra != null && Extra.Parent != this) Controls.Add(Extra);
-                if (BottomCtl != null && BottomCtl.Parent != this) Controls.Add(BottomCtl);
+                if (Extra != null && Extra.Parent != this) { Theme.ApplyRecursive(Extra); Controls.Add(Extra); }
+                if (BottomCtl != null && BottomCtl.Parent != this) { Theme.ApplyRecursive(BottomCtl); Controls.Add(BottomCtl); }
 
                 int headH = Theme.Px(78);
                 header.SetBounds(0, 0, w, headH);
@@ -92,10 +97,10 @@ namespace WinFolderCleanerApp
                     x -= bw; b.SetBounds(x, (headH - Theme.Px(34)) / 2, bw, Theme.Px(34)); x -= Theme.Px(8);
                 }
                 Title.SetBounds(pad, Theme.Px(12), Math.Max(100, x - pad), Theme.Px(34));
-                Sub.SetBounds(pad, Theme.Px(48), Math.Max(100, x - pad), Theme.Px(20));
-                Busy.SetBounds(0, headH - Theme.Px(3), w, Theme.Px(3));
+                Sub.SetBounds(pad, Theme.Px(47), Math.Max(100, x - pad), Theme.Px(20));
+                Busy.SetBounds(pad, headH - Theme.Px(3), Math.Max(40, w - pad * 2), Theme.Px(3));
 
-                int top = headH + Theme.Px(10);
+                int top = headH + Theme.Px(12);
                 if (Extra != null && ExtraAboveChips)
                 {
                     Extra.SetBounds(pad, top, w - pad * 2, ExtraH);
@@ -107,20 +112,20 @@ namespace WinFolderCleanerApp
                     int sw = Math.Min(Theme.Px(248), Math.Max(Theme.Px(160), w / 4));
                     int chipsW = Math.Max(120, w - pad * 2 - (Search.Visible ? sw + Theme.Px(14) : 0));
                     if (Search.Visible) Search.SetBounds(w - pad - sw, top, sw, Theme.Px(34));
-                    int cx = 0, cyRow = 0, rowH = Theme.Px(34);
+                    int cx = 0, cyRow = 0, rowH = Theme.Px(36);
                     foreach (Control c in Chips.Controls)
                     {
                         int cw = c.Width + c.Margin.Left + c.Margin.Right;
                         if (cx > 0 && cx + cw > chipsW) { cx = 0; cyRow += rowH; }
                         cx += cw;
                     }
-                    int chipsH = Chips.Controls.Count > 0 ? cyRow + rowH : Theme.Px(34);
+                    int chipsH = Chips.Controls.Count > 0 ? cyRow + rowH : Theme.Px(36);
                     if (Chips.Visible)
                     {
                         Chips.SetBounds(pad, top, chipsW, chipsH);
                         Chips.PerformLayout();
                     }
-                    top += chipsH + Theme.Px(8);
+                    top += chipsH + Theme.Px(6);
                 }
 
                 if (Extra != null && !ExtraAboveChips)
@@ -156,6 +161,8 @@ namespace WinFolderCleanerApp
 
         public virtual void RefreshTheme()
         {
+            if (Extra != null && Extra.Parent != this) Theme.ApplyRecursive(Extra);
+            if (BottomCtl != null && BottomCtl.Parent != this) Theme.ApplyRecursive(BottomCtl);
             Detail.Show(List.Selected != null && List.Selected.DetailFn != null ? List.Selected.DetailFn() : null);
             DoLayout();
             Invalidate(true);

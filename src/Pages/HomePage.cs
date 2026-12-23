@@ -113,7 +113,7 @@ namespace WinFolderCleanerApp
             base.DoLayout();
             Chips.Visible = false; Detail.Visible = false; List.Visible = false; Search.Visible = false;
             if (view == null || Width < 100 || Height < 100) return;
-            int pad = Theme.Px(22), top = Theme.Px(84);
+            int pad = Theme.Px(22), top = Theme.Px(88);
             view.SetBounds(pad, top, Width - pad * 2, Math.Max(100, Height - top - Theme.Px(14)));
         }
 
@@ -347,9 +347,19 @@ namespace WinFolderCleanerApp
             if (includeDevice) { Invalidate(); return; }
             int w = Width, h = Height, gap = Theme.Px(12);
             if (w < 300 || h < 300) { Invalidate(); return; }
-            int h1 = Math.Max(Theme.Px(96), Math.Min(Theme.Px(112), h * 19 / 100));
-            int h2 = Math.Max(Theme.Px(82), Math.Min(Theme.Px(94), h * 16 / 100));
+            int h1 = Math.Max(Theme.Px(104), Math.Min(Theme.Px(126), h * 18 / 100));
+            int h2 = Math.Max(Theme.Px(92), Math.Min(Theme.Px(112), h * 16 / 100));
             Invalidate(new Rectangle(0, 0, w, h1 + gap + h2 + Theme.Px(180)));
+        }
+
+        static int MeasureBtnWidth(Graphics g, string text, int icon, int minW)
+        {
+            Font f = Theme.FSU(9.1f);
+            int isz = Theme.Px(15), gap = Theme.Px(7);
+            int tw = string.IsNullOrEmpty(text) ? 0 : (int)Math.Ceiling(g.MeasureString(text, f, 10000, StringFormat.GenericTypographic).Width);
+            int w = tw + (icon != 0 ? isz + (tw > 0 ? gap : 0) : 0) + Theme.Px(24);
+            if (string.IsNullOrEmpty(text) && icon != 0) w = Theme.Px(38);
+            return Math.Max(minW, w);
         }
 
         void Btn(Graphics g, Rectangle r, string text, int kind, int icon, int tab, Action act, string tip)
@@ -360,7 +370,8 @@ namespace WinFolderCleanerApp
             Color fill = kind == 1 ? (hov ? Theme.AccentHover : Theme.Accent)
                 : (kind == 4 ? (hov ? ControlPaint.Light(Theme.Green, 0.1f) : Theme.Green) : (hov ? Theme.Hover : Theme.Panel2));
             Color txt = kind == 1 ? Theme.OnAccent : (kind == 4 ? Theme.OnColor(Theme.Green) : Theme.Text);
-            Theme.FillRound(g, r, Theme.RadiusControl, fill, (kind == 1 || kind == 4) ? (Color?)null : Theme.Border);
+            Color? brd = (kind == 1 || kind == 4) ? (Color?)null : (hov ? Theme.Blend(Theme.Accent, 110, Theme.Border) : Theme.Border);
+            Theme.FillRound(g, r, Theme.RadiusControl, fill, brd);
             Font f = Theme.FSU(9.1f);
             int isz = Theme.Px(15), gap = Theme.Px(7);
             int tw = (int)Math.Ceiling(g.MeasureString(text, f, 10000, StringFormat.GenericTypographic).Width);
@@ -377,11 +388,11 @@ namespace WinFolderCleanerApp
             int w = Width - 1, h = Height - 1, gap = Theme.Px(12);
             if (w < 300 || h < 300) return;
 
-            int h1 = Math.Max(Theme.Px(96), Math.Min(Theme.Px(110), h * 18 / 100));
-            int h2 = Math.Max(Theme.Px(82), Math.Min(Theme.Px(92), h * 15 / 100));
+            int h1 = Math.Max(Theme.Px(104), Math.Min(Theme.Px(126), h * 18 / 100));
+            int h2 = Math.Max(Theme.Px(92), Math.Min(Theme.Px(112), h * 16 / 100));
             int rest = Math.Max(Theme.Px(260), h - h1 - h2 - gap * 3);
-            int h4 = Math.Max(Theme.Px(148), Math.Min(Theme.Px(172), rest * 46 / 100));
-            int h3 = Math.Max(Theme.Px(140), rest - h4);
+            int h3 = Math.Max(Theme.Px(156), Math.Min(Theme.Px(224), rest * 50 / 100));
+            int h4 = Math.Max(Theme.Px(148), rest - h3);
 
             PaintHero(g, new Rectangle(0, 0, w, h1));
 
@@ -416,46 +427,61 @@ namespace WinFolderCleanerApp
         void PaintHero(Graphics g, Rectangle r)
         {
             Card(g, r, "");
-            string title, hint; Color c = Theme.Green;
-            if (!Live) { title = "Analisando o PC…"; hint = "Lendo sensores e recursos disponíveis."; c = Theme.Muted; }
-            else if (UsageMath.LoadLevel(Ram) >= 2) { title = "Memória quase cheia"; hint = "Use \"Liberar RAM\" ao lado ou feche apps pesados em Processos."; c = Theme.Red; }
-            else if (UsageMath.LoadLevel(Cpu) >= 2) { title = "Processador em carga alta"; hint = "Veja em Processos o que está usando mais CPU."; c = Theme.Red; }
-            else if (Temp.HasValue && UsageMath.TempLevel(Temp.Value) >= 2) { title = "Temperatura elevada"; hint = "Confira refrigeração, ventoinhas e alertas em Saúde."; c = Theme.Red; }
-            else if (HealthScore >= 0 && HealthScore < 75) { title = "Há pontos de atenção"; hint = "Nota de saúde " + HealthScore + "/100 (" + HealthGrade + "). Clique em Saúde para ver."; c = Theme.Amber; }
-            else { title = "Seu PC está saudável"; hint = (HealthScore >= 0 ? "Nota " + HealthScore + "/100 · " : "") + "Sensores e recursos operando normalmente."; }
+            string title, hint, badge; Color c = Theme.Green;
+            if (!Live) { title = "Analisando o PC…"; hint = "Lendo sensores e recursos disponíveis."; badge = "Verificando"; c = Theme.Muted; }
+            else if (UsageMath.LoadLevel(Ram) >= 2) { title = "Memória quase cheia"; hint = "Use \"Liberar RAM\" ao lado ou feche apps pesados em Processos."; badge = "Crítico"; c = Theme.Red; }
+            else if (UsageMath.LoadLevel(Cpu) >= 2) { title = "Processador em carga alta"; hint = "Veja em Processos o que está usando mais CPU."; badge = "Crítico"; c = Theme.Red; }
+            else if (Temp.HasValue && UsageMath.TempLevel(Temp.Value) >= 2) { title = "Temperatura elevada"; hint = "Confira refrigeração, ventoinhas e alertas em Saúde."; badge = "Crítico"; c = Theme.Red; }
+            else if (HealthScore >= 0 && HealthScore < 75) { title = "Há pontos de atenção"; hint = "Nota de saúde " + HealthScore + "/100 (" + HealthGrade + "). Clique em Saúde para ver."; badge = "Atenção"; c = Theme.Amber; }
+            else { title = "Seu PC está saudável"; hint = (HealthScore >= 0 ? "Nota " + HealthScore + "/100 · " : "") + "Sensores e recursos operando normalmente."; badge = "Saudável"; }
 
-            int pad = Theme.Px(20), bw1 = Theme.Px(162), bw2 = Theme.Px(134), rw = Theme.Px(38), bh = Theme.Px(38);
+            int pad = Theme.Px(18), bh = Theme.Px(36);
+            string ramTxt = RamBoosting ? "Otimizando..." : "Liberar RAM";
+            string cleanBtnTxt = "Revisar e limpar";
+            int bw1 = MeasureBtnWidth(g, cleanBtnTxt, Ico.Sparkle, Theme.Px(148));
+            int bw2 = MeasureBtnWidth(g, ramTxt, Ico.Activity, Theme.Px(122));
+            int rw = Theme.Px(36);
             int rightCluster = bw1 + Theme.Px(8) + bw2 + Theme.Px(8) + rw + pad;
-            if (r.Width < Theme.Px(760)) { bw1 = Theme.Px(142); bw2 = Theme.Px(118); rightCluster = bw1 + Theme.Px(6) + bw2 + Theme.Px(6) + rw + pad; }
 
-            // badge lateral de nota ou barra de status
-            using (SolidBrush b = new SolidBrush(c)) g.FillRectangle(b, r.X + Theme.Px(1), r.Y + Theme.Px(18), Theme.Px(4), r.Height - Theme.Px(36));
-            int tx = r.X + pad;
+            Theme.FillRound(g, new Rectangle(r.X + Theme.Px(4), r.Y + Theme.Px(16), Theme.Px(3), r.Height - Theme.Px(32)), Theme.Px(2), c, null);
+            int tx = r.X + pad + Theme.Px(2);
             if (HealthScore >= 0)
             {
-                int rg = Math.Min(Theme.Px(54), r.Height - Theme.Px(26));
+                int rg = Math.Min(Theme.Px(56), r.Height - Theme.Px(26));
                 Rectangle gr = new Rectangle(tx, r.Y + (r.Height - rg) / 2, rg, rg);
                 using (Pen bgP = new Pen(Theme.Blend(Theme.Text, 24, Theme.Panel), Theme.Px(4))) g.DrawEllipse(bgP, gr);
                 using (Pen fgP = new Pen(c, Theme.Px(4)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                     g.DrawArc(fgP, gr, -90f, (float)(360.0 * HealthScore / 100.0));
-                Theme.Draw(g, HealthScore.ToString(), Theme.FSU(12f), Theme.Text, gr, StringAlignment.Center, StringAlignment.Center);
-                tx += rg + Theme.Px(14);
+                Theme.Draw(g, HealthScore.ToString(), Theme.FSU(12.5f), Theme.Text, gr, StringAlignment.Center, StringAlignment.Center);
+                tx += rg + Theme.Px(16);
             }
 
-            int textW = Math.Max(80, r.Right - rightCluster - tx - Theme.Px(10));
+            int textW = Math.Max(80, r.Right - rightCluster - tx - Theme.Px(12));
+            int titleY = r.Y + Theme.Px(12);
+            Font titleF = Theme.Display(17.0f);
+            int titleActualW = Math.Min(textW, (int)Math.Ceiling(g.MeasureString(title, titleF, 10000, StringFormat.GenericTypographic).Width) + Theme.Px(10));
+
             g.SetClip(new Rectangle(r.X + Theme.Px(2), r.Y + Theme.Px(2), Math.Max(20, r.Width - Theme.Px(4)), Math.Max(20, r.Height - Theme.Px(4))));
-            Line(g, title, Theme.Display(17.5f), Theme.Text, tx, r.Y + Theme.Px(14), textW, Theme.Px(30));
-            Line(g, hint, Theme.F(9.0f, FontStyle.Regular), Theme.Muted, tx, r.Y + Theme.Px(45), textW, Theme.Px(20));
+            Line(g, title, titleF, Theme.Text, tx, titleY, textW, Theme.Px(28));
+            Font bf = Theme.FSU(8.0f);
+            int badgeW = (int)Math.Ceiling(g.MeasureString(badge, bf, 10000, StringFormat.GenericTypographic).Width) + Theme.Px(18);
+            if (tx + titleActualW + Theme.Px(10) + badgeW <= tx + textW)
+            {
+                Rectangle br = new Rectangle(tx + titleActualW + Theme.Px(10), titleY + Theme.Px(4), badgeW, Theme.Px(20));
+                Theme.FillRound(g, br, br.Height / 2, Theme.Blend(c, Theme.IsLight ? 22 : 26, Theme.Panel), Theme.Alpha(c, 90));
+                Theme.Draw(g, badge, bf, Theme.IsLight ? c : Theme.Blend(Color.White, 80, c), br, StringAlignment.Center, StringAlignment.Center);
+            }
+            Line(g, hint, Theme.F(9.0f, FontStyle.Regular), Theme.Muted, tx, titleY + Theme.Px(31), textW, Theme.Px(20));
             string clean = CleanBytes < 0 ? "Calculando caches e lixeira…"
                 : (CleanBytes == 0 ? "Nenhum cache acumulado agora" : Fmt.Size(CleanBytes) + " prontos para liberar (lixeira, temporários e shaders)");
-            Line(g, clean, Theme.FSU(9.0f), CleanBytes > 0 ? Theme.Accent : Theme.Muted, tx, r.Y + Theme.Px(68), textW, Theme.Px(20));
+            Line(g, clean, Theme.FSU(9.0f), CleanBytes > 0 ? Theme.Accent : Theme.Muted, tx, titleY + Theme.Px(54), textW, Theme.Px(20));
             g.ResetClip();
 
             int by = r.Y + (r.Height - bh) / 2;
             int bx1 = r.Right - pad - rw - Theme.Px(8) - bw2 - Theme.Px(8) - bw1;
             int bx2 = bx1 + bw1 + Theme.Px(8);
-            Btn(g, new Rectangle(bx1, by, bw1, bh), "Revisar e limpar", 1, Ico.Sparkle, 2, null, "Abre a aba Limpeza para escolher o que apagar");
-            Btn(g, new Rectangle(bx2, by, bw2, bh), RamBoosting ? "Otimizando..." : "Liberar RAM", 4, Ico.Activity, 0, delegate { if (BoostRam != null) BoostRam(); }, "Reduz memória ociosa de apps em 2º plano sem fechá-los");
+            Btn(g, new Rectangle(bx1, by, bw1, bh), cleanBtnTxt, 1, Ico.Sparkle, 2, null, "Abre a aba Limpeza para escolher o que apagar");
+            Btn(g, new Rectangle(bx2, by, bw2, bh), ramTxt, 4, Ico.Activity, 0, delegate { if (BoostRam != null) BoostRam(); }, "Reduz memória ociosa de apps em 2º plano sem fechá-los");
             Btn(g, new Rectangle(r.Right - pad - rw, by, rw, bh), "", 0, Ico.Refresh, 0, delegate { if (RefreshClean != null) RefreshClean(); }, "Recalcular limpeza recomendada");
         }
 
@@ -465,23 +491,30 @@ namespace WinFolderCleanerApp
             bool hov = hover == hits.Count - 1;
             Theme.FillRound(g, r, Theme.RadiusCard, hov ? Theme.Blend(Theme.Hover, 120, Theme.Panel) : Theme.Panel, hov ? Theme.Accent : Theme.Border);
             int pad = Theme.Px(14), iw = r.Width - pad * 2;
-            Line(g, label, Theme.F(9.0f, FontStyle.Regular), Theme.Muted, r.X + pad, r.Y + Theme.Px(9), iw - Theme.Px(14), Theme.Px(18));
-            Theme.Draw(g, "›", Theme.F(10f, FontStyle.Regular), hov ? Theme.Accent : Theme.Muted, new Rectangle(r.Right - pad - Theme.Px(14), r.Y + Theme.Px(8), Theme.Px(14), Theme.Px(18)), StringAlignment.Far, StringAlignment.Center);
-            Line(g, v.HasValue ? v.Value.ToString("0") + unit : "N/D", Theme.Display(v.HasValue ? 18f : 13f), v.HasValue ? Theme.Text : Theme.Muted, r.X + pad, r.Y + Theme.Px(27), iw, Theme.Px(28));
-            Line(g, sub, Theme.F(8.2f, FontStyle.Regular), Theme.Muted, r.X + pad, r.Bottom - Theme.Px(32), iw, Theme.Px(16));
-            Rectangle tr = new Rectangle(r.X + pad, r.Bottom - Theme.Px(13), iw, Theme.Px(5));
+            Color lc = v.HasValue ? Theme.Level(level) : Theme.Muted;
+            int dot = Theme.Px(6);
+            using (SolidBrush db = new SolidBrush(lc)) g.FillEllipse(db, r.X + pad, r.Y + Theme.Px(15), dot, dot);
+            Line(g, label, Theme.F(8.9f, FontStyle.Regular), Theme.Muted, r.X + pad + dot + Theme.Px(7), r.Y + Theme.Px(9), iw - dot - Theme.Px(22), Theme.Px(18));
+            Theme.Draw(g, "›", Theme.F(10.5f, FontStyle.Regular), hov ? Theme.Accent : Theme.Muted, new Rectangle(r.Right - pad - Theme.Px(14), r.Y + Theme.Px(8), Theme.Px(14), Theme.Px(18)), StringAlignment.Far, StringAlignment.Center);
+            Line(g, v.HasValue ? v.Value.ToString("0") + unit : "N/D", Theme.Display(v.HasValue ? 17.5f : 13f), v.HasValue ? Theme.Text : Theme.Muted, r.X + pad, r.Y + Theme.Px(28), iw, Theme.Px(26));
+            Line(g, sub, Theme.F(8.1f, FontStyle.Regular), Theme.Muted, r.X + pad, r.Bottom - Theme.Px(32), iw, Theme.Px(16));
+            Rectangle tr = new Rectangle(r.X + pad, r.Bottom - Theme.Px(12), iw, Theme.Px(4));
             Theme.FillRound(g, tr, tr.Height / 2, Theme.Blend(Theme.Text, 16, Theme.Panel), null);
-            if (v.HasValue) Theme.FillRound(g, new Rectangle(tr.X, tr.Y, Math.Max(tr.Height, (int)(tr.Width * Math.Min(100, Math.Max(0, v.Value)) / 100)), tr.Height), tr.Height / 2, Theme.Level(level), null);
+            if (v.HasValue) Theme.FillRound(g, new Rectangle(tr.X, tr.Y, Math.Max(tr.Height, (int)(tr.Width * Math.Min(100, Math.Max(0, v.Value)) / 100)), tr.Height), tr.Height / 2, lc, null);
         }
 
         void PaintQuickActions(Graphics g, Rectangle r)
         {
             Card(g, r, "Ações úteis e atalhos");
-            int pad = Theme.Px(14), top = r.Y + Theme.Px(38), gap = Theme.Px(8);
-            bool narrow = r.Width < Theme.Px(440);
+            int pad = Theme.Px(14), top = r.Y + Theme.Px(38);
+            bool narrow = r.Width < Theme.Px(420);
             int cols = narrow ? 2 : 3, rows = narrow ? 3 : 2;
+            int gap = narrow ? Theme.Px(6) : Theme.Px(10);
+            int availH = Math.Max(40, r.Bottom - Theme.Px(14) - top);
             int cw = Math.Max(60, (r.Width - pad * 2 - gap * (cols - 1)) / cols);
-            int ch = Math.Max(34, (r.Bottom - Theme.Px(10) - top - gap * (rows - 1)) / rows);
+            int ch = Math.Min(Theme.Px(78), Math.Max(Theme.Px(28), (availH - gap * (rows - 1)) / rows));
+            int gridH = rows * ch + (rows - 1) * gap;
+            int yStart = top + Math.Max(0, (availH - gridH) / 2);
 
             string cleanSub = CleanBytes > 0 ? Fmt.Size(CleanBytes) + " recuperáveis" : (CleanBytes == 0 ? "Tudo limpo" : "Calculando…");
             string hudSub = HudOn ? "Ligada agora na tela" : "Desligada · abrir editor";
@@ -499,31 +532,34 @@ namespace WinFolderCleanerApp
             for (int i = 0; i < tiles.Length; i++)
             {
                 int col = i % cols, row = i / cols;
-                int x = r.X + pad + col * (cw + gap), y = top + row * (ch + gap);
+                int x = r.X + pad + col * (cw + gap), y = yStart + row * (ch + gap);
+                if (y + ch > r.Bottom - Theme.Px(4)) break;
                 int w0 = col == cols - 1 ? Math.Max(40, r.Right - pad - x) : cw;
                 Rectangle tr = new Rectangle(x, y, w0, ch);
                 int targetTab = tiles[i].Tab;
                 hits.Add(new Hit { R = tr, Tip = tiles[i].Tip, Act = delegate { if (Go != null) Go(targetTab); } });
                 bool hov = hover == hits.Count - 1;
                 Color activeCol = tiles[i].Hot ? tiles[i].C : Theme.Accent;
-                Theme.FillRound(g, tr, Theme.RadiusControl, hov ? Theme.Hover : Theme.Panel2, hov ? activeCol : Theme.Blend(Theme.Border, 180, Theme.Panel));
+                Theme.FillRound(g, tr, Theme.RadiusControl, hov ? Theme.Hover : Theme.Panel2, hov ? activeCol : Theme.Blend(Theme.Border, 190, Theme.Panel));
 
-                int ib = Math.Min(Theme.Px(28), ch - Theme.Px(8)), ix = tr.X + Theme.Px(8), iy = tr.Y + (tr.Height - ib) / 2;
+                int ib = Math.Min(Theme.Px(34), Math.Max(Theme.Px(22), ch - Theme.Px(14))), ix = tr.X + Theme.Px(10), iy = tr.Y + (tr.Height - ib) / 2;
                 Rectangle iconBox = new Rectangle(ix, iy, ib, ib);
                 Color iconTint = tiles[i].Hot ? activeCol : (hov ? Theme.Accent : Theme.Muted);
-                Theme.FillRound(g, iconBox, Theme.RadiusSmall, Theme.Blend(tiles[i].Hot || hov ? activeCol : Theme.Text, Theme.IsLight ? 14 : 16, Theme.Panel2), null);
-                int isz = Math.Max(Theme.Px(12), ib - Theme.Px(12));
+                Theme.FillRound(g, iconBox, Theme.RadiusSmall, Theme.Blend(tiles[i].Hot || hov ? activeCol : Theme.Text, Theme.IsLight ? 16 : 20, Theme.Panel2), tiles[i].Hot || hov ? (Color?)Theme.Alpha(activeCol, 70) : null);
+                int isz = Math.Max(Theme.Px(12), ib - Theme.Px(14));
                 Ico.Draw(g, tiles[i].I, new Rectangle(ix + (ib - isz) / 2, iy + (ib - isz) / 2, isz, isz), iconTint);
 
-                int tx = ix + ib + Theme.Px(8), tw = Math.Max(20, tr.Right - Theme.Px(6) - tx);
-                if (ch < Theme.Px(44))
+                int tx = ix + ib + Theme.Px(10), tw = Math.Max(20, tr.Right - Theme.Px(22) - tx);
+                Theme.Draw(g, "›", Theme.F(10f, FontStyle.Regular), hov ? activeCol : Theme.Alpha(Theme.Muted, 170), new Rectangle(tr.Right - Theme.Px(18), tr.Y, Theme.Px(10), tr.Height), StringAlignment.Far, StringAlignment.Center);
+                if (ch < Theme.Px(46))
                 {
                     Line(g, tiles[i].T, Theme.FSU(8.8f), Theme.Text, tx, tr.Y, tw, tr.Height);
                 }
                 else
                 {
-                    Line(g, tiles[i].T, Theme.FSU(9.1f), Theme.Text, tx, tr.Y + Math.Max(Theme.Px(4), tr.Height / 2 - Theme.Px(16)), tw, Theme.Px(17));
-                    Line(g, tiles[i].S, Theme.F(8.2f, FontStyle.Regular), tiles[i].I == Ico.Monitor && HudOn ? Theme.Green : Theme.Muted, tx, tr.Y + Math.Max(Theme.Px(21), tr.Height / 2), tw, Theme.Px(16));
+                    int cy = tr.Y + tr.Height / 2;
+                    Line(g, tiles[i].T, Theme.FSU(9.3f), Theme.Text, tx, cy - Theme.Px(18), tw, Theme.Px(18));
+                    Line(g, tiles[i].S, Theme.F(8.2f, FontStyle.Regular), tiles[i].I == Ico.Monitor && HudOn ? Theme.Green : (tiles[i].Hot ? activeCol : Theme.Muted), tx, cy + Theme.Px(1), tw, Theme.Px(17));
                 }
             }
         }
@@ -533,25 +569,31 @@ namespace WinFolderCleanerApp
             Card(g, r, "Espaço em disco");
             int pad = Theme.Px(16);
             Btn(g, new Rectangle(r.Right - pad - Theme.Px(102), r.Y + Theme.Px(8), Theme.Px(102), Theme.Px(26)), "Ver discos ›", 0, 0, 14, null, "Abre a aba Discos (saúde S.M.A.R.T. e detalhes)");
-            int y = r.Y + Theme.Px(44), avail = r.Bottom - Theme.Px(10) - y;
+            int y = r.Y + Theme.Px(44), avail = r.Bottom - Theme.Px(12) - y;
             int n = Math.Max(1, Math.Min(4, Drives.Count));
-            int rh = Math.Min(Theme.Px(48), avail / n);
+            int rh = Math.Min(Theme.Px(68), avail / n);
             if (Drives.Count == 0) { Theme.Draw(g, "Nenhuma unidade encontrada.", Theme.F(9.2f, FontStyle.Regular), Theme.Muted, new Rectangle(r.X + pad, y, r.Width - pad * 2, Theme.Px(24)), StringAlignment.Near, StringAlignment.Center); return; }
             for (int i = 0; i < Math.Min(4, Drives.Count); i++)
             {
                 DriveCard d = Drives[i];
                 double used = d.UsedFraction; int lv = UsageMath.DiskLevel(used); Color c = Theme.Level(lv);
-                Rectangle dr = new Rectangle(r.X + pad - Theme.Px(4), y, r.Width - pad * 2 + Theme.Px(8), rh - Theme.Px(2));
+                Rectangle dr = new Rectangle(r.X + pad - Theme.Px(4), y, r.Width - pad * 2 + Theme.Px(8), rh - Theme.Px(4));
                 hits.Add(new Hit { R = dr, Tip = "Clique para abrir " + d.Title + " no mapa de armazenamento", Act = delegate { if (Go != null) Go(12); } });
                 bool hov = hover == hits.Count - 1;
                 if (hov) Theme.FillRound(g, dr, Theme.RadiusSmall, Theme.Hover, null);
 
                 int line = Theme.Px(18);
-                Theme.DrawTrim(g, d.Title, Theme.FSU(9.2f), Theme.Text, new Rectangle(r.X + pad, y + Theme.Px(2), r.Width / 2 - pad, line), StringAlignment.Near, StringAlignment.Center, StringTrimming.EllipsisCharacter);
-                Theme.Draw(g, Fmt.Size(d.Free) + " livres (" + (used * 100).ToString("0") + "%)", Theme.F(8.6f, FontStyle.Regular), Theme.Muted, new Rectangle(r.X + r.Width / 2, y + Theme.Px(2), r.Width / 2 - pad, line), StringAlignment.Far, StringAlignment.Center);
-                Rectangle tr = new Rectangle(r.X + pad, y + line + Theme.Px(6), r.Width - pad * 2, Theme.Px(8));
+                Theme.DrawTrim(g, d.Title, Theme.FSU(9.3f), Theme.Text, new Rectangle(r.X + pad, y + Theme.Px(3), r.Width / 2 - pad, line), StringAlignment.Near, StringAlignment.Center, StringTrimming.EllipsisCharacter);
+                Theme.Draw(g, Fmt.Size(d.Free) + " livres (" + (used * 100).ToString("0") + "%)", Theme.F(8.6f, FontStyle.Regular), Theme.Muted, new Rectangle(r.X + r.Width / 2, y + Theme.Px(3), r.Width / 2 - pad, line), StringAlignment.Far, StringAlignment.Center);
+                Rectangle tr = new Rectangle(r.X + pad, y + line + Theme.Px(7), r.Width - pad * 2, Theme.Px(7));
                 Theme.FillRound(g, tr, tr.Height / 2, Theme.Blend(Theme.Text, 16, Theme.Panel), null);
                 Theme.FillRound(g, new Rectangle(tr.X, tr.Y, Math.Max(tr.Height, (int)(tr.Width * Math.Max(0.02, used))), tr.Height), tr.Height / 2, c, null);
+                if (rh >= Theme.Px(54))
+                {
+                    int dot = Theme.Px(6), sy = tr.Bottom + Theme.Px(7);
+                    using (SolidBrush db = new SolidBrush(c)) g.FillEllipse(db, r.X + pad, sy + Theme.Px(5), dot, dot);
+                    Theme.DrawTrim(g, Fmt.Size(d.Total - d.Free) + " usados de " + Fmt.Size(d.Total) + " · " + UsageMath.DiskText(used), Theme.F(8.2f, FontStyle.Regular), Theme.Muted, new Rectangle(r.X + pad + dot + Theme.Px(7), sy, r.Width - pad * 2 - dot - Theme.Px(7), Theme.Px(16)), StringAlignment.Near, StringAlignment.Center, StringTrimming.EllipsisCharacter);
+                }
                 y += rh;
             }
         }
@@ -564,14 +606,16 @@ namespace WinFolderCleanerApp
             string[][] rows = {
                 new string[] { "Nome", Device.Name }, new string[] { "CPU", Device.Cpu }, new string[] { "Memória", Device.Ram },
                 new string[] { "GPU", Device.Gpu }, new string[] { "Sistema", Device.Os }, new string[] { "Ligado", Device.Uptime } };
-            int y = r.Y + Theme.Px(38), endY = r.Bottom - Theme.Px(12);
+            int y = r.Y + Theme.Px(38), endY = r.Bottom - Theme.Px(10);
             int rh = Math.Max(Theme.Px(16), (endY - y) / rows.Length);
             int lx = r.X + pad, vx = lx + Theme.Px(74), vw = Math.Max(40, r.Right - pad - vx);
             g.SetClip(new Rectangle(r.X + Theme.Px(4), r.Y + Theme.Px(36), Math.Max(10, r.Width - Theme.Px(8)), Math.Max(10, endY - (r.Y + Theme.Px(36)))));
             Font rf = Theme.F(rh < Theme.Px(20) ? 8.3f : 8.9f, FontStyle.Regular);
-            foreach (string[] row in rows)
+            for (int i = 0; i < rows.Length; i++)
             {
+                string[] row = rows[i];
                 if (y + rh > endY + Theme.Px(2)) break;
+                if (i > 0) using (Pen dv = new Pen(Theme.Alpha(Theme.Border, 90))) g.DrawLine(dv, lx, y, r.Right - pad, y);
                 Theme.Draw(g, row[0], rf, Theme.Muted, new Rectangle(lx, y, Theme.Px(72), rh), StringAlignment.Near, StringAlignment.Center);
                 Theme.DrawTrim(g, string.IsNullOrEmpty(row[1]) ? "—" : row[1], rf, Theme.Text, new Rectangle(vx, y, vw, rh), StringAlignment.Near, StringAlignment.Center, StringTrimming.EllipsisCharacter);
                 y += rh;
@@ -594,16 +638,18 @@ namespace WinFolderCleanerApp
                 int days = opts[i]; bool on = RangeDays == days;
                 hits.Add(new Hit { R = tr, Act = delegate { RangeDays = days; if (RangeChanged != null) RangeChanged(); Invalidate(); } });
                 bool hov = hover == hits.Count - 1;
-                if (on) Theme.FillRound(g, tr, Theme.RadiusControl, Theme.Blend(Theme.Accent, 34, Theme.Panel), null);
+                if (on) Theme.FillRound(g, tr, Theme.RadiusControl, Theme.Blend(Theme.Accent, 34, Theme.Panel), Theme.Alpha(Theme.Accent, 120));
                 else if (hov) Theme.FillRound(g, tr, Theme.RadiusControl, Theme.Hover, null);
                 Theme.Draw(g, names[i], Theme.F(8.6f, FontStyle.Regular), on ? Theme.Text : Theme.Muted, tr, StringAlignment.Center, StringAlignment.Center);
                 x -= Theme.Px(4);
             }
-            int sumW = x - r.X - pad - Theme.Px(142);
-            if (sumW >= Theme.Px(90))
-                Theme.DrawTrim(g, sum > 0 ? Fmt.Size(sum) + " em " + count + (count == 1 ? " dia" : " dias") : "Sem limpezas neste período",
-                    Theme.F(8.8f, FontStyle.Regular), sum > 0 ? Theme.Accent : Theme.Muted,
-                    new Rectangle(r.X + pad + Theme.Px(136), r.Y + Theme.Px(10), sumW, Theme.Px(22)), StringAlignment.Near, StringAlignment.Center, StringTrimming.EllipsisCharacter);
+            int titleW = (int)Math.Ceiling(g.MeasureString("Limpezas recentes", Theme.FSU(10.0f), 10000, StringFormat.GenericTypographic).Width) + Theme.Px(14);
+            int sumX = r.X + pad + titleW;
+            int sumW = x - sumX - Theme.Px(8);
+            if (sumW >= Theme.Px(80) && sum > 0)
+                Theme.DrawTrim(g, Fmt.Size(sum) + " em " + count + (count == 1 ? " dia" : " dias"),
+                    Theme.FSU(8.8f), Theme.Accent,
+                    new Rectangle(sumX, r.Y + Theme.Px(10), sumW, Theme.Px(22)), StringAlignment.Near, StringAlignment.Center, StringTrimming.EllipsisCharacter);
 
             Rectangle plot = new Rectangle(r.X + pad + Theme.Px(46), r.Y + Theme.Px(44), r.Width - pad * 2 - Theme.Px(46), Math.Max(28, r.Height - Theme.Px(44) - Theme.Px(28)));
             if (plot.Width < 40 || plot.Height < 24) return;
@@ -615,6 +661,8 @@ namespace WinFolderCleanerApp
                     g.DrawLine(grid, plot.X, gy, plot.Right, gy);
                     Theme.Draw(g, k == 0 ? "0" : (max <= 0 ? "" : Fmt.Size((long)(top * k / 2))), Theme.F(8.0f, FontStyle.Regular), Theme.Muted, new Rectangle(r.X + pad, gy - Theme.Px(8), Theme.Px(42), Theme.Px(16)), StringAlignment.Far, StringAlignment.Center);
                 }
+            if (sum == 0)
+                Theme.Draw(g, "Nenhuma limpeza registrada neste período", Theme.F(8.8f, FontStyle.Regular), Theme.Muted, new Rectangle(plot.X, plot.Y, plot.Width, plot.Height - Theme.Px(6)), StringAlignment.Center, StringAlignment.Center);
             int nb = Freed.Length; if (nb == 0) return;
             double slot = (double)plot.Width / nb; int bw = Math.Max(2, (int)(slot * 0.62));
             for (int i = 0; i < nb; i++)

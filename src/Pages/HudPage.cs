@@ -148,8 +148,8 @@ namespace WinFolderCleanerApp
 
         class ItemSpec { public Control C; public int Tab, X, Y, W, H, CurX, CurY; public bool FullWidth; }
 
-        readonly Panel host = new Panel();
-        readonly Panel scrollPane = new Panel();
+        readonly BufferedPanel host = new BufferedPanel();
+        readonly BufferedPanel scrollPane = new BufferedPanel();
         readonly TabStrip subTabs = new TabStrip();
         readonly DarkScrollBar vsb = new DarkScrollBar { Dock = DockStyle.Right };
         readonly List<ItemSpec> items = new List<ItemSpec>();
@@ -319,7 +319,7 @@ namespace WinFolderCleanerApp
             base.DoLayout();
             if (host == null || Width < 100 || Height < 100) return;
             int pad = Theme.Px(22);
-            int top = Theme.Px(84);
+            int top = Theme.Px(88);
             host.SetBounds(pad, top, Math.Max(200, Width - pad * 2), Math.Max(150, Height - top - Theme.Px(14)));
             LayoutInner();
         }
@@ -572,11 +572,18 @@ namespace WinFolderCleanerApp
 
             Label lHex = new Label { Text = "Cor própria (#RRGGBB)", ForeColor = Theme.Muted, BackColor = Theme.Bg, Font = Theme.F(8.5f, FontStyle.Regular), Tag = "muted" };
             AddAt(0, lHex, 156, y, 160, 18);
-            Panel hexHost = new Panel { BackColor = Theme.Panel2, Tag = "panel2" };
-            hexHost.Paint += delegate(object s, PaintEventArgs pe) { using (Pen p = new Pen(Theme.Border)) pe.Graphics.DrawRectangle(p, 0, 0, hexHost.Width - 1, hexHost.Height - 1); };
+            BufferedPanel hexHost = new BufferedPanel { BackColor = Theme.Bg };
             tbHex = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.Panel2, ForeColor = Theme.Text, MaxLength = 7, Font = Theme.F(9.3f, FontStyle.Regular) };
+            hexHost.Paint += delegate(object s, PaintEventArgs pe)
+            {
+                pe.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                pe.Graphics.Clear(Theme.Bg);
+                Theme.FillRound(pe.Graphics, new Rectangle(0, 0, hexHost.Width - 1, hexHost.Height - 1), Theme.RadiusControl, Theme.Panel2, tbHex.Focused ? Theme.Accent : Theme.Border);
+            };
+            tbHex.GotFocus += delegate { hexHost.Invalidate(); };
+            tbHex.LostFocus += delegate { hexHost.Invalidate(); };
             hexHost.Controls.Add(tbHex);
-            hexHost.Resize += delegate { tbHex.SetBounds(Theme.Px(8), (hexHost.Height - tbHex.Height) / 2, Math.Max(20, hexHost.Width - Theme.Px(16)), tbHex.Height); };
+            hexHost.Resize += delegate { tbHex.SetBounds(Theme.Px(10), (hexHost.Height - tbHex.Height) / 2, Math.Max(20, hexHost.Width - Theme.Px(20)), tbHex.Height); };
             AddAt(0, hexHost, 156, y + 18, 148, 28);
             tip.SetToolTip(tbHex, "Digite uma cor como #22D3EE e saia do campo para aplicar.");
             tbHex.Leave += delegate

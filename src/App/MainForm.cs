@@ -11,7 +11,8 @@ namespace WinFolderCleanerApp
 {
     public class MainForm : Form
     {
-        readonly Panel sidebar = new Panel(), navHost = new Panel();
+        readonly BufferedPanel sidebar = new BufferedPanel(), navHost = new BufferedPanel();
+        readonly DarkScrollBar navScrollBar = new DarkScrollBar { TrackColor = Theme.Panel };
         readonly ProgressPanel progress = new ProgressPanel();
         readonly ToastBar toast = new ToastBar();
         readonly SidebarNavBtn[] tabs = new SidebarNavBtn[17]; readonly ListPage[] pages; readonly bool[] started = new bool[17];
@@ -99,41 +100,47 @@ namespace WinFolderCleanerApp
             settings.ThemeChanged = delegate { ApplyThemeNow(); };
             settings.OpenUpdatesRequested = delegate { OpenUpdateCenter(); };
 
-            int sideW = Theme.Px(228);
+            int sideW = Theme.Px(236);
             sidebar.BackColor = Theme.Panel; sidebar.Tag = "panel"; sidebar.Dock = DockStyle.Left; sidebar.Width = sideW;
             sidebar.Paint += delegate(object s, PaintEventArgs pe)
             {
+                Graphics g = pe.Graphics;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 int footTop = diskCard.Visible ? sidebar.Height - Theme.Px(160) : sidebar.Height - Theme.Px(92);
+                Theme.FillRound(g, new Rectangle(Theme.Px(12), Theme.Px(13), Theme.Px(34), Theme.Px(34)), Theme.RadiusControl, Theme.Blend(Theme.Accent, Theme.IsLight ? 22 : 28, Theme.Panel), Theme.Alpha(Theme.Accent, 70));
                 using (Pen p = new Pen(Theme.Border))
                 {
-                    pe.Graphics.DrawLine(p, sidebar.Width - 1, 0, sidebar.Width - 1, sidebar.Height);
-                    pe.Graphics.DrawLine(p, Theme.Px(14), Theme.Px(62), sidebar.Width - Theme.Px(15), Theme.Px(62));
-                    pe.Graphics.DrawLine(p, Theme.Px(14), footTop, sidebar.Width - Theme.Px(15), footTop);
+                    g.DrawLine(p, sidebar.Width - 1, 0, sidebar.Width - 1, sidebar.Height);
+                    g.DrawLine(p, Theme.Px(14), Theme.Px(62), sidebar.Width - Theme.Px(15), Theme.Px(62));
+                    g.DrawLine(p, Theme.Px(14), footTop, sidebar.Width - Theme.Px(15), footTop);
                 }
             };
 
-            pic.BackColor = Theme.Panel; pic.SizeMode = PictureBoxSizeMode.StretchImage;
-            pic.SetBounds(Theme.Px(14), Theme.Px(17), Theme.Px(26), Theme.Px(26));
+            pic.BackColor = Theme.Blend(Theme.Accent, Theme.IsLight ? 22 : 28, Theme.Panel); pic.SizeMode = PictureBoxSizeMode.StretchImage;
+            pic.SetBounds(Theme.Px(17), Theme.Px(18), Theme.Px(24), Theme.Px(24));
             try { if (Icon != null) pic.Image = Icon.ToBitmap(); } catch { }
             sidebar.Controls.Add(pic);
 
             Label logo = new Label();
             logo.Text = "WinFolderCleaner";
             logo.Font = Theme.FSU(10.8f); logo.ForeColor = Theme.Text; logo.BackColor = Theme.Panel;
-            logo.SetBounds(Theme.Px(46), Theme.Px(12), sideW - Theme.Px(52), Theme.Px(21));
+            logo.SetBounds(Theme.Px(52), Theme.Px(12), sideW - Theme.Px(58), Theme.Px(21));
             logo.TextAlign = ContentAlignment.MiddleLeft;
             sidebar.Controls.Add(logo);
 
             Label verLbl = new Label();
             verLbl.Text = "Versão " + ver; verLbl.Tag = "accent";
             verLbl.Font = Theme.F(8.0f, FontStyle.Regular); verLbl.ForeColor = Theme.Accent; verLbl.BackColor = Theme.Panel;
-            verLbl.SetBounds(Theme.Px(46), Theme.Px(33), sideW - Theme.Px(52), Theme.Px(17));
+            verLbl.SetBounds(Theme.Px(52), Theme.Px(33), sideW - Theme.Px(58), Theme.Px(17));
             verLbl.TextAlign = ContentAlignment.MiddleLeft;
             sidebar.Controls.Add(verLbl);
 
             navHost.BackColor = Theme.Panel; navHost.Tag = "panel";
             navHost.SetBounds(0, Theme.Px(66), sideW - 1, Math.Max(100, sidebar.Height - Theme.Px(162)));
             navHost.MouseWheel += delegate(object s, MouseEventArgs me) { ScrollNav(-Math.Sign(me.Delta) * Theme.Px(36)); };
+            navScrollBar.Width = Theme.Px(8);
+            navScrollBar.Scroll += delegate { ScrollNav(navScrollBar.Value - navScroll); };
+            navHost.Controls.Add(navScrollBar);
             sidebar.Controls.Add(navHost);
             sidebar.Resize += delegate { LayoutSidebar(sideW); };
 
@@ -165,7 +172,7 @@ namespace WinFolderCleanerApp
             diskCard.Click += delegate { ShowTab(12); };
             sidebar.Controls.Add(diskCard);
 
-            btnTheme = new FlatBtn("Tema: " + (Theme.CurrentMode == ThemeMode.Padrao ? "Padrão" : Theme.ModeName(Theme.CurrentMode)), 0, Ico.Monitor);
+            btnTheme = new FlatBtn("Tema: " + Theme.ModeName(Theme.CurrentMode), 0, Ico.Monitor);
             btnTheme.Dropdown = true;
             btnTheme.Font = Theme.F(8.6f, FontStyle.Regular);
             btnTheme.Height = Theme.Px(32);
@@ -247,6 +254,19 @@ namespace WinFolderCleanerApp
             navHost.SetBounds(0, Theme.Px(66), sideW - 1, nh);
             int maxScroll = Math.Max(0, navTotalH - nh);
             if (navScroll > maxScroll) ScrollNav(maxScroll - navScroll);
+            bool needScroll = navTotalH > nh;
+            navScrollBar.TrackColor = Theme.Panel;
+            navScrollBar.Visible = needScroll;
+            if (needScroll)
+            {
+                navScrollBar.SetBounds(navHost.Width - Theme.Px(10), Theme.Px(4), Theme.Px(8), Math.Max(20, nh - Theme.Px(8)));
+                navScrollBar.Minimum = 0;
+                navScrollBar.Maximum = Math.Max(1, navTotalH - 1);
+                navScrollBar.LargeChange = Math.Max(1, nh);
+                navScrollBar.SmallChange = Theme.Px(30);
+                navScrollBar.Value = navScroll;
+                navScrollBar.BringToFront();
+            }
             sidebar.Invalidate();
         }
 
@@ -258,8 +278,9 @@ namespace WinFolderCleanerApp
             if (dy == 0) return;
             navScroll = next;
             navHost.SuspendLayout();
-            foreach (Control c in navHost.Controls) c.Top -= dy;
+            foreach (Control c in navHost.Controls) if (c != navScrollBar) c.Top -= dy;
             navHost.ResumeLayout(false);
+            if (navScrollBar.Visible) navScrollBar.Value = navScroll;
         }
 
         int AddNavGroup(string heading, int y, int sideW, params NavSpec[] items)
@@ -270,14 +291,14 @@ namespace WinFolderCleanerApp
                 h.UseMnemonic = false;   // "Limpeza & disco": o & não pode virar tecla de atalho
                 h.Text = Theme.Sentence(heading);
                 h.Tag = "muted";
-                h.Font = Theme.FSU(8.3f);
+                h.Font = Theme.FSU(8.0f);
                 h.ForeColor = Theme.Muted;
                 h.BackColor = Theme.Panel;
-                h.SetBounds(Theme.Px(16), y, sideW - Theme.Px(28), Theme.Px(16));
+                h.SetBounds(Theme.Px(16), y, sideW - Theme.Px(30), Theme.Px(16));
                 h.TextAlign = ContentAlignment.MiddleLeft;
                 h.MouseWheel += delegate(object s, MouseEventArgs me) { ScrollNav(-Math.Sign(me.Delta) * Theme.Px(36)); };
                 navHost.Controls.Add(h);
-                y += Theme.Px(18);
+                y += Theme.Px(17);
             }
 
             foreach (NavSpec it in items)
@@ -285,15 +306,15 @@ namespace WinFolderCleanerApp
                 int k = it.Tab;
                 SidebarNavBtn b = new SidebarNavBtn(it.Name, it.Icon);
                 b.Tip = it.Tip;
-                b.Height = Theme.Px(27);
-                b.SetBounds(Theme.Px(10), y, sideW - Theme.Px(20), Theme.Px(27));
+                b.Height = Theme.Px(26);
+                b.SetBounds(Theme.Px(10), y, sideW - Theme.Px(24), Theme.Px(26));
                 b.Click += delegate { ShowTab(k); };
                 b.MouseWheel += delegate(object s, MouseEventArgs me) { ScrollNav(-Math.Sign(me.Delta) * Theme.Px(36)); };
                 tabs[k] = b;
                 navHost.Controls.Add(b);
-                y += Theme.Px(28);
+                y += Theme.Px(27);
             }
-            return y + Theme.Px(7);
+            return y + Theme.Px(5);
         }
 
         void ShowThemeMenu()
@@ -331,12 +352,15 @@ namespace WinFolderCleanerApp
 
         void ApplyThemeNow()
         {
-            btnTheme.Text = "Tema: " + (Theme.CurrentMode == ThemeMode.Padrao ? "Padrão" : Theme.ModeName(Theme.CurrentMode));
+            btnTheme.Text = "Tema: " + Theme.ModeName(Theme.CurrentMode);
             Theme.DarkTitle(this);
             Theme.ApplyRecursive(this);
-            pic.BackColor = Theme.Panel;
+            pic.BackColor = Theme.Blend(Theme.Accent, Theme.IsLight ? 22 : 28, Theme.Panel);
+            navScrollBar.TrackColor = Theme.Panel;
+            navScrollBar.Invalidate();
             diskCard.BackColor = Theme.Panel;
             diskCard.Invalidate();
+            sidebar.Invalidate();
             foreach (ListPage pg in pages) if (pg != null) pg.RefreshTheme();
         }
 

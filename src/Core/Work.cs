@@ -80,6 +80,21 @@ namespace WinFolderCleanerApp
             }
         }
 
+        public static int ClearLogs()
+        {
+            int removed = 0;
+            lock (logLock)
+            {
+                string[] files = { LogPath(), LogPath() + ".old", AppLogPath(), AppLogPath() + ".old" };
+                foreach (string f in files)
+                {
+                    try { if (!string.IsNullOrEmpty(f) && File.Exists(f)) { File.Delete(f); removed++; } }
+                    catch { }
+                }
+            }
+            return removed;
+        }
+
         public static void Report(Exception ex)
         {
             string path = LogPath();

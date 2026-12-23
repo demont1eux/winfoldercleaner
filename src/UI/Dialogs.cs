@@ -15,14 +15,18 @@ namespace WinFolderCleanerApp
     {
         public static Panel StyledTextBox(Control parent, int x, int y, int w, int h, string initial, out TextBox tb)
         {
-            Panel box = new Panel { BackColor = Theme.Panel2, Tag = "panel2" };
+            BufferedPanel box = new BufferedPanel { BackColor = parent != null ? parent.BackColor : Theme.Panel };
             box.SetBounds(x, y, w, h);
-            box.Paint += delegate(object s, PaintEventArgs pe)
-            {
-                using (Pen p = new Pen(Theme.Border)) pe.Graphics.DrawRectangle(p, 0, 0, box.Width - 1, box.Height - 1);
-            };
             tb = new TextBox { Text = initial, BorderStyle = BorderStyle.None, BackColor = Theme.Panel2, ForeColor = Theme.Text, Font = Theme.F(9.5f, FontStyle.Regular) };
             TextBox t = tb;
+            box.Paint += delegate(object s, PaintEventArgs pe)
+            {
+                pe.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                pe.Graphics.Clear(box.Parent != null ? box.Parent.BackColor : Theme.Panel);
+                Theme.FillRound(pe.Graphics, new Rectangle(0, 0, box.Width - 1, box.Height - 1), Theme.RadiusControl, Theme.Panel2, t.Focused ? Theme.Accent : Theme.Border);
+            };
+            t.GotFocus += delegate { box.Invalidate(); };
+            t.LostFocus += delegate { box.Invalidate(); };
             box.Controls.Add(t);
             box.Resize += delegate { t.SetBounds(Theme.Px(10), (box.Height - t.Height) / 2, Math.Max(20, box.Width - Theme.Px(20)), t.Height); };
             t.SetBounds(Theme.Px(10), Math.Max(4, (h - t.Height) / 2), Math.Max(20, w - Theme.Px(20)), t.Height);

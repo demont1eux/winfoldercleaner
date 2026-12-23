@@ -16,11 +16,11 @@ namespace WinFolderCleanerApp
         string chipSig = "";
         readonly System.Windows.Forms.Timer liveTimer = new System.Windows.Forms.Timer();
         readonly TabStrip modeTabs = new TabStrip();
-        readonly Panel chartHost = new Panel();
+        readonly BufferedPanel chartHost = new BufferedPanel();
         readonly SparkChart cpuChart = new SparkChart { Title = "CPU (%)", LineColor = Theme.Accent, MaxValue = 100 };
         readonly SparkChart ramChart = new SparkChart { Title = "Memória RAM (%)", LineColor = Theme.Green, MaxValue = 100 };
         readonly SparkChart gpuChart = new SparkChart { Title = "GPU (%)", LineColor = Theme.Purple, MaxValue = 100 };
-        readonly Panel histHost = new Panel();
+        readonly BufferedPanel histHost = new BufferedPanel();
         readonly SparkChart histChart = new SparkChart { Title = "Evolução de Benchmarks", LineColor = Theme.Blue };
         readonly FlatBtn btnRun, btnRefresh;
         HwSnapshot lastSnap;
@@ -69,6 +69,8 @@ namespace WinFolderCleanerApp
             ramChart.LineColor = Theme.Green;
             gpuChart.LineColor = Theme.Purple;
             histChart.LineColor = Theme.Blue;
+            Theme.ApplyRecursive(chartHost);
+            Theme.ApplyRecursive(histHost);
             Rebuild();
             base.RefreshTheme();
         }
@@ -78,30 +80,29 @@ namespace WinFolderCleanerApp
             Chips.Visible = (mode == 1);
             Search.Visible = (mode != 0);
             ExtraAboveChips = false;
+            int pad = Theme.Px(22);
+            int tabTop = Theme.Px(88);
+            int sw = Math.Min(Theme.Px(248), Math.Max(Theme.Px(160), Width / 4));
             if (modeTabs != null && Width > 100)
             {
-                int pad = Theme.Px(22);
-                modeTabs.SetBounds(pad, Theme.Px(82), Math.Max(200, Width - pad * 2), Theme.Sx(34));
+                int tabW = mode == 2 ? Math.Max(180, Width - pad * 2 - sw - Theme.Px(14)) : Math.Max(200, Width - pad * 2);
+                modeTabs.SetBounds(pad, tabTop, tabW, Theme.Sx(34));
             }
             base.DoLayout();
             if (modeTabs != null && Width > 100 && Height > 100)
             {
-                // ajusta posição vertical logo abaixo do modeTabs
-                int pad = Theme.Px(22);
-                int top = Theme.Px(82) + Theme.Sx(34) + Theme.Px(10);
+                int top = tabTop + Theme.Sx(34) + Theme.Px(10);
                 if (mode == 1)
                 {
-                    int sw = Math.Min(Theme.Px(248), Math.Max(Theme.Px(160), Width / 4));
                     int chipsW = Math.Max(120, Width - pad * 2 - sw - Theme.Px(14));
                     Search.SetBounds(Width - pad - sw, top, sw, Theme.Px(34));
-                    Chips.SetBounds(pad, top, chipsW, Theme.Px(34));
+                    Chips.SetBounds(pad, top, chipsW, Theme.Px(36));
                     Chips.PerformLayout();
                     top += Theme.Px(42);
                 }
                 else if (mode == 2)
                 {
-                    int sw = Math.Min(Theme.Px(248), Math.Max(Theme.Px(160), Width / 4));
-                    Search.SetBounds(Width - pad - sw, top - Theme.Sx(34) - Theme.Px(8), sw, Theme.Px(30));
+                    Search.SetBounds(Width - pad - sw, tabTop, sw, Theme.Sx(34));
                     Search.BringToFront();
                     histHost.SetBounds(pad, top, Width - pad * 2, ExtraH);
                     top += ExtraH + Theme.Px(10);

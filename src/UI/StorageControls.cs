@@ -49,20 +49,23 @@ namespace WinFolderCleanerApp
 
         protected override void OnPaint(PaintEventArgs pe)
         {
-            Graphics g = pe.Graphics; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            g.Clear(OnPanel ? Theme.Panel : (Parent != null ? Parent.BackColor : Theme.Bg));
+            Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            Color bg = OnPanel ? Theme.Panel : (Parent != null ? Parent.BackColor : Theme.Bg);
+            g.Clear(bg);
             rects.Clear();
             int x = 0, lineY = Height - Theme.Px(2);
             if (Hairline) using (Pen p = new Pen(Theme.Border)) g.DrawLine(p, 0, Height - 1, Width, Height - 1);
             Font f = TabFont;
             for (int i = 0; i < Items.Length; i++)
             {
-                int tw = (int)Math.Ceiling(g.MeasureString(Items[i], f).Width) + Theme.Px(4);
+                int tw = (int)Math.Ceiling(g.MeasureString(Items[i], f).Width) + Theme.Px(6);
                 Rectangle r = new Rectangle(x, 0, tw, Height);
                 rects.Add(r);
-                bool on = i == Active;
-                Theme.Draw(g, Items[i], f, on ? Theme.Text : (i == hover ? Theme.Text : Theme.Muted), new Rectangle(r.X, 0, r.Width + Theme.Px(4), Height - Theme.Px(2)), StringAlignment.Near, StringAlignment.Center);
-                if (on) using (SolidBrush b = new SolidBrush(Theme.Accent)) g.FillRectangle(b, r.X, lineY, tw - Theme.Px(4), Theme.Px(2));
+                bool on = i == Active, hov = i == hover && !on;
+                if (hov)
+                    Theme.FillRound(g, new Rectangle(r.X, Theme.Px(3), r.Width, Height - Theme.Px(8)), Theme.RadiusSmall, Theme.Blend(Theme.Hover, 160, bg), null);
+                Theme.Draw(g, Items[i], on ? Theme.FS(Small ? 9f : 9.8f) : f, on ? Theme.Text : (hov ? Theme.Text : Theme.Muted), new Rectangle(r.X + Theme.Px(1), 0, r.Width + Theme.Px(4), Height - Theme.Px(2)), StringAlignment.Near, StringAlignment.Center);
+                if (on) Theme.FillRound(g, new Rectangle(r.X + Theme.Px(1), lineY, Math.Max(Theme.Px(12), tw - Theme.Px(4)), Theme.Px(2)), 1, Theme.Accent, null);
                 x += tw + Gap;
             }
         }
@@ -127,7 +130,7 @@ namespace WinFolderCleanerApp
             int sep = Theme.Px(18);
             int[] w = new int[cr.Count];
             for (int i = 0; i < cr.Count; i++)
-                w[i] = (int)Math.Ceiling(g.MeasureString(cr[i].Key, i == cr.Count - 1 ? fb : f, 10000, StringFormat.GenericTypographic).Width) + Theme.Px(4);
+                w[i] = (int)Math.Ceiling(g.MeasureString(cr[i].Key, i == cr.Count - 1 ? fb : f).Width) + Theme.Px(4);
             // se não couber, some o começo do caminho (a pasta atual e as de cima dela são o que importa)
             int first = 0, total = 0;
             for (int i = cr.Count - 1; i >= 0; i--)
@@ -144,7 +147,9 @@ namespace WinFolderCleanerApp
                 Rectangle r = new Rectangle(x, 0, w[i], Height);
                 int idx = hits.Count;
                 hits.Add(new KeyValuePair<Rectangle, string>(r, cr[i].Value));
-                Color c = last ? Theme.Text : (idx == hover ? Theme.Accent : Theme.Muted);
+                bool hov = idx == hover && !last;
+                if (hov) Theme.FillRound(g, new Rectangle(r.X - Theme.Px(4), Theme.Px(1), r.Width + Theme.Px(6), Height - Theme.Px(2)), Theme.RadiusSmall, Theme.Hover, null);
+                Color c = last ? Theme.Text : (hov ? Theme.Accent : Theme.Muted);
                 Theme.Draw(g, cr[i].Key, last ? fb : f, c, r, StringAlignment.Near, StringAlignment.Center);
                 x += w[i];
                 if (!last)
@@ -305,7 +310,7 @@ namespace WinFolderCleanerApp
             Font big = Theme.Display(26f);
             string num = Fmt.Size(total);
             int ny = Theme.Px(40), nh = Theme.Px(44);
-            int nw = (int)Math.Ceiling(g.MeasureString(num, big, 10000, StringFormat.GenericTypographic).Width) + Theme.Px(4);
+            int nw = (int)Math.Ceiling(g.MeasureString(num, big).Width) + Theme.Px(4);
             Theme.Draw(g, num, big, Theme.Text, new Rectangle(pad, ny, nw, nh), StringAlignment.Near, StringAlignment.Center);
             int cx = pad + nw + Theme.Px(14);
             int room = Math.Max(10, Width - cx - pad);

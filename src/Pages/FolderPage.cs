@@ -32,8 +32,8 @@ namespace WinFolderCleanerApp
         {
             owner = o; scanner = scannerMode; tick.Interval = 250; tick.Tick += delegate { OnTick(); };
             List.ColTitle = "PASTA / ARQUIVO"; List.ColM1 = ""; List.ColM2 = ""; List.ColSize = "TAMANHO"; List.ColPill = "CATEGORIA";
-            Panel extra = new Panel(); extra.BackColor = Theme.Bg; Extra = extra; ExtraH = Theme.Px(126);
-            hero.Font = Theme.F(14.5f, FontStyle.Bold); hero.ForeColor = Theme.Text; hero.BackColor = Theme.Bg; hero.AutoSize = false; extra.Controls.Add(hero);
+            Panel extra = new BufferedPanel(); extra.BackColor = Theme.Bg; Extra = extra; ExtraH = Theme.Px(126);
+            hero.Font = Theme.Display(14.5f); hero.ForeColor = Theme.Text; hero.BackColor = Theme.Bg; hero.AutoSize = false; extra.Controls.Add(hero);
             for (int i = 0; i < 4; i++)
             {
                 SegCard c = new SegCard((Bucket)i); cards[i] = c; extra.Controls.Add(c);
@@ -51,7 +51,7 @@ namespace WinFolderCleanerApp
                 }
             };
 
-            Panel bar = new Panel(); bar.BackColor = Theme.Panel; bar.Tag = "panel"; BottomCtl = bar; BottomH = Theme.Px(54);
+            Panel bar = new BufferedPanel(); bar.BackColor = Theme.Panel; bar.Tag = "panel"; BottomCtl = bar; BottomH = Theme.Px(54);
             selInfo.Tag = "muted";
             bar.Paint += delegate(object s, PaintEventArgs pe)
             {

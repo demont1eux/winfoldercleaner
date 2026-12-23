@@ -320,9 +320,60 @@ namespace WinFolderCleanerApp
         {
             if (string.IsNullOrWhiteSpace(cmd)) return "";
             cmd = Environment.ExpandEnvironmentVariables(cmd.Trim());
-            if (cmd.StartsWith("\"")) { int q = cmd.IndexOf('"', 1); return q > 0 ? cmd.Substring(1, q - 1) : cmd.Trim(new[] { '"' }); }
-            int i = cmd.ToLowerInvariant().IndexOf(".exe");
-            return i > 0 ? cmd.Substring(0, i + 4) : cmd.Split(new[] { ' ' })[0];
+            string exe;
+            if (cmd.StartsWith("\"")) { int q = cmd.IndexOf('"', 1); exe = q > 0 ? cmd.Substring(1, q - 1) : cmd.Trim(new[] { '"' }); }
+            else
+            {
+                int i = cmd.ToLowerInvariant().IndexOf(".exe");
+                exe = i > 0 ? cmd.Substring(0, i + 4) : cmd.Split(new[] { ' ' })[0];
+            }
+            return ResolveAppExe(exe);
+        }
+
+        public static string ResolveAppExe(string exe)
+        {
+            if (string.IsNullOrWhiteSpace(exe)) return "";
+            exe = exe.Trim().Trim('"');
+            try { if (exe.IndexOf('%') >= 0) exe = Environment.ExpandEnvironmentVariables(exe); } catch { }
+            try
+            {
+                if (File.Exists(exe)) return exe;
+                string name = Path.GetFileName(exe);
+                if (string.IsNullOrEmpty(name)) return exe;
+                if (!name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !name.Contains(".")) name += ".exe";
+                if (exe.IndexOf('\\') < 0 && exe.IndexOf('/') < 0)
+                {
+                    string[] dirs = {
+                        Environment.SystemDirectory,
+                        Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps")
+                    };
+                    foreach (string d in dirs)
+                    {
+                        if (string.IsNullOrEmpty(d)) continue;
+                        string cand = Path.Combine(d, name);
+                        if (File.Exists(cand)) return cand;
+                    }
+                    foreach (RegistryKey root in new[] { Registry.CurrentUser, Registry.LocalMachine })
+                    {
+                        try
+                        {
+                            using (RegistryKey ak = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + name))
+                            {
+                                string val = ak == null ? null : ak.GetValue(null) as string;
+                                if (!string.IsNullOrWhiteSpace(val))
+                                {
+                                    val = Environment.ExpandEnvironmentVariables(val.Trim().Trim('"'));
+                                    if (File.Exists(val)) return val;
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+            return exe;
         }
 
         static bool IsEnabled(RegistryKey root, string approved, string name)

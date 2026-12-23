@@ -1,5 +1,14 @@
 ﻿# Changelog
 
+## 4.4.0
+
+### Correções visuais, ícones, Início e Configurações
+- **Fim das bordas escuras e artefatos ao maximizar/trocar tema**: introdução de `BufferedPanel` (`OptimizedDoubleBuffer | ResizeRedraw`) nos painéis com desenho próprio (`FolderPage`, `HealthPage`, `PerfPage`, `HudPage`, `SettingsPage`, `UpdateDialog`, `Dialogs`) e atualização recursiva em `Extra`/`BottomCtl` mesmo em abas ainda não abertas.
+- **Aba Início e cartões calibrados para telas grandes**: `Ações úteis e atalhos` mantém proporções equilibradas em janelas maximizadas (1080p+), cartão `Espaço em disco` exibe resumo detalhado quando há espaço vertical, e textos de `ScoreGauge`, `SparkChart`, `SegCard`, `SummaryView` e `CrumbBar` foram centralizados e ajustados sem truncamento.
+- **Mais ícones reais de aplicativos**: `IconCache.Get` passa a extrair ícones de alta resolução (`32×32`) com fallback para `ExtractAssociatedIcon` e suporte a `.lnk`/atalhos; `SysInfo.ResolveAppExe` consulta `System32`, `WindowsApps` e `App Paths`, e `RowList` exibe emblema monograma limpo quando o executável está protegido pelo sistema.
+- **Novas opções em Configurações**: **Limpar logs do programa** (`app.log` e `erro.log`) e **Restaurar configurações padrão**.
+- **Navegação e consistência Fluent**: `ShowFocusCues` em botões/seletores/caixas, barra de rolagem automática na navegação lateral em alturas reduzidas, cabeçalho elevado no `RowList` e estados vazios centralizados em `RowList`, `DetailView` e `SparkChart`.
+
 ## 4.3.0
 
 ### Nova aba Configurações, Temas e Barra Lateral

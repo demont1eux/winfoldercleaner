@@ -138,11 +138,22 @@ namespace WinFolderCleanerApp
         public static int RadiusControl { get { return Px(7); } }
         public static int RadiusSmall { get { return Px(4); } }
         public static Color Divider { get { return Blend(Border, 175, Panel); } }
+        public static Color BorderSubtle { get { return Blend(Border, 150, Panel); } }
         public static Color SurfaceSubtle { get { return Blend(Panel2, 145, Panel); } }
+        public static Color SurfaceHeader { get { return Blend(Panel2, IsLight ? 140 : 120, Panel); } }
         public static Color SuccessBg { get { return Blend(Green, IsLight ? 24 : 26, Panel); } }
         public static Color WarnBg { get { return Blend(Amber, IsLight ? 24 : 26, Panel); } }
         public static Color DangerBg { get { return Blend(Red, IsLight ? 24 : 26, Panel); } }
         public static Color InfoBg { get { return Blend(Accent, IsLight ? 22 : 24, Panel); } }
+
+        public static void DrawFocusRing(Graphics g, Rectangle r, int rad)
+        {
+            if (r.Width <= 4 || r.Height <= 4) return;
+            Rectangle fr = new Rectangle(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2);
+            using (GraphicsPath p = Round(fr, Math.Max(1, rad - 1)))
+            using (Pen pen = new Pen(Alpha(Accent, 200), 1.5f))
+                g.DrawPath(pen, p);
+        }
 
         // texto sobre a cor de destaque (escuro quando o destaque é claro, como o ocre)
         public static Color OnAccent { get { return Luma(Accent) > 0.46 ? Color.FromArgb(24, 26, 27) : Color.White; } }
@@ -377,7 +388,14 @@ namespace WinFolderCleanerApp
         public static void ApplyRecursive(Control c)
         {
             if (c == null) return;
-            if (c is Form || c is ListPage || c is FlowLayoutPanel) c.BackColor = Bg;
+            if (c is ListPage)
+            {
+                ListPage lp = (ListPage)c;
+                c.BackColor = Bg;
+                if (lp.Extra != null && lp.Extra.Parent != lp) ApplyRecursive(lp.Extra);
+                if (lp.BottomCtl != null && lp.BottomCtl.Parent != lp) ApplyRecursive(lp.BottomCtl);
+            }
+            else if (c is Form || c is FlowLayoutPanel) c.BackColor = Bg;
             else if (c is Panel)
             {
                 string tag = c.Tag as string;
@@ -405,7 +423,7 @@ namespace WinFolderCleanerApp
                 sb0.Box.BackColor = Panel2;
                 sb0.Box.ForeColor = Text;
             }
-            else if (c is DarkCheck || c is DarkSlider || c is DarkSelect || c is ThemeGallery || c is AccentBar)
+            else if (c is DarkCheck || c is DarkSlider || c is DarkSelect || c is ThemeGallery || c is AccentBar || c is TabStrip || c is CrumbBar || c is SegCard || c is HomeView)
             {
                 c.BackColor = c.Parent != null ? c.Parent.BackColor : Bg;
                 c.ForeColor = Text;
@@ -414,9 +432,13 @@ namespace WinFolderCleanerApp
             {
                 c.BackColor = Panel; ((DarkRichBox)c).Box.BackColor = Panel; ((DarkRichBox)c).Box.ForeColor = Text;
             }
-            else if (c is DarkListView || c is DetailView || c is RowList || c is ScoreGauge || c is SparkChart || c is HudPreviewBox || c is InspectorBar)
+            else if (c is DarkListView || c is DetailView || c is RowList || c is ScoreGauge || c is SparkChart || c is HudPreviewBox || c is InspectorBar || c is DiskCardView || c is SummaryView)
             {
                 c.BackColor = Panel;
+            }
+            else if (c is TreemapView || c is ToastBar || c is BusyBar)
+            {
+                c.BackColor = Bg;
             }
             else if (c is DarkScrollBar)
             {
@@ -613,25 +635,32 @@ namespace WinFolderCleanerApp
             if (!Ctx.IsWindows) return null;
             string key;
             uint attrs = 0;
-            uint flags = 0x100 | 0x1; // SHGFI_ICON | SHGFI_SMALLICON
+            uint flags = 0x100 | 0x0; // SHGFI_ICON | SHGFI_LARGEICON
+            bool realFile = false;
             if (isDir)
             {
                 key = "::DIR::";
                 attrs = 0x10; // FILE_ATTRIBUTE_DIRECTORY
                 flags |= 0x10; // SHGFI_USEFILEATTRIBUTES
             }
-            else if (!string.IsNullOrEmpty(path) && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
-            {
-                key = path;
-            }
             else
             {
-                string ext = "";
-                try { ext = Path.GetExtension(path ?? ""); } catch { }
-                key = "::EXT::" + (ext != "" ? ext.ToLowerInvariant() : ".bin");
-                attrs = 0x80; // FILE_ATTRIBUTE_NORMAL
-                flags |= 0x10;
-                path = "dummy" + (ext != "" ? ext : ".bin");
+                string resolved = ResolveFile(path);
+                if (!string.IsNullOrEmpty(resolved))
+                {
+                    key = resolved;
+                    path = resolved;
+                    realFile = true;
+                }
+                else
+                {
+                    string ext = "";
+                    try { ext = Path.GetExtension(path ?? ""); } catch { }
+                    key = "::EXT::" + (ext != "" ? ext.ToLowerInvariant() : ".bin");
+                    attrs = 0x80; // FILE_ATTRIBUTE_NORMAL
+                    flags |= 0x10 | 0x1; // SHGFI_USEFILEATTRIBUTES | SHGFI_SMALLICON
+                    path = "dummy" + (ext != "" ? ext : ".bin");
+                }
             }
 
             lock (cache)
@@ -648,11 +677,63 @@ namespace WinFolderCleanerApp
                         cache[key] = bmp;
                         return bmp;
                     }
+                    if (realFile)
+                    {
+                        SHFILEINFO sh2 = new SHFILEINFO();
+                        if (SHGetFileInfo(path, 0, ref sh2, (uint)Marshal.SizeOf(sh2), 0x100 | 0x1) != IntPtr.Zero && sh2.hIcon != IntPtr.Zero)
+                        {
+                            using (Icon ic = Icon.FromHandle(sh2.hIcon)) bmp = ic.ToBitmap();
+                            DestroyIcon(sh2.hIcon);
+                            cache[key] = bmp;
+                            return bmp;
+                        }
+                        try
+                        {
+                            using (Icon assoc = Icon.ExtractAssociatedIcon(path))
+                            {
+                                if (assoc != null) { bmp = assoc.ToBitmap(); cache[key] = bmp; return bmp; }
+                            }
+                        }
+                        catch { }
+                    }
                 }
                 catch { }
                 cache[key] = null;
                 return null;
             }
+        }
+
+        static string ResolveFile(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            string p = raw.Trim().Trim('"');
+            try { if (p.IndexOf('%') >= 0) p = Environment.ExpandEnvironmentVariables(p); } catch { }
+            try
+            {
+                if (File.Exists(p))
+                {
+                    string ext = (Path.GetExtension(p) ?? "").ToLowerInvariant();
+                    if (ext == ".exe" || ext == ".lnk" || ext == ".ico" || ext == ".cpl" || ext == ".msc" || ext == ".scr" || ext == ".bat" || ext == ".cmd" || ext == ".url")
+                        return p;
+                }
+                if (p.IndexOf('\\') < 0 && p.IndexOf('/') < 0)
+                {
+                    string name = p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? p : p + ".exe";
+                    string[] dirs = {
+                        Environment.SystemDirectory,
+                        Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps")
+                    };
+                    foreach (string d in dirs)
+                    {
+                        if (string.IsNullOrEmpty(d)) continue;
+                        string cand = Path.Combine(d, name);
+                        if (File.Exists(cand)) return cand;
+                    }
+                }
+            }
+            catch { }
+            return null;
         }
     }
 }

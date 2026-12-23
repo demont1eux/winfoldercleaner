@@ -11,7 +11,7 @@ namespace WinFolderCleanerApp
     // diagnóstico preventivo do Windows e correções guiadas.
     public class HealthPage : ListPage
     {
-        readonly Panel topHost = new Panel();
+        readonly BufferedPanel topHost = new BufferedPanel();
         readonly ScoreGauge gauge = new ScoreGauge();
         readonly SparkChart trend = new SparkChart { Title = "Evolução da Saúde do PC", LineColor = Theme.Green, MaxValue = 100 };
         readonly FlatBtn btnFix, btnWinUpd, btnScan;

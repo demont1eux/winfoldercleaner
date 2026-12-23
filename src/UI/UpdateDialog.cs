@@ -24,7 +24,7 @@ namespace WinFolderCleanerApp
         readonly DarkRichBox notes;
         readonly RichTextBox rtNotes;
         readonly Label lblStatus, lblMeta, lblHead, lblCh, lblVer, lblNot;
-        readonly Panel card;
+        readonly BufferedPanel card;
         readonly DarkCheck chkAuto;
         readonly FlatBtn btnInstall, btnCheck, btnSnooze, btnGit, btnCopy;
         public ReleaseItem SelectedToInstall;
@@ -53,13 +53,14 @@ namespace WinFolderCleanerApp
             Controls.Add(cbChannel);
 
             // cartão de status
-            card = new Panel { BackColor = Theme.Panel };
+            card = new BufferedPanel { BackColor = Theme.Panel, Tag = "panel" };
             Controls.Add(card);
             card.Paint += delegate(object s, PaintEventArgs pe)
             {
                 Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-                using (Pen p = new Pen(Theme.Border)) g.DrawRectangle(p, 0, 0, card.Width - 1, card.Height - 1);
-                using (SolidBrush b = new SolidBrush(StatusColor())) g.FillRectangle(b, 0, 0, Theme.Px(4), card.Height);
+                g.Clear(Theme.Bg);
+                Theme.FillRound(g, new Rectangle(0, 0, card.Width - 1, card.Height - 1), Theme.RadiusCard, Theme.Panel, Theme.Border);
+                Theme.FillRound(g, new Rectangle(Theme.Px(3), Theme.Px(12), Theme.Px(3), Math.Max(10, card.Height - Theme.Px(24))), Theme.Px(2), StatusColor(), null);
             };
             lblStatus = new Label { Font = Theme.FSU(12.5f), ForeColor = Theme.Accent, AutoSize = false, BackColor = Theme.Panel };
             card.Controls.Add(lblStatus);

@@ -166,7 +166,7 @@ namespace WinFolderCleanerApp
 
         class Spec { public Control C; public int X, Y, W, H, CurX, CurY; public bool FullWidth; }
 
-        readonly Panel scrollPane = new Panel();
+        readonly BufferedPanel scrollPane = new BufferedPanel();
         readonly DarkScrollBar vsb = new DarkScrollBar { Dock = DockStyle.Right };
         readonly List<Spec> items = new List<Spec>();
         readonly ThemeGallery gallery = new ThemeGallery();
@@ -178,7 +178,7 @@ namespace WinFolderCleanerApp
         DarkCheck ckAppAuto, ckMinAuto, ckHudAuto, ckAutoUpd;
         DarkSelect cbStartTab;
         TextBox tbHex;
-        FlatBtn btnPickColor, btnApplyHex, btnElevate, btnOpenData, btnCheckUpd;
+        FlatBtn btnPickColor, btnApplyHex, btnElevate, btnOpenData, btnClearLogs, btnResetDefaults, btnCheckUpd;
         Label lblHexPrev;
         SmoothScroller smooth;
         int scrollY, contentH, lastScrollApplied;
@@ -267,11 +267,18 @@ namespace WinFolderCleanerApp
             };
             AddAt(lblHexPrev, 366, y + 3, 26, 26);
 
-            Panel hexBox = new Panel { BackColor = Theme.Panel2, Tag = "panel2" };
-            hexBox.Paint += delegate(object s, PaintEventArgs pe) { using (Pen p = new Pen(Theme.Border)) pe.Graphics.DrawRectangle(p, 0, 0, hexBox.Width - 1, hexBox.Height - 1); };
+            BufferedPanel hexBox = new BufferedPanel { BackColor = Theme.Bg };
             tbHex = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.Panel2, ForeColor = Theme.Text, MaxLength = 7, Font = Theme.F(9.3f, FontStyle.Regular), Text = Theme.ColorToHex(Theme.Accent) };
+            hexBox.Paint += delegate(object s, PaintEventArgs pe)
+            {
+                pe.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                pe.Graphics.Clear(Theme.Bg);
+                Theme.FillRound(pe.Graphics, new Rectangle(0, 0, hexBox.Width - 1, hexBox.Height - 1), Theme.RadiusControl, Theme.Panel2, tbHex.Focused ? Theme.Accent : Theme.Border);
+            };
+            tbHex.GotFocus += delegate { hexBox.Invalidate(); };
+            tbHex.LostFocus += delegate { hexBox.Invalidate(); };
             hexBox.Controls.Add(tbHex);
-            hexBox.Resize += delegate { tbHex.SetBounds(Theme.Px(8), (hexBox.Height - tbHex.Height) / 2, Math.Max(20, hexBox.Width - Theme.Px(16)), tbHex.Height); };
+            hexBox.Resize += delegate { tbHex.SetBounds(Theme.Px(10), (hexBox.Height - tbHex.Height) / 2, Math.Max(20, hexBox.Width - Theme.Px(20)), tbHex.Height); };
             AddAt(hexBox, 400, y + 1, 96, 30);
 
             btnApplyHex = new FlatBtn("Aplicar HEX", 0, Ico.Check);
@@ -375,6 +382,12 @@ namespace WinFolderCleanerApp
             };
             AddAt(btnOpenData, 0, y, 268, 34);
 
+            btnClearLogs = new FlatBtn("Limpar logs do programa", 0, Ico.Trash);
+            btnClearLogs.Tip = "Apaga os arquivos de registro (app.log e erro.log) sem afetar suas preferências ou protegidos";
+            btnClearLogs.Click += delegate { ClearProgramLogs(); };
+            AddAt(btnClearLogs, 278, y, 224, 34);
+            y += 42;
+
             bool elev = HwMonitor.IsElevated();
             btnElevate = new FlatBtn(elev ? "Executando como Administrador" : "Reiniciar como Administrador", elev ? 4 : 1, Ico.Shield);
             btnElevate.Enabled = !elev;
@@ -387,8 +400,34 @@ namespace WinFolderCleanerApp
                 }
                 catch { }
             };
-            AddAt(btnElevate, 278, y, 240, 34);
+            AddAt(btnElevate, 0, y, 268, 34);
+
+            btnResetDefaults = new FlatBtn("Restaurar configurações padrão", 2, Ico.Refresh);
+            btnResetDefaults.Tip = "Volta o tema (Azul-noite), cor, tamanho de texto e preferências de abertura ao padrão";
+            btnResetDefaults.Click += delegate { ResetToDefaults(); };
+            AddAt(btnResetDefaults, 278, y, 240, 34);
             y += 46;
+        }
+
+        void ClearProgramLogs()
+        {
+            if (!Confirm(this, "Apagar os logs do programa (app.log e erro.log)?\n\nSuas configurações, pastas protegidas e histórico de limpezas não serão apagados.", "Limpar logs", true, "Limpar logs", "Cancelar")) return;
+            int n = Crash.ClearLogs();
+            Toast(n > 0 ? "Logs do programa apagados (" + n + (n == 1 ? " arquivo)" : " arquivos)") : "Os arquivos de log já estavam vazios", ToastKind.Success);
+        }
+
+        void ResetToDefaults()
+        {
+            if (!Confirm(this, "Restaurar todas as configurações do programa ao padrão?\n\nO tema voltará para Azul-noite (Ciano), texto Normal (100%), aba inicial Início e verificação de atualizações ligada.", "Restaurar padrão", true, "Restaurar padrão", "Cancelar")) return;
+            Theme.CustomAccentHex = "#38BDF8";
+            Theme.TextScale = 1f;
+            Theme.Apply(ThemeMode.Padrao, AccentMode.Ciano, true);
+            AppPrefs.StartTab = 15;
+            AppPrefs.StartMinimized = false;
+            AppPrefs.Save();
+            Updater.SetAutoCheck(true);
+            NotifyThemeChanged();
+            Toast("Configurações restauradas ao padrão", ToastKind.Success);
         }
 
         void ApplyHexText()
@@ -475,7 +514,7 @@ namespace WinFolderCleanerApp
         {
             base.DoLayout();
             if (scrollPane == null || Width < 100 || Height < 100) return;
-            int pad = Theme.Px(22), top = Theme.Px(84);
+            int pad = Theme.Px(22), top = Theme.Px(88);
             scrollPane.SetBounds(pad, top, Math.Max(200, Width - pad * 2), Math.Max(150, Height - top - Theme.Px(14)));
 
             int availW = Math.Max(Theme.Px(300), scrollPane.ClientSize.Width - Theme.Px(18));
