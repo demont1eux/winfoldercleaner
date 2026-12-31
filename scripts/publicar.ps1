@@ -40,7 +40,7 @@ $ErrorActionPreference = 'Continue'
 gh repo clone $repo $tmp 2>&1 | Out-Host; Checar 'clonar o repositório'
 $ErrorActionPreference = 'Stop'
 foreach ($d in 'src', 'scripts') { $p = Join-Path $tmp $d; if (Test-Path $p) { Remove-Item -Recurse -Force $p } }
-foreach ($i in 'src', 'scripts', 'assets', 'bin', 'docs', 'README.md', 'CHANGELOG.md', 'LICENSE', '.gitignore', '.gitattributes', '.editorconfig', 'Compilar.bat', 'Publicar.bat') {
+foreach ($i in 'src', 'scripts', 'assets', 'bin', 'docs', 'tests', 'README.md', 'CHANGELOG.md', 'NOTICE.md', 'LICENSE', '.gitignore', '.gitattributes', '.editorconfig', 'Compilar.bat', 'Publicar.bat') {
     if (Test-Path $i) { Copy-Item -Path $i -Destination $tmp -Recurse -Force }
 }
 

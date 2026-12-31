@@ -16,7 +16,7 @@ namespace WinFolderCleanerApp
         public const int Back = 1, Folder = 2, Sort = 3, Refresh = 4, Export = 5, Trash = 6, Chevron = 7, Shield = 8, Sparkle = 9, Enter = 10,
             Search = 11, Close = 12, External = 13, Pencil = 14, CheckAll = 15, Plus = 16, Up = 17, FolderMinus = 18, ShieldOff = 19,
             Power = 20, Monitor = 21, Chip = 22, Activity = 23, Check = 24,
-            Sliders = 25, Gauge = 26, History = 27, Layers = 28;
+            Sliders = 25, Gauge = 26, History = 27, Layers = 28, Crosshair = 29;
 
         static PointF[] P(params float[] v)
         {
@@ -134,6 +134,14 @@ namespace WinFolderCleanerApp
                         g.DrawPolygon(p, P(12, 3, 21, 7.5f, 12, 12, 3, 7.5f));
                         g.DrawLines(p, P(3, 12, 12, 16.5f, 21, 12));
                         g.DrawLines(p, P(3, 16.5f, 12, 21, 21, 16.5f));
+                        break;
+                    case Crosshair:
+                        g.DrawEllipse(p, 5, 5, 14, 14);
+                        g.DrawLine(p, 12, 2, 12, 6);
+                        g.DrawLine(p, 12, 18, 12, 22);
+                        g.DrawLine(p, 2, 12, 6, 12);
+                        g.DrawLine(p, 18, 12, 22, 12);
+                        g.FillEllipse(soft, 10, 10, 4, 4);
                         break;
                 }
             }

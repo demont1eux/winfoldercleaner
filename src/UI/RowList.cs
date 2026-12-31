@@ -535,21 +535,21 @@ namespace WinFolderCleanerApp
 
         static void DrawIcon(Graphics g, Row r, Rectangle rc)
         {
+            Bitmap real = null;
+            if (r.Icon == 0) real = IconCache.Get(r.IconPath, true);
+            else if (!string.IsNullOrEmpty(r.IconPath)) real = IconCache.Get(r.IconPath, false);
+            if (real != null)
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(real, rc);
+                return;
+            }
             if (r.VectorIcon > 0)
             {
                 Color ic = r.StripeColor != Color.Empty ? r.StripeColor : (r.PillColor != Theme.Muted ? r.PillColor : Theme.Accent);
                 Theme.FillRound(g, rc, Theme.RadiusSmall, Theme.Blend(ic, 32, Theme.Panel), null);
                 int pad = Theme.Px(4);
                 Ico.Draw(g, r.VectorIcon, new Rectangle(rc.X + pad, rc.Y + pad, rc.Width - pad * 2, rc.Height - pad * 2), ic);
-                return;
-            }
-            Bitmap real = null;
-            if (r.Icon == 0) real = IconCache.Get(r.IconPath, true);
-            else if (r.Icon == 1 || (r.Icon == 3 && r.IconPath != "")) real = IconCache.Get(r.IconPath, false);
-            if (real != null)
-            {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.DrawImage(real, rc);
                 return;
             }
             if (r.Icon == 3)

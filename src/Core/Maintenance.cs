@@ -235,23 +235,55 @@ namespace WinFolderCleanerApp
                 Advice = "Cria um ponto de restauração (Checkpoint-Computer). Se algo der errado depois de um ajuste, driver ou instalação, você volta o Windows a este momento em Painel de Controle > Recuperação > Abrir Restauração do Sistema. Seus documentos não são afetados.\n\nO Windows só deixa criar um ponto a cada 24 horas, e a Proteção do Sistema precisa estar ligada no disco C: (Propriedades do Sistema > Proteção do Sistema). Nos dois casos o programa avisa o que aconteceu.",
                 Run = delegate(Op op)
                 {
-                    op.ShowStats = false; op.Indeterminate = true; op.Step = "Criando o ponto de restauração"; op.Current = "pode levar alguns segundos";
-                    string dir = Path.Combine(Path.GetTempPath(), "wfc-rp-" + Guid.NewGuid().ToString("N").Substring(0, 6));
-                    Directory.CreateDirectory(dir);
-                    string ps1 = Path.Combine(dir, "ponto.ps1"), rep = Path.Combine(dir, "relatorio.txt");
-                    File.WriteAllText(ps1, RestorePointScript(rep), new System.Text.UTF8Encoding(true));
-                    int c = Exec(op, "powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps1 + "\"", true, 300);
-                    string report = File.Exists(rep) ? File.ReadAllText(rep).Trim() : "";
-                    try { Directory.Delete(dir, true); } catch { }
-                    if (c != 0) return Code(c, "", op);
-                    string outcome = RestorePointOutcome(report);
-                    bool made = report.StartsWith("OK", StringComparison.Ordinal);
-                    HistoryLog.Add("Restauração", "Ponto de restauração do Windows", "Proteção do Sistema", made ? "Sucesso" : "Aviso", "—", outcome, false, "");
-                    if (report.StartsWith("ERR", StringComparison.Ordinal)) return outcome;
-                    op.Result = outcome; return null;
+                    bool created, hitLimit;
+                    return CreateRestorePoint(op, out created, out hitLimit);
                 }
             });
             return l;
+        }
+
+        // Reutilizado pela tarefa de manutenção e pelo fluxo obrigatório do Desinstalador (Fase 1).
+        public static string CreateRestorePoint(Op op, out bool created, out bool hitLimit)
+        {
+            created = false;
+            hitLimit = false;
+            if (op != null)
+            {
+                op.ShowStats = false;
+                op.Indeterminate = true;
+                op.Step = "Criando o ponto de restauração";
+                op.Current = "pode levar alguns segundos";
+            }
+            if (!Ctx.IsWindows)
+            {
+                if (op != null) op.Result = "Ponto de restauração disponível apenas no Windows.";
+                return "Ponto de restauração disponível apenas no Windows.";
+            }
+            string dir = Path.Combine(Path.GetTempPath(), "wfc-rp-" + Guid.NewGuid().ToString("N").Substring(0, 6));
+            try
+            {
+                Directory.CreateDirectory(dir);
+                string ps1 = Path.Combine(dir, "ponto.ps1"), rep = Path.Combine(dir, "relatorio.txt");
+                File.WriteAllText(ps1, RestorePointScript(rep), new System.Text.UTF8Encoding(true));
+                int c = Exec(op, "powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps1 + "\"", true, 300);
+                string report = File.Exists(rep) ? File.ReadAllText(rep).Trim() : "";
+                if (c != 0) return Code(c, "", op);
+                string outcome = RestorePointOutcome(report);
+                created = report.StartsWith("OK", StringComparison.Ordinal);
+                hitLimit = report.StartsWith("LIMIT", StringComparison.Ordinal);
+                HistoryLog.Add("Restauração", "Ponto de restauração do Windows", "Proteção do Sistema", created ? "Sucesso" : "Aviso", "—", outcome, false, "");
+                if (report.StartsWith("ERR", StringComparison.Ordinal)) return outcome;
+                if (op != null) op.Result = outcome;
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return Explain(ex);
+            }
+            finally
+            {
+                try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
+            }
         }
 
         static string RestorePointScript(string reportPath)

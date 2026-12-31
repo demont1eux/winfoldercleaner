@@ -127,7 +127,8 @@ namespace WinFolderCleanerApp
             if (n != hover)
             {
                 hover = n;
-                try { tt.SetToolTip(this, n != null ? n.Name + "\n" + Fmt.Size(n.Size) + " (" + Fmt.Pct(n.Pct) + ")" + (n.IsDir ? "\nDuplo clique para abrir pasta" : "") : ""); } catch { }
+                string extra = FileInspect.FindSpecialWindowsItem(n.Path) != null ? "\nItem do Windows (bloqueado — método oficial no painel)" : (n.IsDir ? "\nDuplo clique para abrir pasta" : "");
+                try { tt.SetToolTip(this, n != null ? n.Name + "\n" + Fmt.Size(n.Size) + " (" + Fmt.Pct(n.Pct) + ")" + extra : ""); } catch { }
                 Invalidate();
             }
             base.OnMouseMove(e);

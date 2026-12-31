@@ -26,3 +26,11 @@ reescritos em C# 5 para Windows Forms (sem WPF e sem LibreHardwareMonitor).
     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
+
+## Bulk Crap Uninstaller (Apache License 2.0)
+
+Os formatos de detecção de bibliotecas Steam (`libraryfolders.vdf` / `appmanifest_*.acf`),
+listagem de pacotes Appx e heurísticas de proteção de sobras tiveram como referência de
+estudo e comportamento o projeto Bulk Crap Uninstaller (`github.com/Klocman/Bulk-Crap-Uninstaller`),
+licenciado sob a Apache License 2.0. Todo o código em `src/Core/` foi escrito em C# 5 puro para
+este projeto, sem dependências externas.

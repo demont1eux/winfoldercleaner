@@ -172,8 +172,8 @@ namespace WinFolderCleanerApp
         readonly ThemeGallery gallery = new ThemeGallery();
         readonly AccentBar accentBar = new AccentBar();
         readonly FlatBtn[] scaleBtns = new FlatBtn[3];
-        readonly int[] StartTabs = { 15, 0, 1, 2, 10, 8, 9 };
-        readonly string[] StartTabNames = { "Início (Resumo)", "Pastas", "Scanner", "Limpeza", "Saúde & Diagnóstico", "Desempenho", "HUD" };
+        readonly int[] StartTabs = { 15, 0, 1, 2, 17, 10, 8, 9 };
+        readonly string[] StartTabNames = { "Início (Resumo)", "Pastas", "Scanner", "Limpeza", "Desinstalador", "Saúde & Diagnóstico", "Desempenho", "HUD" };
 
         DarkCheck ckAppAuto, ckMinAuto, ckHudAuto, ckAutoUpd;
         DarkSelect cbStartTab;

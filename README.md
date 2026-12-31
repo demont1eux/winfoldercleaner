@@ -1,6 +1,6 @@
 ﻿<div align="center">
 
-# WinFolderCleaner v4.4
+# WinFolderCleaner v4.5
 
 **Limpe `AppData`, caches e arquivos parados com segurança, visualize o que ocupa seus discos em Treemap, acompanhe a saúde S.M.A.R.T. e monitore FPS na tela — tudo em um único `.exe` portátil de ~900 KB.**
 
@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-1f2937?style=flat-square)](https://github.com/demont1eux/winfoldercleaner)
 [![License](https://img.shields.io/github/license/demont1eux/winfoldercleaner?style=flat-square)](LICENSE)
 
-[**⬇ Baixar a última versão (.exe portátil)**](https://github.com/demont1eux/winfoldercleaner/releases/latest) · [Novidades da v4.4](CHANGELOG.md) · [Validação no Windows](docs/VALIDACAO-WINDOWS.md)
+[**⬇ Baixar a última versão (.exe portátil)**](https://github.com/demont1eux/winfoldercleaner/releases/latest) · [Novidades da v4.5](CHANGELOG.md) · [Validação no Windows](docs/VALIDACAO-WINDOWS.md)
 
 <img src="docs/screenshots/inicio.png" alt="WinFolderCleaner v4.4 — Central Início com saúde do PC, sensores ao vivo, limpeza recomendada e atalhos" width="880">
 
@@ -33,7 +33,7 @@
 
 ---
 
-## Telas e Temas (v4.4)
+## Telas e Temas (v4.5)
 
 O WinFolderCleaner conta com **8 temas** (`Padrão Azul-noite`, `Branco`, `Preto`, `AMOLED #000000`, `Grafite`, `Oceano`, `Nord` e `Automático` seguindo o Windows), **9 cores de destaque** prontas e seletor livre de **cor personalizada (`#RRGGBB`)**.
 

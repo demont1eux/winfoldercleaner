@@ -40,11 +40,16 @@ namespace WinFolderCleanerApp
         readonly TabStrip tabs = new TabStrip();
         readonly InspectorBar inspector = new InspectorBar();
         readonly TreemapView treemap = new TreemapView();
+        readonly FlatBtn btnWho, btnTrashMulti, btnOfficialWin;
+        readonly HashSet<string> checkedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly Stack<string> history = new Stack<string>();
         readonly Dictionary<string, CacheEntry> cache = new Dictionary<string, CacheEntry>(StringComparer.OrdinalIgnoreCase);
         readonly FlatBtn btnPick, btnBack, btnUp, btnRefresh, btnCsv;
         List<DriveCard> drives = new List<DriveCard>();
         string currentDir = "", selectedPath = "";
+        int inspectSeq;
+        SpecialWinItem currentSpecial;
+        Bitmap lastPreviewBmp;
         int view;                  // 0 pastas e arquivos, 1 maiores arquivos, 2 mapa
         int kindFilter = -1;       // tipo escolhido na barra "Por tipo" (só vale na visão de maiores arquivos)
         List<MapItem> currentItems = new List<MapItem>(), currentTop = new List<MapItem>();
@@ -56,15 +61,31 @@ namespace WinFolderCleanerApp
 
         public StorageMapPage() : base("Armazenamento", "Escolha uma unidade ou pasta para ver o que ocupa espaço")
         {
-            // a base oferece filtros e painel de detalhes; aqui o layout é outro
-            Chips.Visible = false; Detail.Visible = false;
-            List.DataBars = false; List.ShowUsage = true;   // a barra cinza atrás da linha sumiu: o consumo agora é uma coluna colorida
+            // a base oferece filtros e painel de detalhes; aqui mostramos o DetailView à direita com prévia e metadados
+            Chips.Visible = false; Detail.Visible = true;
+            List.DataBars = false; List.ShowUsage = true;
             List.EmptyText = "Nada para mostrar aqui.";
+
+            btnWho = new FlatBtn("Quem usa?", 0, Ico.Search); btnWho.Tip = "Descobrir quais programas estão segurando este arquivo ou pasta";
+            btnWho.Click += delegate { WhoUsesSelected(); };
+            btnTrashMulti = new FlatBtn("Excluir marcados", 2, Ico.Trash); btnTrashMulti.Visible = false;
+            btnTrashMulti.Click += delegate { TrashMultiSelected(); };
+            btnOfficialWin = new FlatBtn("Método oficial", 1, Ico.Shield); btnOfficialWin.Visible = false;
+            btnOfficialWin.Click += delegate { if (currentSpecial != null && currentSpecial.ActionId != "") FileInspect.RunOfficialAction(currentSpecial.ActionId); };
+            Controls.Add(btnWho); Controls.Add(btnTrashMulti); Controls.Add(btnOfficialWin);
 
             Controls.Add(diskCard); Controls.Add(crumb); Controls.Add(summary); Controls.Add(tabs); Controls.Add(inspector); Controls.Add(treemap);
             treemap.Visible = false;
             tabs.Items = new string[] { "Pastas e arquivos", "Maiores arquivos", "Mapa" };
             Search.Box.Text = "";
+
+            List.CheckedChanged += delegate(object s, EventArgs ev)
+            {
+                Row r = (Row)s; MapItem m = r.Tag as MapItem;
+                if (m == null) return;
+                if (r.Checked) checkedPaths.Add(m.Path); else checkedPaths.Remove(m.Path);
+                UpdateMultiBar();
+            };
 
             btnPick = new FlatBtn("Trocar pasta", 1, Ico.Folder); btnPick.Dropdown = true; btnPick.Tip = "Atalhos (Downloads, Documentos...) ou escolher outra pasta";
             btnPick.Click += delegate { ShowPlacesMenu(); };
@@ -99,7 +120,7 @@ namespace WinFolderCleanerApp
         {
             base.DoLayout();
             if (diskCard == null || inspector == null) return;
-            Chips.Visible = false; Detail.Visible = false;
+            Chips.Visible = false; Detail.Visible = true;
             int pad = Theme.Px(22), w = Width, h = Height;
             if (w < 100 || h < 100) return;
             int top = Theme.Px(78) + Theme.Px(10), bottom = h - Theme.Px(14);
@@ -118,8 +139,19 @@ namespace WinFolderCleanerApp
             int ih = Theme.Sx(80);
             inspector.SetBounds(pad, bottom - ih, cw, ih);
             int bodyH = Math.Max(60, bottom - ih - Theme.Px(10) - y);
-            List.SetBounds(pad, y, cw, bodyH);
-            treemap.SetBounds(pad, y, cw, bodyH);
+            int detW = w > Theme.Px(1100) ? Theme.Px(330) : Math.Max(Theme.Px(240), cw * 30 / 100);
+            int listW = Math.Max(220, cw - detW - gap);
+            List.SetBounds(pad, y, listW, bodyH);
+            treemap.SetBounds(pad, y, listW, bodyH);
+            int actH = Theme.Px(34);
+            Detail.SetBounds(pad + listW + gap, y, detW, Math.Max(60, bodyH - actH - Theme.Px(8)));
+            int ax = pad + listW + gap, ay = bottom - ih - Theme.Px(10) - actH;
+            int halfW = (detW - Theme.Px(6)) / 2;
+            btnWho.SetBounds(ax, ay, halfW, actH);
+            btnOfficialWin.SetBounds(ax + halfW + Theme.Px(6), ay, detW - halfW - Theme.Px(6), actH);
+            btnTrashMulti.SetBounds(ax + halfW + Theme.Px(6), ay, detW - halfW - Theme.Px(6), actH);
+            btnOfficialWin.BringToFront();
+            btnTrashMulti.BringToFront();
         }
 
         // ------------------------------------------------------------------ carga
@@ -230,7 +262,7 @@ namespace WinFolderCleanerApp
             if (cts != null) { try { cts.Cancel(); } catch { } }
             if (pushHistory && currentDir != "" && !string.Equals(currentDir, dir, StringComparison.OrdinalIgnoreCase))
                 history.Push(currentDir);
-            currentDir = dir; selectedPath = ""; kindFilter = -1;
+            currentDir = dir; selectedPath = ""; kindFilter = -1; checkedPaths.Clear();
             btnBack.Enabled = history.Count > 0;
             try { btnUp.Enabled = Directory.GetParent(currentDir.TrimEnd('\\', '/')) != null; } catch { btnUp.Enabled = false; }
             crumb.SetPath(dir); diskCard.SetCurrent(dir);
@@ -404,6 +436,8 @@ namespace WinFolderCleanerApp
                 Pill = item.Pct >= 10 ? Fmt.Pct(item.Pct) : (item.Pct >= 0.1 ? Fmt.Pct(item.Pct) : "< 0,1%"),
                 PillColor = Theme.Level(UsageMath.ShareLevel(item.Pct)),
                 Shield = prot,
+                Checkable = !prot,
+                Checked = !prot && checkedPaths.Contains(item.Path),
                 Tag = item,
                 DetailFn = null
             };
@@ -452,12 +486,37 @@ namespace WinFolderCleanerApp
         }
 
         // ------------------------------------------------------------------ inspetor e botões
-        bool Protected(MapItem m) { return Guard.IsSystem(m.Path) || Guard.IsRoot(m.Path) || Protect.Has(m.Path); }
+        bool Protected(MapItem m) { return Guard.IsSystem(m.Path) || Guard.IsRoot(m.Path) || Protect.Has(m.Path) || FileInspect.FindSpecialWindowsItem(m.Path) != null; }
+
+        void UpdateMultiBar()
+        {
+            if (checkedPaths.Count == 0)
+            {
+                btnTrashMulti.Visible = false;
+                UpdateInspector();
+                return;
+            }
+            long totalSel = 0;
+            foreach (MapItem m in currentItems) if (checkedPaths.Contains(m.Path)) totalSel += m.Size;
+            foreach (MapItem m in currentTop) if (checkedPaths.Contains(m.Path) && !currentItems.Any(x => x.Path == m.Path)) totalSel += m.Size;
+            btnTrashMulti.Text = "Lixeira (" + checkedPaths.Count + ")";
+            btnTrashMulti.Visible = true;
+            btnOfficialWin.Visible = false;
+            inspector.Show(checkedPaths.Count + " item(ns) selecionado(s)", Fmt.Size(totalSel) + " no total", "Clique em \"Lixeira (" + checkedPaths.Count + ")\" para revisar e confirmar antes de excluir", "", false, false);
+        }
 
         void UpdateInspector()
         {
             MapItem m = Sel();
-            if (m == null) { inspector.Clear(); return; }
+            currentSpecial = m != null ? FileInspect.FindSpecialWindowsItem(m.Path) : null;
+            if (m == null)
+            {
+                inspector.Clear();
+                Detail.Show(null);
+                btnWho.Enabled = false;
+                btnOfficialWin.Visible = false;
+                return;
+            }
             string mod = m.Newest > 0 ? "modificado em " + new DateTime(m.Newest, DateTimeKind.Utc).ToLocalTime().ToString("dd/MM/yyyy") : "";
             List<string> parts = new List<string>();
             parts.Add(Fmt.Size(m.Size));
@@ -465,7 +524,99 @@ namespace WinFolderCleanerApp
             parts.Add(m.IsDir ? Fmt.Num(m.Files) + (m.Files == 1 ? " arquivo" : " arquivos") : FileKinds.Names[Math.Max(0, m.Kind)]);
             if (mod != "") parts.Add(mod);
             bool prot = Protected(m);
-            inspector.Show(m.Name, m.Path, string.Join("  |  ", parts.ToArray()), prot ? "Protegido: não pode ser apagado por aqui" : "", m.IsDir, !prot);
+            if (checkedPaths.Count == 0)
+                inspector.Show(m.Name, m.Path, string.Join("  |  ", parts.ToArray()), prot ? (currentSpecial != null ? "Item do Windows — veja o método oficial ao lado" : "Protegido: não pode ser apagado por aqui") : "", m.IsDir, !prot);
+
+            btnWho.Enabled = true;
+            if (currentSpecial != null && currentSpecial.ActionId != "" && checkedPaths.Count == 0)
+            {
+                btnOfficialWin.Text = currentSpecial.ActionLabel != "" ? currentSpecial.ActionLabel : "Método oficial";
+                btnOfficialWin.Visible = true;
+            }
+            else
+            {
+                btnOfficialWin.Visible = false;
+            }
+
+            // Carrega metadados completos e prévia de forma assíncrona
+            int seq = ++inspectSeq;
+            Work.Run(delegate
+            {
+                FileMetadata meta = FileInspect.Inspect(m.Path, m.IsDir);
+                Work.Post(this, delegate
+                {
+                    if (seq != inspectSeq || IsDisposed) { if (meta.ImagePreview != null) meta.ImagePreview.Dispose(); return; }
+                    if (lastPreviewBmp != null) { lastPreviewBmp.Dispose(); lastPreviewBmp = null; }
+                    lastPreviewBmp = meta.ImagePreview;
+
+                    Detail d = new Detail();
+                    d.Title = meta.Special != null ? meta.Special.Title : m.Name;
+                    d.Pill = meta.Special != null ? "Item do Windows · bloqueado" : (prot ? "Protegido" : meta.TypeName);
+                    d.PillColor = meta.Special != null ? Theme.Amber : (prot ? Theme.Muted : Theme.Accent);
+                    d.AdviceHead = meta.Special != null ? "MÉTODO OFICIAL (SEM EXCLUSÃO MANUAL)" : "O QUE É E RISCO";
+                    d.Advice = meta.Special != null
+                        ? meta.Special.WhatIsIt + "\n\nPor que ocupa espaço: " + meta.Special.WhyBig + "\n\nRisco: " + meta.Special.Risk + "\n\nComo limpar: " + meta.Special.OfficialMethod
+                        : (meta.WhatIsIt != "" ? meta.WhatIsIt + "\n\nRisco: " + meta.Risk : "Risco estimado: " + meta.Risk);
+                    d.Add("TIPO E TAMANHO", meta.TypeName + "  ·  " + Fmt.Size(m.Size) + (m.Pct > 0 ? " (" + Fmt.Pct(m.Pct) + ")" : ""));
+                    if (meta.Owner != "") d.Add("DONO (NTFS)", meta.Owner);
+                    if (meta.Publisher != "" || meta.FileVersion != "") d.Add("EDITOR / VERSÃO", (meta.Publisher != "" ? meta.Publisher : "—") + (meta.FileVersion != "" ? " · v" + meta.FileVersion : ""));
+                    if (meta.SignatureStatus != "") d.Add("ASSINATURA DIGITAL", meta.SignatureStatus + (meta.SignerName != "" ? "\n" + meta.SignerName : ""));
+                    string dates = "";
+                    if (meta.Created.HasValue) dates += "Criado: " + meta.Created.Value.ToString("dd/MM/yyyy HH:mm");
+                    if (meta.Modified.HasValue) dates += (dates != "" ? "\n" : "") + "Modificado: " + meta.Modified.Value.ToString("dd/MM/yyyy HH:mm");
+                    if (meta.Accessed.HasValue) dates += (dates != "" ? "\n" : "") + "Acesso: " + meta.Accessed.Value.ToString("dd/MM/yyyy HH:mm");
+                    if (dates != "") d.Add("DATAS", dates);
+                    d.PreviewImage = meta.ImagePreview;
+                    d.PreviewText = meta.TextPreview;
+                    d.Path = m.Path;
+                    Detail.Show(d);
+                });
+            });
+        }
+
+        void WhoUsesSelected()
+        {
+            MapItem m = Sel();
+            if (m == null) return;
+            int checkedFiles = 0; bool trunc = false;
+            List<Locker> lockers = new List<Locker>();
+            Op op = new Op { Title = "Quem está usando?", Step = m.Name, Indeterminate = true, AutoClose = true, ShowStats = false };
+            ProgressPanel.Go(op, delegate { lockers = FileLock.Find(m.Path, out checkedFiles, out trunc); }, delegate
+            {
+                using (LockDialog dlg = new LockDialog(m.Path, lockers, checkedFiles, trunc))
+                    dlg.ShowDialog(this);
+            });
+        }
+
+        void TrashMultiSelected()
+        {
+            if (checkedPaths.Count == 0) return;
+            List<CleanPickItem> picks = new List<CleanPickItem>();
+            foreach (string p in checkedPaths)
+            {
+                MapItem m = currentItems.FirstOrDefault(x => x.Path == p) ?? currentTop.FirstOrDefault(x => x.Path == p);
+                if (m == null || Protected(m)) continue;
+                picks.Add(new CleanPickItem { Label = m.Name, Sub = m.Path, Size = m.Size, Icon = m.IsDir ? 0 : 1, Checked = true, Tag = m });
+            }
+            if (picks.Count == 0) return;
+            using (ConfirmCleanDialog dlg = new ConfirmCleanDialog("Mover itens selecionados para a Lixeira", picks, "Total selecionado será enviado para a Lixeira do Windows.", true))
+            {
+                dlg.OkText = "Mover para Lixeira";
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                int ok = 0; long freed = 0;
+                foreach (CleanPickItem it in dlg.Items.Where(x => x.Checked))
+                {
+                    MapItem m = it.Tag as MapItem;
+                    if (m == null) continue;
+                    if (Recycle.Trash(m.Path) == null) { ok++; freed += m.Size; }
+                }
+                HistoryLog.Add("Limpeza", "Exclusão múltipla (Armazenamento)", ok + " item(ns)", "Sucesso", Fmt.Size(freed), "Movido para Lixeira", true, "", "recycle_bin");
+                checkedPaths.Clear();
+                cache.Clear();
+                ScanDir(currentDir, false);
+                LoadPlaces();
+                Toast(ok + " item(ns) movido(s) para a Lixeira (" + Fmt.Size(freed) + ")", ToastKind.Success);
+            }
         }
 
         void UpdateBtns() { btnCsv.Enabled = currentItems.Count > 0; }

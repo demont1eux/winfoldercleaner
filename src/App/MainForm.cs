@@ -15,8 +15,8 @@ namespace WinFolderCleanerApp
         readonly DarkScrollBar navScrollBar = new DarkScrollBar { TrackColor = Theme.Panel };
         readonly ProgressPanel progress = new ProgressPanel();
         readonly ToastBar toast = new ToastBar();
-        readonly SidebarNavBtn[] tabs = new SidebarNavBtn[17]; readonly ListPage[] pages; readonly bool[] started = new bool[17];
-        readonly DateTime[] lastRefresh = new DateTime[17];
+        readonly SidebarNavBtn[] tabs = new SidebarNavBtn[18]; readonly ListPage[] pages; readonly bool[] started = new bool[18];
+        readonly DateTime[] lastRefresh = new DateTime[18];
         int navTotalH, navScroll;
         readonly FolderPage folders, scanner;
         readonly CleanPage clean = new CleanPage();
@@ -34,6 +34,7 @@ namespace WinFolderCleanerApp
         readonly HomePage home = new HomePage();
         readonly DiskHealthPage disks = new DiskHealthPage();
         readonly SettingsPage settings = new SettingsPage();
+        readonly UninstallPage uninstall = new UninstallPage();
         readonly SidebarDiskCard diskCard = new SidebarDiskCard();
         readonly FlatBtn btnUpdate, btnTheme;
         readonly PictureBox pic = new PictureBox();
@@ -94,8 +95,9 @@ namespace WinFolderCleanerApp
             initial = initialRoots;
 
             folders = new FolderPage(this, false); scanner = new FolderPage(this, true);
-            pages = new ListPage[] { folders, scanner, clean, startup, gpu, procs, pc, opt, perf, hud, health, history, storage, conn, disks, home, settings };
+            pages = new ListPage[] { folders, scanner, clean, startup, gpu, procs, pc, opt, perf, hud, health, history, storage, conn, disks, home, settings, uninstall };
             home.Go = delegate(int t) { ShowTab(t); };
+            home.GoClean = delegate(int m, int f, string selId) { OpenClean(m, f, selId); };
             disks.OpenMap = delegate(string root) { ShowTab(12); storage.ScanDir(root, true); };
             settings.ThemeChanged = delegate { ApplyThemeNow(); };
             settings.OpenUpdatesRequested = delegate { OpenUpdateCenter(); };
@@ -151,7 +153,8 @@ namespace WinFolderCleanerApp
                 new NavSpec(0, "Pastas", Ico.Folder, "Explorar e analisar qualquer pasta"),
                 new NavSpec(12, "Armazenamento", Ico.Layers, "Espaço dos discos e das pastas, com aviso do que consome muito"),
                 new NavSpec(14, "Discos", Ico.Chip, "Saúde S.M.A.R.T. e espaço de cada disco e unidade"),
-                new NavSpec(2, "Limpeza", Ico.Sparkle, "Lixeira, temporários e cache de shaders"));
+                new NavSpec(2, "Limpeza", Ico.Sparkle, "Lixeira, temporários e cache de shaders"),
+                new NavSpec(17, "Desinstalador", Ico.Trash, "Desinstalar programas com ponto de restauração, backup .reg e limpeza segura"));
             y = AddNavGroup("SISTEMA & SAÚDE", y, sideW,
                 new NavSpec(10, "Saúde", Ico.Gauge, "Diagnóstico inteligente e nota de saúde (0–100)"),
                 new NavSpec(6, "Meu PC", Ico.Monitor, "Hardware, discos e sistema"),
@@ -455,8 +458,15 @@ namespace WinFolderCleanerApp
                 case 14: if (first || stale) disks.Load(); break;
                 case 15: if (first || stale) home.Load(); break;
                 case 16: if (first || stale) settings.Load(); break;
+                case 17: if (first || stale) uninstall.Load(); break;
             }
             if (stale) RefreshSidebarDisk();
+        }
+
+        public void OpenClean(int cleanMode, int cleanFilter, string selectId = "")
+        {
+            ShowTab(2);
+            clean.OpenMode(cleanMode, cleanFilter, selectId);
         }
 
         public void OpenFolder(Entry e)

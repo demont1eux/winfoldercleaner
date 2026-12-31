@@ -21,27 +21,60 @@ namespace WinFolderCleanerApp
     public class CleanPage : ListPage
     {
         readonly List<CleanTarget> targets = new List<CleanTarget>();
+        readonly List<BrowserCleanItem> browserItems = new List<BrowserCleanItem>();
+        readonly TabStrip modeTabs = new TabStrip();
         readonly FlatBtn btnCleanAll, btnCleanOne, btnOpen, btnEmptyBin, btnProt;
         bool busy, measuring;
+        int mode; // 0 Sistema e caches, 1 Navegadores
         int filter;
         string chipSig = "";
 
-        public CleanPage() : base("Limpeza", "Limpe Lixeira, arquivos temporários, recentes e cache de shaders (NVIDIA / AMD) em um clique")
+        public CleanPage() : base("Limpeza", "Limpe Lixeira, temporários, cache de shaders e navegadores com segurança")
         {
             List.ColTitle = "ALVO DE LIMPEZA"; List.ColM1 = ""; List.ColM2 = ""; List.ColSize = "TAMANHO"; List.ColPill = "SEGURANÇA";
-            btnCleanAll = new FlatBtn("Limpar selecionados", 4, Ico.Sparkle); btnCleanAll.Click += delegate { RunClean(targets.Where(t => t.Checked).ToList()); };
-            btnCleanOne = new FlatBtn("Limpar este item", 1, Ico.Sparkle); btnCleanOne.Click += delegate { CleanTarget t = Sel(); if (t != null) RunClean(new List<CleanTarget> { t }); };
-            btnOpen = new FlatBtn("Abrir pasta", 0, Ico.External); btnOpen.Click += delegate { CleanTarget t = Sel(); if (t != null && t.Paths.Length > 0 && Directory.Exists(t.Paths[0])) OpenInExplorer(t.Paths[0]); };
+
+            modeTabs.Items = new string[] { "Sistema e caches", "Navegadores" };
+            modeTabs.Changed += delegate(int i)
+            {
+                mode = i;
+                filter = 0;
+                chipSig = "";
+                if (mode == 1 && browserItems.Count == 0) LoadBrowsers();
+                else Rebuild();
+            };
+            Extra = modeTabs;
+            ExtraH = Theme.Sx(34);
+            ExtraAboveChips = true;
+
+            btnCleanAll = new FlatBtn("Limpar selecionados", 4, Ico.Sparkle); btnCleanAll.Click += delegate { if (mode == 1) RunBrowserClean(browserItems.Where(b => b.Checked).ToList()); else RunClean(targets.Where(t => t.Checked).ToList()); };
+            btnCleanOne = new FlatBtn("Limpar este item", 1, Ico.Sparkle); btnCleanOne.Click += delegate { if (mode == 1) { BrowserCleanItem b = SelBrowser(); if (b != null) RunBrowserClean(new List<BrowserCleanItem> { b }); } else { CleanTarget t = Sel(); if (t != null) RunClean(new List<CleanTarget> { t }); } };
+            btnOpen = new FlatBtn("Abrir pasta", 0, Ico.External); btnOpen.Click += delegate
+            {
+                if (mode == 1)
+                {
+                    BrowserCleanItem b = SelBrowser();
+                    if (b != null && b.Paths.Length > 0)
+                    {
+                        string p = Directory.Exists(b.Paths[0]) ? b.Paths[0] : Path.GetDirectoryName(b.Paths[0]);
+                        if (!string.IsNullOrEmpty(p) && Directory.Exists(p)) OpenInExplorer(p);
+                    }
+                    return;
+                }
+                CleanTarget t = Sel(); if (t != null && t.Paths.Length > 0 && Directory.Exists(t.Paths[0])) OpenInExplorer(t.Paths[0]);
+            };
             AddBtn(btnCleanAll, true); AddBtn(btnCleanOne, false); AddBtn(btnOpen, false);
             btnEmptyBin = new FlatBtn("Esvaziar Lixeira", 2, Ico.Trash); btnEmptyBin.Click += delegate { var rb = targets.FirstOrDefault(x => x.IsRecycleBin); if (rb != null) RunClean(new List<CleanTarget> { rb }); };
-            FlatBtn re = new FlatBtn("", 0, Ico.Refresh); re.Tip = "Atualizar"; re.Click += delegate { Load(); };
+            FlatBtn re = new FlatBtn("", 0, Ico.Refresh); re.Tip = "Atualizar"; re.Click += delegate { if (mode == 1) LoadBrowsers(); else Load(); };
             btnProt = new FlatBtn("Protegidos", 0, Ico.Shield); btnProt.Tip = "Ver e gerenciar as pastas protegidas";
             btnProt.Click += delegate { using (ProtectedDialog d = new ProtectedDialog()) d.ShowDialog(this); UpdateProtBtn(); Load(); };
             AddHead(re); AddHead(btnProt); AddHead(btnEmptyBin);
             List.CheckedChanged += delegate(object s, EventArgs ev)
             {
-                Row r = (Row)s; CleanTarget t = r.Tag as CleanTarget;
-                if (t != null) { t.Checked = r.Checked; UpdateBtns(); }
+                Row r = (Row)s;
+                CleanTarget t = r.Tag as CleanTarget;
+                if (t != null) { t.Checked = r.Checked; UpdateBtns(); return; }
+                BrowserCleanItem b = r.Tag as BrowserCleanItem;
+                if (b != null) { b.Checked = r.Checked; UpdateBtns(); }
             };
             List.EmptyText = "Nada para limpar.";
             UpdateProtBtn();
@@ -50,11 +83,72 @@ namespace WinFolderCleanerApp
         void UpdateProtBtn() { btnProt.Text = Protect.Count > 0 ? "Protegidos (" + Protect.Count + ")" : "Protegidos"; DoLayout(); }
         public override void RefreshTheme() { Rebuild(); base.RefreshTheme(); }
         CleanTarget Sel() { return List.Selected != null ? List.Selected.Tag as CleanTarget : null; }
+        BrowserCleanItem SelBrowser() { return List.Selected != null ? List.Selected.Tag as BrowserCleanItem : null; }
         protected override void OnSearch() { Rebuild(); }
         protected override void OnSelected() { ShowDetail(); UpdateBtns(); }
 
+        void LoadBrowsers()
+        {
+            if (measuring || busy || ProgressPanel.Busy) return;
+            measuring = true;
+            SetBusy("Analisando perfis e caches de navegadores...");
+            Work.Run(delegate
+            {
+                List<BrowserCleanItem> found = new List<BrowserCleanItem>();
+                try { found = BrowserCleaner.DiscoverAndMeasure(); }
+                catch (Exception ex) { Crash.Log("Limpeza", "Navegadores", ex); }
+                Work.Post(this, delegate
+                {
+                    browserItems.Clear();
+                    browserItems.AddRange(found);
+                    measuring = false;
+                    SetBusy(null);
+                    chipSig = "";
+                    Rebuild();
+                });
+            });
+        }
+
+        public int ActiveMode { get { return mode; } }
+        public int ActiveFilter { get { return filter; } }
+
+        // Garante que atalhos como "Limpar caches" ou "Revisar e limpar" abram sempre a aba e filtro certos.
+        public void OpenMode(int targetMode, int targetFilter, string selectTargetId)
+        {
+            mode = targetMode == 1 ? 1 : 0;
+            filter = Math.Max(0, targetFilter);
+            chipSig = "";
+            Search.Text = "";
+            if (mode == 1)
+            {
+                if (browserItems.Count == 0) LoadBrowsers();
+                else Rebuild();
+                return;
+            }
+            if (targets.Count == 0)
+            {
+                Load();
+            }
+            else
+            {
+                Rebuild();
+                if (!string.IsNullOrEmpty(selectTargetId))
+                    SelectTargetById(selectTargetId);
+                else if (List.Items.Count > 0)
+                    List.Select(List.Items[0]);
+            }
+        }
+
+        void SelectTargetById(string id)
+        {
+            Row match = List.Items.FirstOrDefault(r => r.Tag is CleanTarget && string.Equals(((CleanTarget)r.Tag).Id, id, StringComparison.OrdinalIgnoreCase));
+            if (match != null) List.Select(match);
+            else if (List.Items.Count > 0) List.Select(List.Items[0]);
+        }
+
         public void Load()
         {
+            if (mode == 1) { LoadBrowsers(); return; }
             if (measuring || busy || ProgressPanel.Busy) return;
             measuring = true;
             BuildTargets();
@@ -247,6 +341,9 @@ namespace WinFolderCleanerApp
 
         public void Rebuild()
         {
+            if (modeTabs.Active != mode) { modeTabs.Active = mode; modeTabs.Invalidate(); }
+            if (mode == 1) { RebuildBrowsers(); return; }
+
             long total = targets.Where(t => t.Measured).Sum(t => t.Size);
             long selSize = targets.Where(t => t.Measured && t.Checked).Sum(t => t.Size);
             if (!measuring) Sub.Text = Fmt.Size(total) + " encontrados para limpeza  ·  " + Fmt.Size(selSize) + " marcados";
@@ -307,12 +404,147 @@ namespace WinFolderCleanerApp
             return d;
         }
 
+        void RebuildBrowsers()
+        {
+            long total = browserItems.Sum(b => b.SizeBytes);
+            long sel = browserItems.Where(b => b.Checked).Sum(b => b.SizeBytes);
+            int openCount = browserItems.Where(b => b.IsOpen).Select(b => b.BrowserName).Distinct().Count();
+            if (!measuring)
+                Sub.Text = Fmt.Size(total) + " encontrados  ·  " + Fmt.Size(sel) + " marcados" + (openCount > 0 ? "  ·  " + openCount + " navegador(es) aberto(s)" : "");
+
+            int cCache = browserItems.Count(b => b.Kind == BrowserItemKind.Cache);
+            int cOpt = browserItems.Count(b => b.Kind != BrowserItemKind.Cache);
+            string sig = "B|" + filter + "|" + browserItems.Count + "," + cCache + "," + cOpt;
+            if (sig != chipSig)
+            {
+                chipSig = sig;
+                ClearChips();
+                Chip("Todos (" + browserItems.Count + ")", filter == 0, delegate { filter = 0; Rebuild(); });
+                Chip("Só cache (" + cCache + ")", filter == 1, delegate { filter = 1; Rebuild(); });
+                Chip("Opcionais (" + cOpt + ")", filter == 2, delegate { filter = 2; Rebuild(); });
+                DoLayout();
+            }
+
+            string q = Search.Text.Trim().ToLowerInvariant();
+            IEnumerable<BrowserCleanItem> v = browserItems.OrderBy(b => b.BrowserName).ThenBy(b => b.ProfileName).ThenBy(b => (int)b.Kind);
+            if (filter == 1) v = v.Where(b => b.Kind == BrowserItemKind.Cache);
+            else if (filter == 2) v = v.Where(b => b.Kind != BrowserItemKind.Cache);
+            if (q != "") v = v.Where(b => (b.BrowserName + " " + b.ProfileName + " " + b.Title).ToLowerInvariant().Contains(q));
+
+            List<Row> rows = new List<Row>();
+            foreach (BrowserCleanItem b0 in v)
+            {
+                BrowserCleanItem b = b0;
+                Row r = new Row();
+                r.Title = b.BrowserName + " — " + b.Title;
+                r.Sub = "Perfil: " + b.ProfileName + "  ·  " + Fmt.Num(b.Files) + " arquivo(s)" + (b.IsOpen ? "  ·  ABERTO (feche antes)" : "");
+                r.M1 = b.CategoryLabel;
+                r.M1Color = Theme.Muted;
+                r.SizeText = Fmt.Size(b.SizeBytes);
+                r.Checkable = true;
+                r.Checked = b.Checked;
+                r.Icon = 3;
+                r.IconPath = b.IconPath;
+                r.VectorIcon = b.IsOpen ? Ico.Close : (b.Kind == BrowserItemKind.Cache ? Ico.Sparkle : Ico.Shield);
+                r.Tag = b;
+                r.Pill = b.IsOpen ? "Aberto" : (b.Kind == BrowserItemKind.Cache ? "Seguro" : "Opcional");
+                r.PillColor = b.IsOpen ? Theme.Red : (b.Kind == BrowserItemKind.Cache ? Theme.Green : Theme.Amber);
+                r.StripeColor = r.PillColor;
+                r.DetailFn = delegate { return BuildBrowserDetail(b); };
+                rows.Add(r);
+            }
+            List.EmptyText = measuring ? "Analisando navegadores..." : "Nenhum perfil de navegador encontrado.";
+            List.SetItems(rows, true);
+            ShowDetail();
+            UpdateBtns();
+        }
+
+        Detail BuildBrowserDetail(BrowserCleanItem b)
+        {
+            Detail d = new Detail();
+            d.Title = b.BrowserName + " · " + b.Title;
+            d.Pill = b.IsOpen ? "Navegador aberto — feche antes de limpar" : (b.Kind == BrowserItemKind.Cache ? "Cache seguro" : "Opcional (desmarcado por padrão)");
+            d.PillColor = b.IsOpen ? Theme.Red : (b.Kind == BrowserItemKind.Cache ? Theme.Green : Theme.Amber);
+            d.AdviceHead = "AVISO DE SEGURANÇA";
+            d.Advice = b.Warning + "\n\nEste programa nunca encerra navegadores sozinho e nunca apaga senhas, favoritos ou extensões.";
+            d.Add("PERFIL", b.ProfileName);
+            d.Add("TAMANHO", Fmt.Size(b.SizeBytes) + " (" + Fmt.Num(b.Files) + " itens)");
+            if (b.Paths.Length > 0) d.Add("CAMINHOS", string.Join("\n", b.Paths));
+            return d;
+        }
+
+        void RunBrowserClean(List<BrowserCleanItem> list)
+        {
+            if (busy || list.Count == 0 || ProgressPanel.Busy) return;
+            var openNames = list.Where(b => BrowserCleaner.IsBrowserRunning(b.ProcessNames)).Select(b => b.BrowserName).Distinct().ToList();
+            if (openNames.Count > 0)
+            {
+                bool go = AppDialog.Ask(this,
+                    "Os seguintes navegadores estão abertos e serão PULADOS (não fechamos nenhum navegador sozinho):\n\n• " +
+                    string.Join("\n• ", openNames.ToArray()) +
+                    "\n\nDeseja limpar apenas os navegadores fechados agora?",
+                    "Navegador aberto", "Continuar", "Cancelar", false, Ico.Shield);
+                if (!go) return;
+            }
+
+            List<CleanPickItem> picks = new List<CleanPickItem>();
+            foreach (BrowserCleanItem b in list)
+            {
+                picks.Add(new CleanPickItem
+                {
+                    Label = b.BrowserName + " (" + b.ProfileName + ") — " + b.Title,
+                    Sub = b.Warning,
+                    Size = b.SizeBytes,
+                    Checked = !b.IsOpen,
+                    Icon = 2,
+                    Tag = b
+                });
+            }
+
+            List<BrowserCleanItem> chosen = new List<BrowserCleanItem>();
+            using (ConfirmCleanDialog dlg = new ConfirmCleanDialog("Confirmar limpeza de navegadores", picks, "Senhas, favoritos, extensões e places.sqlite (Firefox) são preservados.", false))
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                foreach (CleanPickItem p in dlg.Items)
+                    if (p.Checked && p.Tag is BrowserCleanItem) chosen.Add((BrowserCleanItem)p.Tag);
+            }
+            if (chosen.Count == 0) return;
+
+            busy = true;
+            UpdateBtns();
+            long freed = 0; int skipOpen = 0, skipErr = 0;
+            Op op = new Op { Title = "Limpando navegadores", Step = "Iniciando...", Total = Math.Max(1, chosen.Sum(x => x.SizeBytes)) };
+            ProgressPanel.Go(op, delegate(Op o)
+            {
+                BrowserCleaner.CleanItems(chosen, o, out freed, out skipOpen, out skipErr);
+                o.Result = "Liberados " + Fmt.Size(freed) + (skipOpen > 0 ? " · " + skipOpen + " item(ns) pulado(s) (navegador aberto)" : "");
+                o.Big = Fmt.Size(freed);
+                o.BigLabel = "liberados nos navegadores";
+            }, delegate
+            {
+                busy = false;
+                LoadBrowsers();
+            });
+        }
+
         void UpdateBtns()
         {
-            long selBytes = targets.Where(t => t.Checked).Sum(t => t.Size);
-            int selCount = targets.Count(t => t.Checked);
-            btnCleanAll.Enabled = !busy && selCount > 0;
-            btnCleanAll.Text = selCount > 0 ? "Limpar selecionados (" + Fmt.Size(selBytes) + ")" : "Limpar selecionados";
+            if (mode == 1)
+            {
+                long selBytes = browserItems.Where(b => b.Checked).Sum(b => b.SizeBytes);
+                int selCount = browserItems.Count(b => b.Checked);
+                btnCleanAll.Enabled = !busy && selCount > 0;
+                btnCleanAll.Text = selCount > 0 ? "Limpar selecionados (" + Fmt.Size(selBytes) + ")" : "Limpar selecionados";
+                BrowserCleanItem sb = SelBrowser();
+                btnCleanOne.Enabled = !busy && sb != null;
+                btnOpen.Enabled = sb != null && sb.Paths.Length > 0;
+                btnEmptyBin.Enabled = false;
+                return;
+            }
+            long selBytes2 = targets.Where(t => t.Checked).Sum(t => t.Size);
+            int selCount2 = targets.Count(t => t.Checked);
+            btnCleanAll.Enabled = !busy && selCount2 > 0;
+            btnCleanAll.Text = selCount2 > 0 ? "Limpar selecionados (" + Fmt.Size(selBytes2) + ")" : "Limpar selecionados";
             CleanTarget s = Sel();
             btnCleanOne.Enabled = !busy && s != null;
             btnOpen.Enabled = s != null && s.Paths.Length > 0 && Directory.Exists(s.Paths[0]);

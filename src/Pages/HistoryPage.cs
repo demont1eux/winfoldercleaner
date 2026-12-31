@@ -69,7 +69,7 @@ namespace WinFolderCleanerApp
             bool can = e != null && e.Reversible && !e.Undone;
             btnUndo.Visible = !logsMode; btnExport.Visible = !logsMode; btnExportJson.Visible = !logsMode; btnClear.Visible = !logsMode;
             btnUndo.Enabled = can;
-            btnUndo.Text = (e != null && e.Undone) ? "Já desfeito" : (can ? (e.UndoType == "recycle_bin" ? "Abrir Lixeira" : "Desfazer alteração") : "Não reversível");
+            btnUndo.Text = (e != null && e.Undone) ? "Já desfeito" : (can ? (e.UndoType == "recycle_bin" ? "Abrir Lixeira" : (e.UndoType == "reg_backup" ? "Restaurar .reg" : "Desfazer alteração")) : "Não reversível");
             DoLayout();
         }
 
@@ -78,6 +78,7 @@ namespace WinFolderCleanerApp
             switch (cat)
             {
                 case "Limpeza": return Ico.Sparkle;
+                case "Desinstalador": return Ico.Trash;
                 case "Otimização": return Ico.Sliders;
                 case "Benchmark": return Ico.Activity;
                 case "Restauração":
@@ -99,7 +100,7 @@ namespace WinFolderCleanerApp
                 chipSig = sig;
                 ClearChips();
                 ChipLabel("Tipo:");
-                string[] cats = { "", "Limpeza", "Otimização", "Restauração", "Manutenção", "Benchmark", "Atualização", "Reversão" };
+                string[] cats = { "", "Desinstalador", "Limpeza", "Otimização", "Restauração", "Manutenção", "Benchmark", "Atualização", "Reversão" };
                 foreach (string c in cats)
                 {
                     string cat = c;
@@ -262,13 +263,18 @@ namespace WinFolderCleanerApp
         {
             HistoryEntry e = Sel();
             if (e == null || !e.Reversible || e.Undone) return;
-            if (e.UndoType != "recycle_bin" && !Confirm(this, "Deseja desfazer:\n\n" + e.Operation + "\n\nValor anterior: " + e.Before, "Confirmar reversão", false, "Desfazer", "Cancelar"))
+            if (e.UndoType != "recycle_bin" && e.UndoType != "reg_backup" && !Confirm(this, "Deseja desfazer:\n\n" + e.Operation + "\n\nValor anterior: " + e.Before, "Confirmar reversão", false, "Desfazer", "Cancelar"))
                 return;
 
             string err = HistoryLog.Undo(e);
             if (err == "::OPENED_BIN::")
             {
                 Toast("Lixeira aberta para restaurar arquivos", ToastKind.Info);
+                return;
+            }
+            if (err == "::OPENED_REG::")
+            {
+                Toast("Backup .reg aberto para restauração", ToastKind.Info);
                 return;
             }
             if (err != null) { Info(this, "Não foi possível desfazer: " + err); return; }

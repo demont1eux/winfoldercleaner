@@ -36,7 +36,7 @@ namespace WinFolderCleanerApp
                     int eq = line.IndexOf('=');
                     if (eq <= 0) continue;
                     string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
-                    if (k == "StartTab") { int t; if (int.TryParse(v, out t) && t >= 0 && t <= 16) StartTab = t; }
+                    if (k == "StartTab") { int t; if (int.TryParse(v, out t) && t >= 0 && t <= 17) StartTab = t; }
                     else if (k == "StartMinimized") StartMinimized = (v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase));
                 }
             }
@@ -626,13 +626,120 @@ namespace WinFolderCleanerApp
         struct SHFILEINFO { public IntPtr hIcon; public int iIcon; public uint dwAttributes; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szDisplayName; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string szTypeName; }
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         static extern IntPtr SHGetFileInfo(string pszPath, uint dwFileAttributes, ref SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        static extern uint ExtractIconEx(string lpszFile, int nIconIndex, IntPtr[] phiconLarge, IntPtr[] phiconSmall, uint nIcons);
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr hIcon);
 
         static readonly Dictionary<string, Bitmap> cache = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
 
+        static Bitmap ExtractIndexed(string raw)
+        {
+            string iconPath;
+            int iconIndex;
+            if (!UninstallRegistry.ParseDisplayIcon(raw, out iconPath, out iconIndex)) return null;
+            if (string.IsNullOrEmpty(iconPath) || !File.Exists(iconPath)) return null;
+            string ext = (Path.GetExtension(iconPath) ?? "").ToLowerInvariant();
+            if (ext != ".exe" && ext != ".dll" && ext != ".ico" && ext != ".icl" && ext != ".cpl" && ext != ".mun") return null;
+
+            IntPtr[] large = new IntPtr[1];
+            IntPtr[] small = new IntPtr[1];
+            try
+            {
+                uint count = ExtractIconEx(iconPath, iconIndex, large, small, 1);
+                IntPtr chosen = large[0] != IntPtr.Zero ? large[0] : small[0];
+                if (count > 0 && chosen != IntPtr.Zero)
+                {
+                    using (Icon ic = Icon.FromHandle(chosen)) return ic.ToBitmap();
+                }
+            }
+            catch { }
+            finally
+            {
+                if (large[0] != IntPtr.Zero) try { DestroyIcon(large[0]); } catch { }
+                if (small[0] != IntPtr.Zero) try { DestroyIcon(small[0]); } catch { }
+            }
+            return null;
+        }
+
+        static Bitmap LoadImageIcon(string imgPath)
+        {
+            try
+            {
+                FileInfo fi = new FileInfo(imgPath);
+                if (!fi.Exists || fi.Length <= 0 || fi.Length > 4L * 1048576L) return null;
+                byte[] bytes;
+                using (FileStream fs = new FileStream(imgPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    bytes = new byte[fi.Length];
+                    int read = 0;
+                    while (read < bytes.Length)
+                    {
+                        int n = fs.Read(bytes, read, bytes.Length - read);
+                        if (n <= 0) break;
+                        read += n;
+                    }
+                }
+                using (MemoryStream ms = new MemoryStream(bytes))
+                using (Image img = Image.FromStream(ms))
+                {
+                    int sz = 32;
+                    Bitmap bmp = new Bitmap(sz, sz);
+                    using (Graphics g = Graphics.FromImage(bmp))
+                    {
+                        g.SmoothingMode = SmoothingMode.AntiAlias;
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.Clear(Color.Transparent);
+                        double scale = Math.Min((double)sz / img.Width, (double)sz / img.Height);
+                        int dw = Math.Max(1, (int)Math.Round(img.Width * scale));
+                        int dh = Math.Max(1, (int)Math.Round(img.Height * scale));
+                        g.DrawImage(img, (sz - dw) / 2, (sz - dh) / 2, dw, dh);
+                    }
+                    return bmp;
+                }
+            }
+            catch { return null; }
+        }
+
         public static Bitmap Get(string path, bool isDir)
         {
             if (!Ctx.IsWindows) return null;
+            if (!isDir && !string.IsNullOrEmpty(path))
+            {
+                string cleanImg = path.Trim().Trim('"');
+                try
+                {
+                    string ext = (Path.GetExtension(cleanImg) ?? "").ToLowerInvariant();
+                    if ((ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp") && File.Exists(cleanImg))
+                    {
+                        string imgKey = "::IMG::" + cleanImg;
+                        lock (cache)
+                        {
+                            Bitmap cachedImg;
+                            if (cache.TryGetValue(imgKey, out cachedImg)) return cachedImg;
+                            Bitmap loaded = LoadImageIcon(cleanImg);
+                            cache[imgKey] = loaded;
+                            return loaded;
+                        }
+                    }
+                }
+                catch { }
+
+                string parsedPath = ""; int parsedIdx = 0;
+                bool hasIndex = path.IndexOf(',') >= 0 && UninstallRegistry.ParseDisplayIcon(path, out parsedPath, out parsedIdx);
+                if (hasIndex)
+                {
+                    string idxKey = "::IDX::" + parsedPath + "," + parsedIdx;
+                    lock (cache)
+                    {
+                        Bitmap cachedBmp;
+                        if (cache.TryGetValue(idxKey, out cachedBmp)) return cachedBmp;
+                        Bitmap extracted = ExtractIndexed(path);
+                        if (extracted != null) { cache[idxKey] = extracted; return extracted; }
+                        cache[idxKey] = null;
+                    }
+                    path = parsedPath;
+                }
+            }
             string key;
             uint attrs = 0;
             uint flags = 0x100 | 0x0; // SHGFI_ICON | SHGFI_LARGEICON

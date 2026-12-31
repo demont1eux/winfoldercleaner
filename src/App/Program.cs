@@ -46,7 +46,7 @@ namespace WinFolderCleanerApp
                     else if (Directory.Exists(args[i])) roots.Add(args[i]);
                 }
                 if (tab < 0) tab = roots.Count > 0 ? 0 : AppPrefs.StartTab;
-                var form = new MainForm(roots.ToArray(), Math.Max(0, Math.Min(16, tab)));
+                var form = new MainForm(roots.ToArray(), Math.Max(0, Math.Min(17, tab)));
                 if (minimized) form.WindowState = FormWindowState.Minimized;
                 Application.Run(form);
             }

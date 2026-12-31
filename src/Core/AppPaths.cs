@@ -15,10 +15,20 @@ namespace WinFolderCleanerApp
     public static class AppPaths
     {
         const string Name = "WinFolderCleaner", OldName = "AppDataAudit";
+        public static string OverrideDir = "";
         static string Root() { return Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData); }
         static bool migrated;
 
-        public static string Dir() { Migrate(); return Path.Combine(Root(), Name); }
+        public static string Dir()
+        {
+            if (!string.IsNullOrEmpty(OverrideDir))
+            {
+                try { Directory.CreateDirectory(OverrideDir); } catch { }
+                return OverrideDir;
+            }
+            Migrate();
+            return Path.Combine(Root(), Name);
+        }
         public static string File(string name) { return Path.Combine(Dir(), name); }
 
         static void Migrate()

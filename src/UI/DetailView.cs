@@ -16,6 +16,8 @@ namespace WinFolderCleanerApp
         public List<KeyValuePair<string, string>> Secs = new List<KeyValuePair<string, string>>();
         public List<Part> Parts = new List<Part>();
         public string PartsHead = "DENTRO DESTA PASTA";
+        public Bitmap PreviewImage;
+        public string PreviewText = "";
         public void Add(string head, string body) { if (!string.IsNullOrEmpty(body)) Secs.Add(new KeyValuePair<string, string>(head, body)); }
     }
 
@@ -67,6 +69,8 @@ namespace WinFolderCleanerApp
                 h = h * 31 + x.Parts.Count;
                 foreach (var p in x.Parts) { h = h * 31 + (p.Name ?? "").GetHashCode(); h = h * 31 + p.Size.GetHashCode(); }
                 h = h * 31 + availW;
+                h = h * 31 + (x.PreviewText ?? "").GetHashCode();
+                h = h * 31 + (x.PreviewImage != null ? x.PreviewImage.GetHashCode() : 0);
                 h = h * 31 + Theme.Panel.ToArgb();
                 h = h * 31 + Theme.Text.ToArgb();
                 h = h * 31 + Theme.Accent.ToArgb();
@@ -254,6 +258,43 @@ namespace WinFolderCleanerApp
                 }
                 y += Theme.Px(6);
             }
+            if (d.PreviewImage != null)
+            {
+                int maxW = Math.Max(60, (int)w);
+                int maxH = Theme.Px(160);
+                double sc = Math.Min((double)maxW / d.PreviewImage.Width, (double)maxH / d.PreviewImage.Height);
+                if (sc > 1.0) sc = 1.0;
+                int pw = Math.Max(1, (int)Math.Round(d.PreviewImage.Width * sc));
+                int ph = Math.Max(1, (int)Math.Round(d.PreviewImage.Height * sc));
+                if (draw)
+                {
+                    using (Pen sp = new Pen(Theme.Divider)) g.DrawLine(sp, pad, (int)y - Theme.Px(5), pad + (int)w, (int)y - Theme.Px(5));
+                    Theme.Draw(g, "Prévia de imagem", fh, Theme.Muted, new Rectangle(pad, (int)y, (int)w, Theme.Px(18)), StringAlignment.Near, StringAlignment.Center);
+                    Rectangle box = new Rectangle(pad, (int)y + Theme.Px(22), pw + Theme.Px(8), ph + Theme.Px(8));
+                    Theme.FillRound(g, box, Theme.RadiusSmall, Theme.Panel2, Theme.Border);
+                    g.DrawImage(d.PreviewImage, new Rectangle(box.X + Theme.Px(4), box.Y + Theme.Px(4), pw, ph));
+                }
+                y += Theme.Px(22) + ph + Theme.Px(20);
+            }
+            else if (!string.IsNullOrEmpty(d.PreviewText))
+            {
+                Font mf = Theme.Mono(8.0f);
+                float th = Theme.Measure(g, d.PreviewText, mf, w - Theme.Px(20));
+                int boxH = Math.Min(Theme.Px(220), (int)th + Theme.Px(16));
+                if (draw)
+                {
+                    using (Pen sp = new Pen(Theme.Divider)) g.DrawLine(sp, pad, (int)y - Theme.Px(5), pad + (int)w, (int)y - Theme.Px(5));
+                    Theme.Draw(g, "Prévia de texto", fh, Theme.Muted, new Rectangle(pad, (int)y, (int)w, Theme.Px(18)), StringAlignment.Near, StringAlignment.Center);
+                    Rectangle box = new Rectangle(pad, (int)y + Theme.Px(22), (int)w, boxH);
+                    Theme.FillRound(g, box, Theme.RadiusSmall, Theme.Panel2, Theme.Border);
+                    GraphicsState ps = g.Save();
+                    g.SetClip(new Rectangle(box.X + Theme.Px(6), box.Y + Theme.Px(6), box.Width - Theme.Px(12), box.Height - Theme.Px(12)));
+                    Theme.Wrapped(g, d.PreviewText, mf, Theme.Text, box.X + Theme.Px(8), box.Y + Theme.Px(8), w - Theme.Px(20));
+                    g.Restore(ps);
+                }
+                y += Theme.Px(22) + boxH + Theme.Px(14);
+            }
+
             if (d.Path != "") y = Section(g, "Caminho", d.Path, pad, y, w, fh, Theme.Mono(8.3f), draw);
             return (int)y + Theme.Px(14);
         }

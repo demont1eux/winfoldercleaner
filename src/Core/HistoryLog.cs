@@ -123,6 +123,12 @@ namespace WinFolderCleanerApp
                     Process.Start(new ProcessStartInfo("explorer.exe", "shell:RecycleBinFolder") { UseShellExecute = true });
                     return "::OPENED_BIN::";
                 }
+                else if (e.UndoType == "reg_backup" && !string.IsNullOrEmpty(e.UndoData))
+                {
+                    if (!File.Exists(e.UndoData)) return "O arquivo de backup .reg não foi encontrado:\n" + e.UndoData;
+                    Process.Start(new ProcessStartInfo("regedit.exe", "\"" + e.UndoData + "\"") { UseShellExecute = true });
+                    return "::OPENED_REG::";
+                }
                 else
                 {
                     return "Reversão automática indisponível para este tipo de operação.";

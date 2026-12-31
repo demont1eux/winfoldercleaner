@@ -1,5 +1,23 @@
 ﻿# Changelog
 
+## 4.5.0
+
+### Desinstalador completo, Modo Caça, Navegadores e Visualizadores
+- **Desinstalador unificado e mais limpo**: nova aba `Desinstalador` com sub-abas `Programas`, `Jogos Steam` e `Apps do Windows`, layout reorganizado (1 linha de filtros e 3 botões de ação por aba) e ícone real via `ExtractIconEx`.
+- **Desinstalação simples ou com restauração**: opção **Desinstalar (simples)** (sem esperar ponto de restauração, mantendo todas as proteções) e **Com restauração**; elevação por ação com aviso explícito para comandos `HKCU` mostrando o comando exato.
+- **Desinstalação forçada e validador próprio (`UninstallGuard`)**: sem afrouxar `Core/Guard.cs`, permite apenas pastas de apps validadas (inclusive `Program Files\NomeDoApp`, `AppData` e `ProgramData`), bloqueia pastas compartilhadas e raízes, faz backup `.reg` automático em `backups\reg\` e envia arquivos para a Lixeira.
+- **Busca de sobras em 3 níveis (`Seguro`, `Moderado`, `Avançado`)**: arquivos, Registro, serviços (backup `.reg` em `backups\services`), tarefas agendadas (backup XML em `backups\tasks`), inicialização e atalhos `.lnk` (`IShellLinkW`), com motivo e confiança; só **Alta confiança** vem marcada.
+- **Steam**: leitura de `libraryfolders.vdf` e `appmanifest_*.acf`, remoção via `steam://uninstall/<appid>`, limpeza de `shadercache` apenas se o manifesto realmente desaparecer, validação de `installdir`, aviso ao desinstalar o cliente Steam e preservação de saves.
+- **Apps do Windows (Appx/MSIX) e Edge**: remoção oficial ("só para mim" vs "todos os usuários"), lista de proteção rígida (Store, WebView2, frameworks, sistema) e orientação oficial para o Edge sem gravar em `Software\Policies` nem falsificar região.
+- **Modo Caça**: mira arrastável (`WindowFromPoint` + UWP `CoreWindow`) ou atalho `.lnk`/`.exe` arrastado, bloqueando processos do Windows e o próprio app (`Esc` cancela). Ícones da bandeja não são injetados — o app explica a limitação e oferece atalho para Processos/Inicialização.
+- **Limpador de navegadores (em Limpeza)**: Chrome, Edge, Brave, Opera, Opera GX, Vivaldi e Firefox com todos os perfis, exibindo os **ícones reais dos navegadores**. Só cache marcado por padrão; `Service Worker\CacheStorage`, cookies e histórico desmarcados com aviso; senhas, favoritos, extensões e `places.sqlite` protegidos; nunca encerra navegador aberto.
+- **Ícones reais em todo o app**: `IconCache` agora também lê logos `.png`/`.jpg` de pacotes Appx/MSIX (`AppxManifest.xml`) e `RowList` prioriza sempre o ícone real do aplicativo/navegador antes do ícone vetorial de fallback.
+- **Sobras com abrir pasta**: `LeftoverDialog` ganhou botões **Abrir pasta** (também via duplo clique) e **Copiar caminho**, com espaçamento revisado e clique simples só selecionando (sem marcar/desmarcar acidentalmente).
+- **Modo Caça aprimorado**: cursor de mira de alto contraste desenhado em GDI+, moldura luminosa em tempo real destacando a janela alvo (`WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`), badge com processo/PID e ícone real na janela e no diálogo de resultado.
+- **Navegação exata para Limpeza**: botões `Limpar caches`, `Revisar e limpar` e o atalho da aba `Saúde` agora abrem sempre `Limpeza › Sistema e caches` com o filtro e seleção corretos, mesmo se a sub-aba `Navegadores` estivesse aberta antes.
+- **Visualizadores avançados (Armazenamento)**: painel lateral de detalhes com dono NTFS, editor, assinatura digital Authenticode (`WinVerifyTrust`), datas, prévia de imagens e textos, botão **Quem usa?** (`FileLock`), seleção múltipla com soma total antes de excluir e explicador oficial para itens do Windows (`WinSxS`, `Windows.old`, `hiberfil.sys`, `pagefile.sys`, `Installer`).
+- **Testes isolados**: `AppPaths.OverrideDir` impede que testes automatizados toquem nos dados reais em `%APPDATA%\WinFolderCleaner`.
+
 ## 4.4.0
 
 ### Correções visuais, ícones, Início e Configurações

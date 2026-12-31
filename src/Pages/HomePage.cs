@@ -84,13 +84,15 @@ namespace WinFolderCleanerApp
         readonly FlatBtn btnScan, btnStorage, btnHudHead;
         bool polling, measuring, trimming;
         DateTime lastClean = DateTime.MinValue;
-        public Action<int> Go;   // preenchido pela janela principal: abre outra aba
+        public Action<int> Go;
+        public Action<int, int, string> GoClean;   // preenchido pela janela principal: abre outra aba
 
         public HomePage() : base("Início", "Visão geral em tempo real, atalhos rápidos e saúde do seu computador")
         {
             Chips.Visible = false; Detail.Visible = false; List.Visible = false; Search.Visible = false;
             Controls.Add(view);
             view.Go = delegate(int tab) { if (Go != null) Go(tab); };
+            view.GoClean = delegate(int m, int f, string selId) { if (GoClean != null) GoClean(m, f, selId); };
             view.RefreshClean = delegate { MeasureCleanup(true); };
             view.RangeChanged = delegate { LoadHistory(); };
             view.BoostRam = delegate { BoostMemory(); };
@@ -288,7 +290,8 @@ namespace WinFolderCleanerApp
         public List<DriveCard> Drives = new List<DriveCard>();
         public long[] Freed = new long[0]; public int FreedDays = 30, RangeDays = 30;
         public DeviceInfo Device = new DeviceInfo();
-        public Action<int> Go; public Action RefreshClean, RangeChanged, BoostRam;
+        public Action<int> Go;
+        public Action<int, int, string> GoClean; public Action RefreshClean, RangeChanged, BoostRam;
 
         class Hit { public Rectangle R; public Action Act; public string Tip = ""; }
         readonly List<Hit> hits = new List<Hit>();
@@ -480,7 +483,7 @@ namespace WinFolderCleanerApp
             int by = r.Y + (r.Height - bh) / 2;
             int bx1 = r.Right - pad - rw - Theme.Px(8) - bw2 - Theme.Px(8) - bw1;
             int bx2 = bx1 + bw1 + Theme.Px(8);
-            Btn(g, new Rectangle(bx1, by, bw1, bh), cleanBtnTxt, 1, Ico.Sparkle, 2, null, "Abre a aba Limpeza para escolher o que apagar");
+            Btn(g, new Rectangle(bx1, by, bw1, bh), cleanBtnTxt, 1, Ico.Sparkle, 2, delegate { if (GoClean != null) GoClean(0, 1, ""); else if (Go != null) Go(2); }, "Abre Limpeza › Sistema e caches (Recomendados)");
             Btn(g, new Rectangle(bx2, by, bw2, bh), ramTxt, 4, Ico.Activity, 0, delegate { if (BoostRam != null) BoostRam(); }, "Reduz memória ociosa de apps em 2º plano sem fechá-los");
             Btn(g, new Rectangle(r.Right - pad - rw, by, rw, bh), "", 0, Ico.Refresh, 0, delegate { if (RefreshClean != null) RefreshClean(); }, "Recalcular limpeza recomendada");
         }
@@ -537,7 +540,10 @@ namespace WinFolderCleanerApp
                 int w0 = col == cols - 1 ? Math.Max(40, r.Right - pad - x) : cw;
                 Rectangle tr = new Rectangle(x, y, w0, ch);
                 int targetTab = tiles[i].Tab;
-                hits.Add(new Hit { R = tr, Tip = tiles[i].Tip, Act = delegate { if (Go != null) Go(targetTab); } });
+                Action tileAct = targetTab == 2
+                    ? (Action)delegate { if (GoClean != null) GoClean(0, 0, "shaders"); else if (Go != null) Go(2); }
+                    : delegate { if (Go != null) Go(targetTab); };
+                hits.Add(new Hit { R = tr, Tip = tiles[i].Tip, Act = tileAct });
                 bool hov = hover == hits.Count - 1;
                 Color activeCol = tiles[i].Hot ? tiles[i].C : Theme.Accent;
                 Theme.FillRound(g, tr, Theme.RadiusControl, hov ? Theme.Hover : Theme.Panel2, hov ? activeCol : Theme.Blend(Theme.Border, 190, Theme.Panel));

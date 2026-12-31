@@ -49,6 +49,7 @@ namespace WinFolderCleanerApp.Tests
             string tmp = Path.Combine(Path.GetTempPath(), "wfc-tests-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(tmp);
             // isola a pasta de configuração (protegidos.txt, overlay.json...) do usuário
+            AppPaths.OverrideDir = Path.Combine(tmp, "cfg");
             Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", Path.Combine(tmp, "cfg"));
             Environment.SetEnvironmentVariable("APPDATA", Path.Combine(tmp, "cfg"));
             RepoRoot = args.Length > 0 ? args[0] : Directory.GetCurrentDirectory();
@@ -77,6 +78,8 @@ namespace WinFolderCleanerApp.Tests
             Run("v4.2: UI, cache LRU da lista e temas", delegate { V42Tests.All(); });
             Run("v4.0: armazenamento, discos, duplicados e legibilidade", delegate { V40Tests.All(tmp); });
             Run("v3.5: conexões, arquivos em uso, prioridade, limpeza e ajustes", delegate { V35Tests.All(tmp); });
+            Run("Fase 1: Desinstalador, UninstallGuard e RegBackup", delegate { Phase1Tests.All(tmp); });
+            Run("Fases 2-7: Sobras, Steam, Appx/Edge, Modo Caca, Navegadores e Visualizadores", delegate { Phase2To7Tests.All(tmp); });
 
             try { Directory.Delete(tmp, true); } catch { }
             Console.WriteLine();
@@ -555,20 +558,20 @@ namespace WinFolderCleanerApp.Tests
             Runner.Check("tag inválida = null", SemVer.Parse("lixo") == null);
 
             string ver = Assembly.GetExecutingAssembly().GetName().Version.ToString();
-            Runner.Eq("AssemblyVersion", ver, "4.4.0.0");
-            Runner.Eq("Updater.CurrentVersion", Updater.CurrentVersion(), "4.4.0");
+            Runner.Eq("AssemblyVersion", ver, "4.5.0.0");
+            Runner.Eq("Updater.CurrentVersion", Updater.CurrentVersion(), "4.5.0");
 
             string ch = Path.Combine(Runner.RepoRoot, "CHANGELOG.md");
             if (File.Exists(ch))
             {
                 string[] lines = File.ReadAllLines(ch, Encoding.UTF8);
                 string first = lines.FirstOrDefault(l => l.StartsWith("## "));
-                Runner.Eq("primeira seção do CHANGELOG", (first ?? "").Trim(), "## 4.4.0");
+                Runner.Eq("primeira seção do CHANGELOG", (first ?? "").Trim(), "## 4.5.0");
             }
             else Runner.Check("CHANGELOG.md existe", false, ch);
 
             string readme = Path.Combine(Runner.RepoRoot, "README.md");
-            if (File.Exists(readme)) Runner.Check("README cita 4.4", File.ReadAllText(readme, Encoding.UTF8).Contains("4.4"));
+            if (File.Exists(readme)) Runner.Check("README cita 4.5", File.ReadAllText(readme, Encoding.UTF8).Contains("4.5"));
             Runner.Eq("WhatsNew.Version = versão do programa", WhatsNew.Version, Updater.CurrentVersion());
         }
     }
@@ -1214,6 +1217,405 @@ namespace WinFolderCleanerApp.Tests
             Runner.Check("erro cita o motivo e a Proteção do Sistema", Maintenance.RestorePointOutcome("ERR|Serviço desligado").Contains("Serviço desligado") && Maintenance.RestorePointOutcome("ERR|x").Contains("Proteção do Sistema"));
             Runner.Check("relatório vazio não afirma sucesso", Maintenance.RestorePointOutcome("").StartsWith("Não consegui confirmar"));
             Runner.Check("ids de manutenção únicos", Maintenance.All().Select(t => t.Id).Distinct().Count() == Maintenance.All().Count);
+        }
+    }
+
+    static class Phase1Tests
+    {
+        public static void All(string tmp)
+        {
+            GuardRules();
+            RegistryParsing();
+            RegBackupRules();
+            ElevationPolicy();
+        }
+
+        static void GuardRules()
+        {
+            string win = Environment.GetEnvironmentVariable("SystemRoot");
+            if (string.IsNullOrEmpty(win)) win = @"C:\Windows";
+            string sd = win.Length >= 2 ? win.Substring(0, 2) : "C:";
+            string pf = Environment.GetEnvironmentVariable("ProgramFiles");
+            if (string.IsNullOrEmpty(pf)) pf = sd + @"\Program Files";
+            string pf86 = Environment.GetEnvironmentVariable("ProgramFiles(x86)");
+            if (string.IsNullOrEmpty(pf86)) pf86 = sd + @"\Program Files (x86)";
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            string user = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string pd = Environment.GetEnvironmentVariable("ProgramData");
+            if (string.IsNullOrEmpty(pd)) pd = sd + @"\ProgramData";
+
+            // Core/Guard.cs NAO foi afrouxado
+            Runner.Check("Guard.IsSystem continua bloqueando Program Files\\MeuApp", Guard.IsSystem(pf + @"\MeuApp"));
+            Runner.Check("Guard.IsSystem continua bloqueando Windows", Guard.IsSystem(win));
+
+            // Correcao #1: UninstallGuard PERMITE pastas diretas de apps
+            Runner.Check("permite Program Files\\MeuApp", UninstallGuard.ValidateTarget(pf + @"\MeuApp", pf + @"\MeuApp", null, null).Allowed);
+            Runner.Check("permite Program Files (x86)\\MeuApp", UninstallGuard.ValidateTarget(pf86 + @"\MeuApp", pf86 + @"\MeuApp", null, null).Allowed);
+            Runner.Check("permite subpasta dentro de Program Files\\MeuApp", UninstallGuard.ValidateTarget(pf + @"\MeuApp\bin", pf + @"\MeuApp", null, null).Allowed);
+            Runner.Check("permite Common Files\\Vendor\\App", UninstallGuard.ValidateTarget(pf + @"\Common Files\Acme\MeuApp", pf + @"\Common Files\Acme\MeuApp", null, null).Allowed);
+            if (!string.IsNullOrEmpty(local) && local.Contains(":\\"))
+            {
+                Runner.Check("permite LocalAppData\\MeuApp", UninstallGuard.ValidateTarget(local + @"\MeuApp", local + @"\MeuApp", null, null).Allowed);
+                Runner.Check("permite LocalAppData\\Programs\\MeuApp", UninstallGuard.ValidateTarget(local + @"\Programs\MeuApp", local + @"\Programs\MeuApp", null, null).Allowed);
+            }
+            if (!string.IsNullOrEmpty(roaming) && roaming.Contains(":\\"))
+                Runner.Check("permite AppData\\Roaming\\MeuApp", UninstallGuard.ValidateTarget(roaming + @"\MeuApp", roaming + @"\MeuApp", null, null).Allowed);
+            if (!string.IsNullOrEmpty(pd) && pd.Contains(":\\"))
+                Runner.Check("permite ProgramData\\MeuApp", UninstallGuard.ValidateTarget(pd + @"\MeuApp", pd + @"\MeuApp", null, null).Allowed);
+
+            // Raizes e pastas de sistema continuam bloqueadas
+            string[] blocked = new string[]
+            {
+                "",
+                sd + "\\",
+                pf,
+                pf86,
+                pf + @"\Common Files",
+                pf + @"\Common Files\Acme",
+                pf + @"\Common Files\Microsoft Shared\ClickToRun",
+                pf + @"\WindowsApps",
+                pf + @"\WindowsApps\Microsoft.WindowsStore_1.0",
+                pf + @"\Windows Defender",
+                pf + @"\Internet Explorer",
+                win,
+                win + @"\System32",
+                win + @"\Installer",
+                win + @"\WinSxS",
+                sd + @"\Recovery",
+                sd + @"\$Recycle.Bin",
+                sd + @"\System Volume Information",
+                sd + @"\Boot",
+                sd + @"\Users",
+                sd + @"\Users\Default",
+                @"\\servidor\compartilhamento\app",
+                pf + @"\MeuApp\..\..\Windows"
+            };
+            foreach (string b in blocked)
+                Runner.Check("bloqueia '" + b + "'", !UninstallGuard.ValidateTarget(b, null, null, null).Allowed);
+
+            if (!string.IsNullOrEmpty(user) && user.Contains(":\\"))
+            {
+                Runner.Check("bloqueia UserProfile", !UninstallGuard.ValidateTarget(user, null, null, null).Allowed);
+                Runner.Check("bloqueia .ssh", !UninstallGuard.ValidateTarget(user + @"\.ssh", null, null, null).Allowed);
+            }
+            if (!string.IsNullOrEmpty(local) && local.Contains(":\\"))
+            {
+                Runner.Check("bloqueia LocalAppData raiz", !UninstallGuard.ValidateTarget(local, null, null, null).Allowed);
+                Runner.Check("bloqueia LocalAppData\\Programs raiz", !UninstallGuard.ValidateTarget(local + @"\Programs", null, null, null).Allowed);
+                Runner.Check("bloqueia LocalAppData\\Microsoft", !UninstallGuard.ValidateTarget(local + @"\Microsoft\Edge", null, null, null).Allowed);
+                Runner.Check("bloqueia LocalAppData\\Packages", !UninstallGuard.ValidateTarget(local + @"\Packages\Foo", null, null, null).Allowed);
+            }
+            if (!string.IsNullOrEmpty(roaming) && roaming.Contains(":\\"))
+            {
+                Runner.Check("bloqueia Roaming raiz", !UninstallGuard.ValidateTarget(roaming, null, null, null).Allowed);
+                Runner.Check("bloqueia Roaming\\Microsoft", !UninstallGuard.ValidateTarget(roaming + @"\Microsoft\Crypto", null, null, null).Allowed);
+            }
+            if (!string.IsNullOrEmpty(pd) && pd.Contains(":\\"))
+            {
+                Runner.Check("bloqueia ProgramData raiz", !UninstallGuard.ValidateTarget(pd, null, null, null).Allowed);
+                Runner.Check("bloqueia ProgramData\\Microsoft", !UninstallGuard.ValidateTarget(pd + @"\Microsoft\Windows", null, null, null).Allowed);
+                Runner.Check("bloqueia ProgramData\\Package Cache", !UninstallGuard.ValidateTarget(pd + @"\Package Cache\{123}", null, null, null).Allowed);
+            }
+
+            // Bloqueia fuga fora de allowedAppRoot
+            Runner.Check("bloqueia fora da raiz do app", !UninstallGuard.ValidateTarget(pf + @"\OutroApp", pf + @"\MeuApp", null, null).Allowed);
+
+            // Bloqueia pasta compartilhada com outro programa instalado
+            InstalledProgram appA = new InstalledProgram { Id = "A", Name = "AppA", InstallLocation = pf + @"\Acme\AppA", FullRegistryPath = @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\AppA" };
+            InstalledProgram appB = new InstalledProgram { Id = "B", Name = "AppB", InstallLocation = pf + @"\Acme\AppB", FullRegistryPath = @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\AppB" };
+            InstalledProgram[] all = new InstalledProgram[] { appA, appB };
+            Runner.Check("bloqueia pasta compartilhada do editor", !UninstallGuard.ValidateTarget(pf + @"\Acme", pf + @"\Acme", appA, all).Allowed);
+            Runner.Check("permite subpasta exclusiva do appA", UninstallGuard.ValidateTarget(pf + @"\Acme\AppA", pf + @"\Acme\AppA", appA, all).Allowed);
+
+            // Respeita lista Protegidos do usuario
+            string protPath = pf + @"\AppProtegido";
+            Protect.Add(protPath);
+            try
+            {
+                Runner.Check("respeita lista Protegidos", !UninstallGuard.ValidateTarget(protPath, protPath, null, null).Allowed);
+            }
+            finally { Protect.Remove(protPath); }
+        }
+
+        static void RegistryParsing()
+        {
+            UninstallCommand c1 = UninstallRegistry.SplitCommand("\"C:\\Program Files\\MeuApp\\unins000.exe\" /SILENT", false);
+            Runner.Eq("quoted exe", c1.Exe, @"C:\Program Files\MeuApp\unins000.exe");
+            Runner.Eq("quoted args", c1.Args, "/SILENT");
+            Runner.Check("nao e MSI", !c1.IsMsi);
+
+            UninstallCommand c2 = UninstallRegistry.SplitCommand(@"C:\Program Files\App Legal\uninstall.exe /S", false);
+            Runner.Eq("unquoted exe com espacos", c2.Exe, @"C:\Program Files\App Legal\uninstall.exe");
+            Runner.Eq("unquoted args", c2.Args, "/S");
+
+            UninstallCommand c3 = UninstallRegistry.SplitCommand("MsiExec.exe /I{12345678-1234-1234-1234-1234567890AB}", true);
+            Runner.Check("MSI detectado", c3.IsMsi);
+            Runner.Eq("MSI normaliza para /X", c3.Args, "/X {12345678-1234-1234-1234-1234567890AB}");
+            Runner.Eq("MSI product code", c3.MsiProductCode, "{12345678-1234-1234-1234-1234567890AB}");
+
+            UninstallCommand c4 = UninstallRegistry.SplitCommand("", false);
+            Runner.Eq("comando vazio", c4.Exe, "");
+
+            DateTime? d1 = UninstallRegistry.ParseInstallDate("20250412");
+            Runner.Check("ParseInstallDate valido", d1.HasValue && d1.Value.Year == 2025 && d1.Value.Month == 4 && d1.Value.Day == 12);
+            Runner.Check("ParseInstallDate invalido", !UninstallRegistry.ParseInstallDate("abc").HasValue);
+
+            string ip; int ii;
+            Runner.Check("DisplayIcon com indice", UninstallRegistry.ParseDisplayIcon("\"C:\\App\\foo.exe\",0", out ip, out ii));
+            Runner.Eq("DisplayIcon path", ip, @"C:\App\foo.exe");
+            Runner.Eq("DisplayIcon idx", ii, 0);
+            Runner.Check("DisplayIcon dll negativo", UninstallRegistry.ParseDisplayIcon(@"C:\App\bar.dll,-101", out ip, out ii));
+            Runner.Eq("DisplayIcon dll path", ip, @"C:\App\bar.dll");
+            Runner.Eq("DisplayIcon dll idx", ii, -101);
+
+            string win = Environment.GetEnvironmentVariable("SystemRoot");
+            if (string.IsNullOrEmpty(win)) win = @"C:\Windows";
+            Runner.Eq("InferInstallFolder ignora System32", UninstallRegistry.InferInstallFolder(win + @"\System32\msiexec.exe /X{1}", ""), "");
+            Runner.Eq("InferInstallFolder aceita pasta de app", UninstallRegistry.InferInstallFolder("\"C:\\Program Files\\FooApp\\uninstall.exe\"", ""), @"C:\Program Files\FooApp");
+
+            InstalledProgram broken = new InstalledProgram { Name = "Ghost", UninstallString = @"C:\Program Files\Ghost\unins.exe", InstallLocation = @"C:\Program Files\Ghost" };
+            UninstallRegistry.DetectBroken(broken, delegate { return false; }, delegate { return false; });
+            Runner.Check("entrada fantasma marcada quebrada", broken.IsBroken && broken.BrokenReason != "");
+
+            InstalledProgram msiValid = new InstalledProgram { Name = "MsiApp", WindowsInstaller = true, UninstallString = "MsiExec.exe /I{12345678-1234-1234-1234-1234567890AB}" };
+            UninstallRegistry.DetectBroken(msiValid, delegate { return false; }, delegate { return false; });
+            Runner.Check("MSI valido nao e marcado quebrado", !msiValid.IsBroken);
+
+            InstalledProgram noCmd = new InstalledProgram { Name = "NoCmd", UninstallString = "" };
+            UninstallRegistry.DetectBroken(noCmd, delegate { return false; }, delegate { return false; });
+            Runner.Check("sem comando e sem NoRemove = quebrado", noCmd.IsBroken);
+        }
+
+        static void RegBackupRules()
+        {
+            string[] blockedKeys = new string[]
+            {
+                "",
+                "HKEY_LOCAL_MACHINE",
+                "HKCU",
+                @"HKLM\SOFTWARE",
+                @"HKLM\SOFTWARE\Microsoft",
+                @"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+                @"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+                @"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+                @"HKLM\SOFTWARE\Policies",
+                @"HKLM\SYSTEM\CurrentControlSet\Services\Tcpip",
+                @"HKLM\SAM",
+                @"HKCU\Software\Acme" // profundidade < 4 fora de Uninstall
+            };
+            foreach (string k in blockedKeys)
+                Runner.Check("RegBackup bloqueia chave '" + k + "'", RegBackup.IsProtectedRegistryKey(k));
+
+            Runner.Check("RegBackup permite Uninstall HKLM64", !RegBackup.IsProtectedRegistryKey(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MeuApp"));
+            Runner.Check("RegBackup permite Uninstall HKLM32", !RegBackup.IsProtectedRegistryKey(@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{1234}"));
+            Runner.Check("RegBackup permite Uninstall HKCU", !RegBackup.IsProtectedRegistryKey(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\MeuApp"));
+
+            List<RegKeySnapshot> snaps = new List<RegKeySnapshot>();
+            RegKeySnapshot ks = new RegKeySnapshot { FullPath = @"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MeuApp" };
+            ks.Values.Add(new RegValSnapshot { Name = "", Kind = Microsoft.Win32.RegistryValueKind.String, Value = "Padrao" });
+            ks.Values.Add(new RegValSnapshot { Name = "DisplayName", Kind = Microsoft.Win32.RegistryValueKind.String, Value = "App \"X\" \\ Y" });
+            ks.Values.Add(new RegValSnapshot { Name = "EstimatedSize", Kind = Microsoft.Win32.RegistryValueKind.DWord, Value = 1024 });
+            ks.Values.Add(new RegValSnapshot { Name = "Big", Kind = Microsoft.Win32.RegistryValueKind.QWord, Value = 5L });
+            ks.Values.Add(new RegValSnapshot { Name = "Path", Kind = Microsoft.Win32.RegistryValueKind.ExpandString, Value = "%TEMP%" });
+            ks.Values.Add(new RegValSnapshot { Name = "List", Kind = Microsoft.Win32.RegistryValueKind.MultiString, Value = new string[] { "a", "b" } });
+            ks.Values.Add(new RegValSnapshot { Name = "Bin", Kind = Microsoft.Win32.RegistryValueKind.Binary, Value = new byte[] { 0x0A, 0xFF } });
+            snaps.Add(ks);
+
+            string reg = RegBackup.SerializeRegFile(snaps);
+            Runner.Check("cabecalho reg v5", reg.StartsWith("Windows Registry Editor Version 5.00\r\n\r\n"));
+            Runner.Check("normaliza HKLM no .reg", reg.Contains(@"[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MeuApp]"));
+            Runner.Check("valor padrao @", reg.Contains("@=\"Padrao\""));
+            Runner.Check("escape de aspas e barras", reg.Contains("\"DisplayName\"=\"App \\\"X\\\" \\\\ Y\""));
+            Runner.Check("DWORD hex", reg.Contains("\"EstimatedSize\"=dword:00000400"));
+            Runner.Check("QWORD hex(b)", reg.Contains("\"Big\"=hex(b):05,00,00,00,00,00,00,00"));
+            Runner.Check("ExpandString hex(2)", reg.Contains("\"Path\"=hex(2):"));
+            Runner.Check("MultiString hex(7)", reg.Contains("\"List\"=hex(7):"));
+            Runner.Check("Binary hex", reg.Contains("\"Bin\"=hex:0a,ff"));
+        }
+
+        static void ElevationPolicy()
+        {
+            InstalledProgram hkcu64 = new InstalledProgram { Origin = ProgramOrigin.Hkcu64, IsUserScope = true };
+            InstalledProgram hkcu32 = new InstalledProgram { Origin = ProgramOrigin.Hkcu32, IsUserScope = true };
+            InstalledProgram hklm64 = new InstalledProgram { Origin = ProgramOrigin.Hklm64, IsUserScope = false };
+
+            Runner.Check("HKCU64 exige aviso explicito", UninstallRunner.RequiresExplicitElevationWarning(hkcu64));
+            Runner.Check("HKCU32 exige aviso explicito", UninstallRunner.RequiresExplicitElevationWarning(hkcu32));
+            Runner.Check("HKCU64 nunca eleva silencioso", !UninstallRunner.CanRunElevatedSilently(hkcu64));
+            Runner.Check("HKCU32 nunca eleva silencioso", !UninstallRunner.CanRunElevatedSilently(hkcu32));
+            Runner.Check("HKLM64 nao marca aviso de HKCU", !UninstallRunner.RequiresExplicitElevationWarning(hklm64));
+        }
+    }
+
+    static class Phase2To7Tests
+    {
+        public static void All(string tmp)
+        {
+            Phase2Leftovers();
+            Phase3Steam(tmp);
+            Phase4Appx();
+            Phase5Hunt();
+            Phase6Browsers();
+            Phase7Inspect();
+        }
+
+        static void Phase2Leftovers()
+        {
+            InstalledProgram a = new InstalledProgram { Id = "A", Name = "Acme Writer", Publisher = "Acme Corp", InstallLocation = @"C:\Program Files\Acme\Writer" };
+            InstalledProgram b = new InstalledProgram { Id = "B", Name = "Acme Calc", Publisher = "Acme Corp", InstallLocation = @"C:\Program Files\Acme\Calc" };
+            InstalledProgram[] all = new InstalledProgram[] { a, b };
+
+            Runner.Check("container generico bloqueado", LeftoverScanner.IsSharedPublisherContainer("Google", "Google LLC", a, all));
+            Runner.Check("container do editor compartilhado bloqueado", LeftoverScanner.IsSharedPublisherContainer("Acme Corp", "Acme Corp", a, all));
+            Runner.Check("pasta exclusiva do app nao compartilhada", !LeftoverScanner.IsSharedPublisherContainer("Acme Writer", "Acme Corp", a, all));
+
+            Runner.Check("servico critico WinDefend protegido", RegBackup.IsProtectedService("WinDefend", @"C:\Program Files\Windows Defender\MsMpEng.exe"));
+            Runner.Check("servico svchost protegido", RegBackup.IsProtectedService("FooSvc", @"C:\Windows\System32\svchost.exe -k netsvcs"));
+            Runner.Check("driver .sys protegido", RegBackup.IsProtectedService("MyDrv", @"C:\Windows\System32\drivers\mydrv.sys"));
+            Runner.Check("servico de app terceiro permitido", !RegBackup.IsProtectedService("MeuAppSvc", @"C:\Program Files\MeuApp\svc.exe"));
+        }
+
+        static void Phase3Steam(string tmp)
+        {
+            string modernVdf = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\" \"C:\\\\Program Files (x86)\\\\Steam\"\n\t}\n\t\"1\"\n\t{\n\t\t\"path\" \"D:\\\\SteamLibrary\"\n\t}\n}";
+            List<string> libs1 = SteamScanner.ParseLibraryFolders(modernVdf, @"C:\Program Files (x86)\Steam");
+            Runner.Eq("VDF novo detecta 2 bibliotecas", libs1.Count, 2);
+            Runner.Check("VDF novo inclui D:\\SteamLibrary", libs1.Any(x => x.Equals(@"D:\SteamLibrary", StringComparison.OrdinalIgnoreCase)));
+
+            string legacyVdf = "\"LibraryFolders\"\n{\n\t\"1\" \"E:\\\\Games\\\\Steam\"\n}";
+            List<string> libs2 = SteamScanner.ParseLibraryFolders(legacyVdf, @"C:\Steam");
+            Runner.Eq("VDF legado detecta 2 bibliotecas", libs2.Count, 2);
+
+            string acf = "\"AppState\"\n{\n\t\"appid\" \"620\"\n\t\"name\" \"Portal 2\"\n\t\"installdir\" \"Portal 2\"\n\t\"SizeOnDisk\" \"123456\"\n\t\"LastUpdated\" \"1700000000\"\n}";
+            SteamGame g = SteamScanner.ParseAppManifest(acf, @"D:\SteamLibrary", @"D:\SteamLibrary\steamapps\appmanifest_620.acf");
+            Runner.Check("ACF parseado", g != null && g.AppId == "620" && g.Name == "Portal 2" && g.SizeOnDisk == 123456);
+            Runner.Eq("GameFolder seguro", g.GameFolder, @"D:\SteamLibrary\steamapps\common\Portal 2");
+            Runner.Eq("ShaderCacheFolder esperado", g.ShaderCacheFolder, @"D:\SteamLibrary\steamapps\shadercache\620");
+
+            // Correcao #4
+            Runner.Eq("installdir vazio rejeitado", SteamScanner.ResolveSafeGameFolder(@"D:\Steam", ""), "");
+            Runner.Eq("installdir .. rejeitado", SteamScanner.ResolveSafeGameFolder(@"D:\Steam", "..\\other"), "");
+            string mf = Path.Combine(tmp, "appmanifest_999.acf");
+            File.WriteAllText(mf, acf);
+            Runner.Check("manifest existente bloqueia limpeza pos", !SteamScanner.CanCleanPostUninstall(mf));
+            File.Delete(mf);
+            Runner.Check("manifest removido libera limpeza pos", SteamScanner.CanCleanPostUninstall(mf));
+            Runner.Check("userdata protegido", SteamScanner.IsProtectedSavePath(@"C:\Program Files (x86)\Steam\userdata\12345"));
+            Runner.Check("Saved Games protegido", SteamScanner.IsProtectedSavePath(@"C:\Users\Joao\Saved Games\Game"));
+            Runner.Check("cliente Steam detectado", SteamScanner.IsSteamClientProgram(new InstalledProgram { Name = "Steam", Publisher = "Valve Corporation" }));
+        }
+
+        static void Phase4Appx()
+        {
+            AppxApp store = new AppxApp { Name = "Microsoft.WindowsStore" };
+            AppxManager.EvaluateProtection(store);
+            Runner.Check("Store protegida", store.IsProtected);
+
+            AppxApp wv = new AppxApp { Name = "Microsoft.WebView2Runtime" };
+            AppxManager.EvaluateProtection(wv);
+            Runner.Check("WebView2 protegido", wv.IsProtected);
+
+            AppxApp fw = new AppxApp { Name = "Some.Framework", IsFramework = true };
+            AppxManager.EvaluateProtection(fw);
+            Runner.Check("Framework protegido", fw.IsProtected);
+
+            AppxApp nonRem = new AppxApp { Name = "Some.SystemApp", NonRemovable = true };
+            AppxManager.EvaluateProtection(nonRem);
+            Runner.Check("NonRemovable protegido", nonRem.IsProtected);
+
+            AppxApp normal = new AppxApp { Name = "Contoso.MeuApp", SignatureKind = "Developer" };
+            AppxManager.EvaluateProtection(normal);
+            Runner.Check("App comum removivel", !normal.IsProtected);
+
+            bool can; string expl;
+            AppxManager.EvaluateEdgeStatus(true, @"C:\Edge\setup.exe --uninstall", out can, out expl);
+            Runner.Check("Edge com NoRemove=1 nao desinstalavel", !can);
+            Runner.Check("Edge explica edge://settings/system sem Policies", expl.Contains("edge://settings/system"));
+            AppxManager.EvaluateEdgeStatus(false, @"C:\Edge\setup.exe --uninstall", out can, out expl);
+            Runner.Check("Edge com NoRemove=0 desinstalavel", can);
+        }
+
+        static void Phase5Hunt()
+        {
+            string r;
+            Runner.Check("bloqueia proprio PID", HuntEngine.IsBlockedTarget(1234, 1234, "WinFolderCleaner", @"C:\App\wfc.exe", out r));
+            Runner.Check("bloqueia explorer", HuntEngine.IsBlockedTarget(500, 1234, "explorer", @"C:\Windows\explorer.exe", out r));
+            Runner.Check("bloqueia System32", HuntEngine.IsBlockedTarget(600, 1234, "tool", @"C:\Windows\System32\tool.exe", out r));
+            Runner.Check("permite app terceiro", !HuntEngine.IsBlockedTarget(900, 1234, "MyNotepad", @"C:\Program Files\MyNotepad\app.exe", out r));
+            Runner.Check("detecta Shell_TrayWnd", HuntEngine.IsTrayOrTaskbarClass("Shell_TrayWnd"));
+            Runner.Check("detecta XAML tray overflow", HuntEngine.IsTrayOrTaskbarClass("TopLevelWindowForOverflowXamlIsland"));
+            Runner.Check("janela normal nao e bandeja", !HuntEngine.IsTrayOrTaskbarClass("Notepad"));
+        }
+
+        static void Phase6Browsers()
+        {
+            string ls = "{\"profile\":{\"info_cache\":{\"Default\":{\"name\":\"Pessoal\"},\"Profile 1\":{\"name\":\"Trabalho\"}}}}";
+            Dictionary<string, string> profs = BrowserCleaner.ParseChromiumProfiles(ls);
+            Runner.Eq("Chromium perfis count", profs.Count, 2);
+            Runner.Eq("Chromium Default", profs["Default"], "Pessoal");
+            Runner.Eq("Chromium Profile 1", profs["Profile 1"], "Trabalho");
+
+            string ini = "[Profile0]\nName=default-release\nIsRelative=1\nPath=Profiles/abc.default-release\n";
+            List<FirefoxProfileInfo> fps = BrowserCleaner.ParseFirefoxProfilesIni(ini, @"C:\AppData\Roaming\Mozilla\Firefox", @"C:\AppData\Local\Mozilla\Firefox");
+            Runner.Eq("Firefox perfil detectado", fps.Count, 1);
+            Runner.Check("Firefox LocalCachePath mapeado", fps[0].LocalCachePath.EndsWith(@"Profiles\abc.default-release"));
+
+            string[] protectedFiles = new string[]
+            {
+                @"C:\Profile\Login Data",
+                @"C:\Profile\Bookmarks",
+                @"C:\Profile\Web Data",
+                @"C:\Profile\Extensions\abc\manifest.json",
+                @"C:\Profile\key4.db",
+                @"C:\Profile\logins.json",
+                @"C:\Profile\places.sqlite"
+            };
+            foreach (string pf in protectedFiles)
+                Runner.Check("bloqueia arquivo sensivel " + pf, BrowserCleaner.IsProtectedBrowserFile(pf));
+            Runner.Check("nao bloqueia Cache_Data", !BrowserCleaner.IsProtectedBrowserFile(@"C:\Profile\Cache\Cache_Data\f_0001"));
+        }
+
+        static void Phase7Inspect()
+        {
+            Runner.Check("identifica WinSxS", FileInspect.FindSpecialWindowsItem(@"C:\Windows\WinSxS") != null);
+            Runner.Check("identifica Windows.old", FileInspect.FindSpecialWindowsItem(@"C:\Windows.old") != null);
+            Runner.Check("identifica hiberfil.sys", FileInspect.FindSpecialWindowsItem(@"C:\hiberfil.sys") != null);
+            Runner.Check("identifica pagefile.sys", FileInspect.FindSpecialWindowsItem(@"C:\pagefile.sys") != null);
+            Runner.Check("identifica Installer", FileInspect.FindSpecialWindowsItem(@"C:\Windows\Installer") != null);
+            Runner.Check("pasta comum nao e especial", FileInspect.FindSpecialWindowsItem(@"C:\Users\Joao\Fotos") == null);
+
+            string prev;
+            Runner.Check("previa texto UTF-8 aceita", FileInspect.TryBuildTextPreview(Encoding.UTF8.GetBytes("linha 1\nlinha 2"), out prev) && prev.Contains("linha 1"));
+            Runner.Check("previa binario rejeitada", !FileInspect.TryBuildTextPreview(new byte[] { 0x4D, 0x5A, 0x00, 0x90 }, out prev));
+
+            // Testes de polimento v4.5: icone Appx, ResolveBrowserExe, OpenablePathOf e CleanPage.OpenMode
+            string fakeDir = Path.Combine(Path.GetTempPath(), "wfc-appx-logo-" + Guid.NewGuid().ToString("N").Substring(0, 6));
+            try
+            {
+                string assets = Path.Combine(fakeDir, "Assets");
+                Directory.CreateDirectory(assets);
+                File.WriteAllText(Path.Combine(fakeDir, "AppxManifest.xml"),
+                    "<Package><Applications><Application><VisualElements Square44x44Logo=\"Assets\\Logo.png\" /></Application></Applications></Package>");
+                File.WriteAllBytes(Path.Combine(assets, "Logo.scale-200.png"), new byte[] { 137, 80, 78, 71 });
+                File.WriteAllBytes(Path.Combine(assets, "Logo.contrast-white.png"), new byte[] { 137, 80, 78, 71 });
+                string logo = AppxManager.ResolveAppxLogo(fakeDir);
+                Runner.Check("ResolveAppxLogo acha scale-200 e pula contrast-white", logo.EndsWith("Logo.scale-200.png", StringComparison.OrdinalIgnoreCase));
+                Runner.Eq("OpenablePathOf pasta existente", LeftoverDialog.OpenablePathOf(new LeftoverItem { Kind = LeftoverKind.Folder, Target = assets }), assets);
+                Runner.Eq("OpenablePathOf registro vazio", LeftoverDialog.OpenablePathOf(new LeftoverItem { Kind = LeftoverKind.RegistryKey, Target = @"HKCU\Software\Test" }), "");
+            }
+            finally { try { if (Directory.Exists(fakeDir)) Directory.Delete(fakeDir, true); } catch { } }
+
+            Runner.Eq("ResolveBrowserExe desconhecido nao lanca excecao", BrowserCleaner.ResolveBrowserExe("BrowserInexistenteXYZ", new string[] { "no_such_browser_xyz" }), "");
+
+            using (CleanPage cp = new CleanPage())
+            {
+                cp.OpenMode(1, 0, "");
+                Runner.Eq("CleanPage OpenMode(1) = Navegadores", cp.ActiveMode, 1);
+                cp.OpenMode(0, 1, "");
+                Runner.Eq("CleanPage OpenMode(0,1) volta para Sistema e caches", cp.ActiveMode, 0);
+                Runner.Eq("CleanPage OpenMode(0,1) filtro Recomendados", cp.ActiveFilter, 1);
+            }
         }
     }
 }

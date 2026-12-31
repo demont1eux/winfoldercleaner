@@ -226,7 +226,7 @@ namespace WinFolderCleanerApp
             MainForm mf = FindForm() as MainForm;
             switch (m.FixAction)
             {
-                case "clean": if (mf != null) mf.ShowTab(2); break;
+                case "clean": if (mf != null) mf.OpenClean(0, 1, ""); break;
                 case "startup": if (mf != null) mf.ShowTab(3); break;
                 case "processes": if (mf != null) mf.ShowTab(5); break;
                 case "sfc":
