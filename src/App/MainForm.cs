@@ -36,6 +36,10 @@ namespace WinFolderCleanerApp
         readonly SettingsPage settings = new SettingsPage();
         readonly UninstallPage uninstall = new UninstallPage();
         readonly SidebarDiskCard diskCard = new SidebarDiskCard();
+        readonly Label verLbl = new Label();
+        readonly List<Label> navHeadings = new List<Label>();
+        readonly List<string> navHeadingKeys = new List<string>();
+        readonly List<string> tabOrigNames = new List<string>();
         readonly FlatBtn btnUpdate, btnTheme;
         readonly PictureBox pic = new PictureBox();
         UpdateInfo latestUpdate;
@@ -100,6 +104,7 @@ namespace WinFolderCleanerApp
             home.GoClean = delegate(int m, int f, string selId) { OpenClean(m, f, selId); };
             disks.OpenMap = delegate(string root) { ShowTab(12); storage.ScanDir(root, true); };
             settings.ThemeChanged = delegate { ApplyThemeNow(); };
+            settings.LanguageChanged = delegate { ApplyLanguageNow(); };
             settings.OpenUpdatesRequested = delegate { OpenUpdateCenter(); };
 
             int sideW = Theme.Px(236);
@@ -130,8 +135,7 @@ namespace WinFolderCleanerApp
             logo.TextAlign = ContentAlignment.MiddleLeft;
             sidebar.Controls.Add(logo);
 
-            Label verLbl = new Label();
-            verLbl.Text = "Versão " + ver; verLbl.Tag = "accent";
+            verLbl.Text = Lang.T("version") + ver; verLbl.Tag = "accent";
             verLbl.Font = Theme.F(8.0f, FontStyle.Regular); verLbl.ForeColor = Theme.Accent; verLbl.BackColor = Theme.Panel;
             verLbl.SetBounds(Theme.Px(52), Theme.Px(33), sideW - Theme.Px(58), Theme.Px(17));
             verLbl.TextAlign = ContentAlignment.MiddleLeft;
@@ -175,7 +179,7 @@ namespace WinFolderCleanerApp
             diskCard.Click += delegate { ShowTab(12); };
             sidebar.Controls.Add(diskCard);
 
-            btnTheme = new FlatBtn("Tema: " + Theme.ModeName(Theme.CurrentMode), 0, Ico.Monitor);
+            btnTheme = new FlatBtn(Lang.T("theme_prefix") + Theme.ModeName(Theme.CurrentMode), 0, Ico.Monitor);
             btnTheme.Dropdown = true;
             btnTheme.Font = Theme.F(8.6f, FontStyle.Regular);
             btnTheme.Height = Theme.Px(32);
@@ -186,7 +190,7 @@ namespace WinFolderCleanerApp
             btnTheme.Click += delegate { ShowThemeMenu(); };
             sidebar.Controls.Add(btnTheme);
 
-            btnUpdate = new FlatBtn("Atualizações", 0, Ico.Refresh);
+            btnUpdate = new FlatBtn(Lang.T("updates"), 0, Ico.Refresh);
             btnUpdate.Font = Theme.F(8.6f, FontStyle.Regular);
             btnUpdate.Height = Theme.Px(32);
             btnUpdate.Width = sideW - Theme.Px(24);
@@ -206,6 +210,7 @@ namespace WinFolderCleanerApp
             HandleCreated += delegate { Theme.DarkTitle(this); };
             Shown += delegate
             {
+                ApplyLanguageNow();
                 ShowTab(tab);
                 RefreshSidebarDisk();
                 CheckUpdatesSilently();
@@ -300,6 +305,8 @@ namespace WinFolderCleanerApp
                 h.SetBounds(Theme.Px(16), y, sideW - Theme.Px(30), Theme.Px(16));
                 h.TextAlign = ContentAlignment.MiddleLeft;
                 h.MouseWheel += delegate(object s, MouseEventArgs me) { ScrollNav(-Math.Sign(me.Delta) * Theme.Px(36)); };
+                navHeadings.Add(h);
+                navHeadingKeys.Add(Theme.Sentence(heading));
                 navHost.Controls.Add(h);
                 y += Theme.Px(17);
             }
@@ -314,6 +321,8 @@ namespace WinFolderCleanerApp
                 b.Click += delegate { ShowTab(k); };
                 b.MouseWheel += delegate(object s, MouseEventArgs me) { ScrollNav(-Math.Sign(me.Delta) * Theme.Px(36)); };
                 tabs[k] = b;
+                while (tabOrigNames.Count <= k) tabOrigNames.Add("");
+                tabOrigNames[k] = it.Name;
                 navHost.Controls.Add(b);
                 y += Theme.Px(27);
             }
@@ -353,9 +362,26 @@ namespace WinFolderCleanerApp
             m.Show(btnTheme, new Point(0, -m.Height - 2));
         }
 
+        void ApplyLanguageNow()
+        {
+            verLbl.Text = Lang.T("version") + Updater.CurrentVersion();
+            btnTheme.Text = Lang.T("theme_prefix") + Theme.ModeName(Theme.CurrentMode);
+            if (latestUpdate == null || !latestUpdate.HasUpdate) btnUpdate.Text = Lang.T("updates");
+            for (int i = 0; i < navHeadings.Count && i < navHeadingKeys.Count; i++)
+                navHeadings[i].Text = Lang.Tr(navHeadingKeys[i]);
+            for (int i = 0; i < tabs.Length && i < tabOrigNames.Count; i++)
+                if (tabs[i] != null && !string.IsNullOrEmpty(tabOrigNames[i]))
+                {
+                    tabs[i].Text = Lang.Tr(tabOrigNames[i]);
+                    tabs[i].Invalidate();
+                }
+            foreach (ListPage pg in pages) if (pg != null) Lang.TranslateTree(pg);
+            sidebar.Invalidate();
+        }
+
         void ApplyThemeNow()
         {
-            btnTheme.Text = "Tema: " + Theme.ModeName(Theme.CurrentMode);
+            btnTheme.Text = Lang.T("theme_prefix") + Theme.ModeName(Theme.CurrentMode);
             Theme.DarkTitle(this);
             Theme.ApplyRecursive(this);
             pic.BackColor = Theme.Blend(Theme.Accent, Theme.IsLight ? 22 : 28, Theme.Panel);

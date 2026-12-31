@@ -175,17 +175,22 @@ namespace WinFolderCleanerApp
         readonly int[] StartTabs = { 15, 0, 1, 2, 17, 10, 8, 9 };
         readonly string[] StartTabNames = { "Início (Resumo)", "Pastas", "Scanner", "Limpeza", "Desinstalador", "Saúde & Diagnóstico", "Desempenho", "HUD" };
 
-        DarkCheck ckAppAuto, ckMinAuto, ckHudAuto, ckAutoUpd;
+        DarkCheck ckAppAuto, ckMinAuto, ckHudAuto, ckAutoUpd, ckAtcSyncTheme, ckAtcSafeMode;
         DarkSelect cbStartTab;
         TextBox tbHex;
         FlatBtn btnPickColor, btnApplyHex, btnElevate, btnOpenData, btnClearLogs, btnResetDefaults, btnCheckUpd;
-        Label lblHexPrev;
+        FlatBtn btnAtcPrimary, btnAtcUpdate, btnAtcGitHub, btnAtcExport, btnAtcImport, btnAtcFolder;
+        BufferedPanel atcCard;
+        Label lblHexPrev, lblAtcStatus, lblAtcMeta;
+        AutoTeskStatus lastAtcStatus;
         SmoothScroller smooth;
         int scrollY, contentH, lastScrollApplied;
-        bool loadingUi;
+        bool loadingUi, atcChecking;
 
         public Action ThemeChanged;
+        public Action LanguageChanged;
         public Action OpenUpdatesRequested;
+        readonly FlatBtn[] langBtns = new FlatBtn[3];
 
         public SettingsPage() : base("Configurações", "Aparência, temas, cor personalizada, inicialização com o Windows e preferências do programa")
         {
@@ -237,6 +242,26 @@ namespace WinFolderCleanerApp
         void BuildUi()
         {
             int y = 4;
+            Section(ref y, Lang.T("lang_section"), Lang.T("lang_desc"));
+            AppLang[] langs = new AppLang[] { AppLang.En, AppLang.Pt, AppLang.Es };
+            string[] lNames = new string[] { "English", "Português", "Español" };
+            for (int i = 0; i < 3; i++)
+            {
+                AppLang lg = langs[i];
+                FlatBtn lb = new FlatBtn(lNames[i], 3);
+                lb.Click += delegate
+                {
+                    Lang.Set(lg, true);
+                    SyncLangButtons();
+                    Lang.TranslateTree(this);
+                    if (LanguageChanged != null) LanguageChanged();
+                    Toast(Lang.T("lang_changed") + ": " + Lang.DisplayName(lg), ToastKind.Success);
+                };
+                langBtns[i] = lb;
+                AddAt(lb, i * 150, y, 140, 32);
+            }
+            y += 46;
+
             Section(ref y, "Temas e aparência", "Escolha o tema visual do programa ou defina qualquer cor de destaque personalizada.");
 
             gallery.Picked += delegate(ThemeMode m)
@@ -362,6 +387,84 @@ namespace WinFolderCleanerApp
             AddAt(cbStartTab, 216, y, 220, 30);
             y += 48;
 
+            Section(ref y, "AutoTeskClicker — Auto Clicker, Teclas & Macros", "Baixe, atualize e gerencie as configurações (JSON / AutoClickerPro.ini) direto pelo WinFolderCleaner.");
+
+            atcCard = new BufferedPanel { BackColor = Theme.Panel, Tag = "panel" };
+            atcCard.Paint += delegate(object s, PaintEventArgs pe)
+            {
+                Graphics g = pe.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Theme.Bg);
+                Theme.FillRound(g, new Rectangle(0, 0, atcCard.Width - 1, atcCard.Height - 1), Theme.RadiusCard, Theme.Panel, Theme.Border);
+                Color strip = lastAtcStatus != null && lastAtcStatus.Installed
+                    ? (lastAtcStatus.HasUpdate ? Theme.Amber : Theme.Green)
+                    : Theme.Accent;
+                Theme.FillRound(g, new Rectangle(Theme.Px(3), Theme.Px(12), Theme.Px(3), Math.Max(10, atcCard.Height - Theme.Px(24))), Theme.Px(2), strip, null);
+            };
+            lblAtcStatus = new Label { Text = "AutoTeskClicker — verificando...", ForeColor = Theme.Text, BackColor = Theme.Panel, Font = Theme.FSU(10.0f), AutoSize = false, UseMnemonic = false };
+            lblAtcStatus.SetBounds(Theme.Px(18), Theme.Px(12), Theme.Px(540), Theme.Px(22));
+            atcCard.Controls.Add(lblAtcStatus);
+
+            lblAtcMeta = new Label { Text = "Pasta integrada: %APPDATA%\\WinFolderCleaner\\AutoTeskClicker", ForeColor = Theme.Muted, BackColor = Theme.Panel, Font = Theme.F(8.4f, FontStyle.Regular), AutoSize = false, Tag = "muted", UseMnemonic = false };
+            lblAtcMeta.SetBounds(Theme.Px(18), Theme.Px(34), Theme.Px(680), Theme.Px(20));
+            atcCard.Controls.Add(lblAtcMeta);
+
+            AddAt(atcCard, 0, y, 760, 64, true);
+            y += 74;
+
+            btnAtcPrimary = new FlatBtn("Baixar AutoTeskClicker", 1, Ico.Sparkle);
+            btnAtcPrimary.Click += delegate { HandleAtcPrimaryAction(); };
+            AddAt(btnAtcPrimary, 0, y, 224, 34);
+
+            btnAtcUpdate = new FlatBtn("Atualizar / Verificar", 0, Ico.Refresh);
+            btnAtcUpdate.Click += delegate { HandleAtcCheckOrUpdate(true); };
+            AddAt(btnAtcUpdate, 234, y, 196, 34);
+
+            btnAtcGitHub = new FlatBtn("Página no GitHub", 0, Ico.External);
+            btnAtcGitHub.Click += delegate
+            {
+                try { Process.Start(AutoTeskBridge.GitHubUrl); }
+                catch (Exception ex) { Info(this, ex.Message); }
+            };
+            AddAt(btnAtcGitHub, 440, y, 174, 34);
+            y += 42;
+
+            ckAtcSyncTheme = new DarkCheck { Text = "Sincronizar tema do AutoTeskClicker com o WinFolderCleaner", ForeColor = Theme.Text, BackColor = Theme.Bg };
+            ckAtcSyncTheme.CheckedChanged += delegate
+            {
+                if (loadingUi) return;
+                AutoTeskBridge.SetQuickOption("SyncThemeWithWinFolder", ckAtcSyncTheme.Checked);
+                Toast(ckAtcSyncTheme.Checked ? "Sincronização de tema ativada" : "Sincronização de tema desativada", ToastKind.Info);
+            };
+            AddAt(ckAtcSyncTheme, 0, y, 540, 26, true);
+            y += 26;
+
+            ckAtcSafeMode = new DarkCheck { Text = "Pausar cliques sobre o AutoTeskClicker (Recomendado)", ForeColor = Theme.Text, BackColor = Theme.Bg };
+            ckAtcSafeMode.CheckedChanged += delegate
+            {
+                if (loadingUi) return;
+                AutoTeskBridge.SetQuickOption("PauseOverOwnWindow", ckAtcSafeMode.Checked);
+                Toast(ckAtcSafeMode.Checked ? "Pausa sobre o app ativada (Recomendado)" : "Pausa sobre o app desativada", ToastKind.Info);
+            };
+            AddAt(ckAtcSafeMode, 0, y, 540, 26, true);
+            y += 34;
+
+            btnAtcExport = new FlatBtn("Exportar config (.json)", 0, Ico.Export);
+            btnAtcExport.Click += delegate { ExportAtcConfig(); };
+            AddAt(btnAtcExport, 0, y, 210, 34);
+
+            btnAtcImport = new FlatBtn("Importar (.json / .ini)", 0, Ico.Refresh);
+            btnAtcImport.Click += delegate { ImportAtcConfig(); };
+            AddAt(btnAtcImport, 220, y, 210, 34);
+
+            btnAtcFolder = new FlatBtn("Abrir pasta de config", 0, Ico.Folder);
+            btnAtcFolder.Click += delegate
+            {
+                try { Directory.CreateDirectory(AutoTeskBridge.Dir()); Process.Start("explorer.exe", "\"" + AutoTeskBridge.Dir() + "\""); }
+                catch (Exception ex) { Info(this, ex.Message); }
+            };
+            AddAt(btnAtcFolder, 440, y, 194, 34);
+            y += 48;
+
             Section(ref y, "Atualizações, permissões e dados", "Verificação de novas versões no GitHub, permissão de administrador e arquivos locais.");
 
             ckAutoUpd = new DarkCheck { Text = "Verificar atualizações automaticamente ao abrir o programa", ForeColor = Theme.Text, BackColor = Theme.Bg };
@@ -466,11 +569,167 @@ namespace WinFolderCleanerApp
         {
             AppPrefs.Load();
             SyncUi();
+            CheckAtcStatusAsync(false);
+        }
+
+        void HandleAtcPrimaryAction()
+        {
+            if (AutoTeskBridge.IsInstalled())
+            {
+                string err = AutoTeskBridge.Launch();
+                if (err != null) Info(this, err);
+                else Toast("AutoTeskClicker aberto!", ToastKind.Success);
+                return;
+            }
+            HandleAtcCheckOrUpdate(true);
+        }
+
+        void HandleAtcCheckOrUpdate(bool downloadIfAvailable)
+        {
+            if (atcChecking) return;
+            atcChecking = true;
+            btnAtcUpdate.Enabled = false;
+            lblAtcStatus.Text = "Consultando GitHub (" + AutoTeskBridge.Repo + ")...";
+            Work.Run(delegate
+            {
+                AutoTeskStatus st = AutoTeskBridge.CheckStatus(true);
+                Work.Post(this, delegate
+                {
+                    atcChecking = false;
+                    btnAtcUpdate.Enabled = true;
+                    lastAtcStatus = st;
+                    SyncAtcUi();
+                    if (!downloadIfAvailable) return;
+                    if (st.Offline)
+                    {
+                        Info(this, string.IsNullOrEmpty(st.Error) ? "Não foi possível consultar o GitHub agora." : st.Error);
+                        return;
+                    }
+                    if (st.Latest == null || string.IsNullOrEmpty(st.Latest.ExeUrl))
+                    {
+                        Info(this, "Nenhuma release com executável publicada em github.com/" + AutoTeskBridge.Repo + " ainda.");
+                        return;
+                    }
+                    if (st.Installed && !st.HasUpdate)
+                    {
+                        Toast("AutoTeskClicker já está atualizado (v" + st.InstalledVersion + ").", ToastKind.Success);
+                        return;
+                    }
+                    string verb = st.Installed ? ("Atualizar para v" + st.Latest.VersionStr + "?") : ("Baixar e instalar AutoTeskClicker v" + st.Latest.VersionStr + "?");
+                    if (!Confirm(this, verb + "\n\nO arquivo será salvo em:\n" + AutoTeskBridge.Dir() + "\ncom verificação de integridade PE + SHA-256.", "AutoTeskClicker", false, st.Installed ? "Atualizar" : "Baixar", "Cancelar"))
+                        return;
+                    ReleaseItem rel = st.Latest;
+                    Op op = new Op { Title = "Baixando AutoTeskClicker v" + rel.VersionStr, Cancellable = true };
+                    ProgressPanel.Go(op, delegate(Op o)
+                    {
+                        string err = AutoTeskBridge.DownloadOrUpdate(rel, o);
+                        if (err != null) o.Error = err;
+                    }, delegate
+                    {
+                        lastAtcStatus = new AutoTeskStatus { Installed = AutoTeskBridge.IsInstalled(), InstalledVersion = AutoTeskBridge.InstalledVersion(), CheckedOnline = true, Latest = rel, HasUpdate = false };
+                        SyncAtcUi();
+                    });
+                });
+            });
+        }
+
+        void CheckAtcStatusAsync(bool force)
+        {
+            if (atcChecking) return;
+            atcChecking = true;
+            Work.Run(delegate
+            {
+                AutoTeskStatus st = AutoTeskBridge.CheckStatus(force);
+                Work.Post(this, delegate
+                {
+                    atcChecking = false;
+                    lastAtcStatus = st;
+                    if (!IsDisposed) SyncAtcUi();
+                });
+            });
+        }
+
+        void ExportAtcConfig()
+        {
+            using (SaveFileDialog dlg = new SaveFileDialog { Filter = "Backup AutoTeskClicker (*.json)|*.json", FileName = "AutoTeskClicker-config.json" })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    AutoTeskBridge.ExportConfig(dlg.FileName);
+                    Toast("Configuração do AutoTeskClicker exportada!", ToastKind.Success);
+                }
+                catch (Exception ex) { Info(this, "Erro ao exportar: " + ex.Message); }
+            }
+        }
+
+        void ImportAtcConfig()
+        {
+            using (OpenFileDialog dlg = new OpenFileDialog { Filter = "AutoTeskClicker / AutoClickerPro (*.json;*.ini)|*.json;*.ini|Todos (*.*)|*.*" })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                AutoTeskImportResult res = AutoTeskBridge.ImportConfig(dlg.FileName);
+                if (!res.Ok) { Info(this, res.Message); return; }
+                SyncAtcUi();
+                Toast(res.Message, ToastKind.Success);
+            }
+        }
+
+        void SyncAtcUi()
+        {
+            bool prev = loadingUi;
+            loadingUi = true;
+            bool installed = AutoTeskBridge.IsInstalled();
+            string ver = installed ? AutoTeskBridge.InstalledVersion() : "";
+            AutoTeskConfigSummary sum = AutoTeskBridge.ReadConfigSummary();
+            ckAtcSyncTheme.Checked = sum.SyncTheme;
+            ckAtcSafeMode.Checked = sum.PauseOverOwnWindow;
+
+            if (!installed)
+            {
+                lblAtcStatus.Text = lastAtcStatus != null && lastAtcStatus.Latest != null
+                    ? "AutoTeskClicker não instalado · disponível v" + lastAtcStatus.Latest.VersionStr
+                    : "AutoTeskClicker não instalado";
+                lblAtcStatus.ForeColor = Theme.Text;
+                btnAtcPrimary.Text = Lang.Tr("Baixar AutoTeskClicker");
+                btnAtcPrimary.Style = 1;
+                btnAtcPrimary.BtnIcon = Ico.Sparkle;
+            }
+            else if (lastAtcStatus != null && lastAtcStatus.HasUpdate && lastAtcStatus.Latest != null)
+            {
+                lblAtcStatus.Text = "Instalado v" + ver + " · Nova versão disponível: v" + lastAtcStatus.Latest.VersionStr;
+                lblAtcStatus.ForeColor = Theme.Amber;
+                btnAtcPrimary.Text = Lang.Tr("Abrir AutoTeskClicker");
+                btnAtcPrimary.Style = 4;
+                btnAtcPrimary.BtnIcon = Ico.External;
+            }
+            else
+            {
+                lblAtcStatus.Text = "AutoTeskClicker v" + (ver != "" ? ver : "1.0.0") + " instalado" + (lastAtcStatus != null && lastAtcStatus.CheckedOnline ? " · Atualizado" : "");
+                lblAtcStatus.ForeColor = Theme.Green;
+                btnAtcPrimary.Text = Lang.Tr("Abrir AutoTeskClicker");
+                btnAtcPrimary.Style = 4;
+                btnAtcPrimary.BtnIcon = Ico.External;
+            }
+            lblAtcMeta.Text = "Pausa sobre app: " + (sum.PauseOverOwnWindow ? "Sim (Recomendado)" : "Não") + " · Macros: " + sum.MacrosCount + " · Teclas: " + sum.RulesCount + " · " + AutoTeskBridge.Dir();
+            atcCard.Invalidate();
+            btnAtcPrimary.Invalidate();
+            loadingUi = prev;
+        }
+
+        void SyncLangButtons()
+        {
+            AppLang[] langs = new AppLang[] { AppLang.En, AppLang.Pt, AppLang.Es };
+            for (int i = 0; i < 3; i++)
+            {
+                if (langBtns[i] != null) { langBtns[i].Active = (Lang.Current == langs[i]); langBtns[i].Invalidate(); }
+            }
         }
 
         void SyncUi()
         {
             loadingUi = true;
+            SyncLangButtons();
             tbHex.Text = Theme.ColorToHex(Theme.Accent);
             lblHexPrev.BackColor = Theme.Bg;
             lblHexPrev.Invalidate();
@@ -492,6 +751,7 @@ namespace WinFolderCleanerApp
             int idx = Array.IndexOf(StartTabs, AppPrefs.StartTab);
             cbStartTab.SelectedIndex = idx >= 0 ? idx : 0;
             ckAutoUpd.Checked = Updater.AutoCheckEnabled();
+            SyncAtcUi();
             loadingUi = false;
         }
 

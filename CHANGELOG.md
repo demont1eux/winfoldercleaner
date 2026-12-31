@@ -16,6 +16,8 @@
 - **Modo Caça aprimorado**: cursor de mira de alto contraste desenhado em GDI+, moldura luminosa em tempo real destacando a janela alvo (`WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`), badge com processo/PID e ícone real na janela e no diálogo de resultado.
 - **Navegação exata para Limpeza**: botões `Limpar caches`, `Revisar e limpar` e o atalho da aba `Saúde` agora abrem sempre `Limpeza › Sistema e caches` com o filtro e seleção corretos, mesmo se a sub-aba `Navegadores` estivesse aberta antes.
 - **Visualizadores avançados (Armazenamento)**: painel lateral de detalhes com dono NTFS, editor, assinatura digital Authenticode (`WinVerifyTrust`), datas, prévia de imagens e textos, botão **Quem usa?** (`FileLock`), seleção múltipla com soma total antes de excluir e explicador oficial para itens do Windows (`WinSxS`, `Windows.old`, `hiberfil.sys`, `pagefile.sys`, `Installer`).
+- **Integração com o AutoTeskClicker**: nova seção nas Configurações para baixar/atualizar o [AutoTeskClicker](https://github.com/demont1eux/AutoTeskClicker) com verificação PE + SHA-256, abrir em 1 clique, exportar/importar `.json` e `AutoClickerPro.ini` legado e sincronizar tema/idioma.
+- **Idioma (English / Português / Español)**: seletor de idioma nas Configurações (padrão inglês) sincronizado via `%APPDATA%\WinFolderCleaner\lang.txt` com o AutoTeskClicker.
 - **Testes isolados**: `AppPaths.OverrideDir` impede que testes automatizados toquem nos dados reais em `%APPDATA%\WinFolderCleaner`.
 
 ## 4.4.0

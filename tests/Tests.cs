@@ -80,6 +80,7 @@ namespace WinFolderCleanerApp.Tests
             Run("v3.5: conexões, arquivos em uso, prioridade, limpeza e ajustes", delegate { V35Tests.All(tmp); });
             Run("Fase 1: Desinstalador, UninstallGuard e RegBackup", delegate { Phase1Tests.All(tmp); });
             Run("Fases 2-7: Sobras, Steam, Appx/Edge, Modo Caca, Navegadores e Visualizadores", delegate { Phase2To7Tests.All(tmp); });
+            Run("Integracao AutoTeskClicker (ponte, config, import/export, .ini)", delegate { AutoTeskTests.All(tmp); });
 
             try { Directory.Delete(tmp, true); } catch { }
             Console.WriteLine();
@@ -1616,6 +1617,62 @@ namespace WinFolderCleanerApp.Tests
                 Runner.Eq("CleanPage OpenMode(0,1) volta para Sistema e caches", cp.ActiveMode, 0);
                 Runner.Eq("CleanPage OpenMode(0,1) filtro Recomendados", cp.ActiveFilter, 1);
             }
+        }
+    }
+
+    static class AutoTeskTests
+    {
+        public static void All(string tmp)
+        {
+            Runner.Check("Dir dentro de AppPaths.Dir", AutoTeskBridge.Dir().StartsWith(AppPaths.Dir(), StringComparison.OrdinalIgnoreCase));
+            Runner.Check("ExePath termina em AutoTeskClicker.exe", AutoTeskBridge.ExePath().EndsWith("AutoTeskClicker.exe", StringComparison.OrdinalIgnoreCase));
+
+            AutoTeskBridge.SetQuickOption("SyncThemeWithWinFolder", false);
+            AutoTeskBridge.SetQuickOption("SafeModeEnabled", true);
+            AutoTeskConfigSummary s1 = AutoTeskBridge.ReadConfigSummary();
+            Runner.Check("config.json criado", s1.HasConfigFile);
+            Runner.Check("SyncTheme salvo como false", !s1.SyncTheme);
+            Runner.Check("SafeMode salvo como true", s1.SafeMode);
+
+            Directory.CreateDirectory(AutoTeskBridge.MacrosDir());
+            File.WriteAllText(Path.Combine(AutoTeskBridge.MacrosDir(), "DemoMacro.json"), "{\"Name\":\"DemoMacro\",\"Steps\":[{\"Kind\":8,\"DelayMs\":200}]}", Encoding.UTF8);
+            string bundle = Path.Combine(tmp, "atc-bundle.json");
+            AutoTeskBridge.ExportConfig(bundle);
+            Runner.Check("ExportConfig gerou JSON", File.Exists(bundle));
+
+            File.Delete(Path.Combine(AutoTeskBridge.MacrosDir(), "DemoMacro.json"));
+            AutoTeskImportResult imp = AutoTeskBridge.ImportConfig(bundle);
+            Runner.Check("ImportConfig JSON ok", imp.Ok);
+            Runner.Eq("ImportConfig restaurou macro", imp.MacrosImported, 1);
+            Runner.Check("DemoMacro.json restaurada", File.Exists(Path.Combine(AutoTeskBridge.MacrosDir(), "DemoMacro.json")));
+
+            string iniPath = Path.Combine(tmp, "AutoClickerPro.ini");
+            File.WriteAllText(iniPath, "[cfg]\r\nms=0\r\nburst=5\r\nbutton=1\r\nhkType=1\r\nhkCode=5\r\nblock=1\r\n", Encoding.UTF8);
+            AutoTeskImportResult impIni = AutoTeskBridge.ImportConfig(iniPath);
+            Runner.Check("ImportConfig .ini legado ok", impIni.Ok && impIni.FromLegacyIni);
+            AutoTeskConfigSummary s2 = AutoTeskBridge.ReadConfigSummary();
+            Runner.Check("Modo Seguro mantido apos .ini", s2.SafeMode);
+
+            string sampleRel = "[{\"tag_name\":\"v1.0.0\",\"name\":\"AutoTeskClicker 1.0.0\",\"prerelease\":false,\"draft\":false,\"assets\":[{\"name\":\"AutoTeskClicker.exe\",\"browser_download_url\":\"https://example.com/AutoTeskClicker.exe\",\"size\":237568},{\"name\":\"AutoTeskClicker.exe.sha256\",\"browser_download_url\":\"https://example.com/AutoTeskClicker.exe.sha256\",\"size\":90}]}]";
+            List<ReleaseItem> rels = Updater.ParseReleases(sampleRel);
+            Runner.Eq("ParseReleases do AutoTeskClicker", rels.Count, 1);
+            Runner.Check("Asset exe encontrado", rels[0].ExeUrl.EndsWith(".exe"));
+            Runner.Check("Asset sha256 encontrado", rels[0].Sha256Url.EndsWith(".sha256"));
+
+            // Testes de idioma compartilhado (EN padrao / PT / ES)
+            string lf = AppPaths.File("lang.txt");
+            if (File.Exists(lf)) File.Delete(lf);
+            Lang.Load();
+            Runner.Eq("Idioma padrao = En", Lang.Current, AppLang.En);
+            Runner.Eq("EN Settings", Lang.Tr("Configurações"), "Settings");
+            Lang.Set(AppLang.Es, true);
+            Lang.Load();
+            Runner.Eq("ES persistido", Lang.Current, AppLang.Es);
+            Runner.Eq("ES Ajustes", Lang.Tr("Configurações"), "Ajustes");
+            Lang.Set(AppLang.Pt, true);
+            Lang.Load();
+            Runner.Eq("PT persistido", Lang.Current, AppLang.Pt);
+            Runner.Eq("PT Configuracoes", Lang.Tr("Configurações"), "Configurações");
         }
     }
 }

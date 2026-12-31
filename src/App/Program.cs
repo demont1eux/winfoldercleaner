@@ -37,6 +37,7 @@ namespace WinFolderCleanerApp
                     return;
                 }
                 AppPrefs.Load();
+                Lang.Load();
                 int tab = -1; bool minimized = false; List<string> roots = new List<string>();
                 for (int i = 0; i < args.Length; i++)
                 {

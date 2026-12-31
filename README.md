@@ -68,6 +68,7 @@ O WinFolderCleaner conta com **8 temas** (`Padrão Azul-noite`, `Branco`, `Preto
 | **Otimização e Modo Gamer** | Mais de 20 ajustes explicados e reversíveis, ponto de restauração do Windows, detecção de jogos, perfis por jogo, auditoria de drivers e teste de internet com medição de **bufferbloat (nota A–F)**. |
 | **Desempenho e HUD (overlay)** | Monitor ao vivo, benchmarks com histórico e HUD independente com FPS real (ETW / RTSS), 1% low, frame time, CPU/GPU/VRAM (NVML) e **6 presets** (incluindo *Afterburner*). |
 | **Histórico, Logs e Atualizações** | Registro de ações com antes/depois e botão **Desfazer**, visualizador de logs (`app.log` / `erro.log`) e central de atualizações integrada ao GitHub com verificação SHA-256. |
+| **AutoTeskClicker (Integração)** | Em **Configurações**, baixe/atualize o [**AutoTeskClicker**](https://github.com/demont1eux/AutoTeskClicker) com verificação PE + SHA-256, abra em 1 clique, importe/exporte `.json` ou `AutoClickerPro.ini` legado e sincronize **tema** e **idioma** (`EN / PT / ES`). |
 
 ---
 
@@ -110,6 +111,7 @@ Atualize a versão em `src/App/AssemblyInfo.cs`, `src/Core/WhatsNew.cs` e `CHANG
 - **Storage Analyzer & Squarified Treemap**: fast native filesystem scanner (`FindFirstFileEx`), folder/file-type breakdown, largest files view, and **S.M.A.R.T.** disk health monitoring.
 - **System Optimizer, Network & Process Tools**: reversible Windows tweaks, Restore Point creation, Startup/GPU preference manager, Process Efficiency Mode, TCP/UDP port inspector, and bufferbloat speed test.
 - **Lightweight FPS & Hardware Overlay (HUD)**: real ETW/RTSS frame-time & 1% low tracking, NVML GPU telemetry, and 6 customizable presets.
+- **Integrated Companion App & Multi-language**: built-in download/update (PE + SHA-256), config backup (`.json` / legacy `.ini`), and live theme/language sync with [**AutoTeskClicker**](https://github.com/demont1eux/AutoTeskClicker) in **English**, **Português**, and **Español**.
 
 ---
 
